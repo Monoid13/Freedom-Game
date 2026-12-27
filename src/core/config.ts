@@ -26,7 +26,7 @@ export const BOSS_HEAL = 1;
 
 export const HP: Record<EnemyKind, number> = {
   husk: 1, lurcher: 1, moth: 1, cantor: 1, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
-  sexton: 5, saintA: 6, saintB: 6, drownedSun: 14,
+  sexton: 5, saintA: 6, saintB: 6, drownedSun: 18,
 };
 export const ASH: Record<EnemyKind, number> = {
   husk: 1, lurcher: 1, moth: 1, cantor: 2, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
@@ -38,12 +38,12 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'lurcher', cost: 1.5, from: 2, weight: 3 },
   { kind: 'moth', cost: 1, from: 3, weight: 2 },
   { kind: 'cantor', cost: 2, from: 3, weight: 2 },
-  { kind: 'brute', cost: 2.5, from: 5, weight: 2 },
+  { kind: 'brute', cost: 2.5, from: 3, weight: 2 },
   { kind: 'snuffer', cost: 1, from: 6, weight: 1.5 },
   { kind: 'eclipse', cost: 2, from: 7, weight: 1.5 },
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */
-export const BUDGET = [0, 4, 9, 12.5, 0, 12, 14.5, 17, 0, 21, 23, 25, 0];
+export const BUDGET = [0, 5, 10, 13.5, 0, 12, 14.5, 17, 0, 25, 28, 31, 0];
 export const BRAZIERS = [0, 2, 2, 3, 3, 3, 3, 3, 4, 3, 3, 4, 4];
-export const LANTERN_OIL: Record<LanternId, number> = { hooded: 60, bullseye: 60, votive: 60, janus: 60 };
+export const LANTERN_OIL: Record<LanternId, number> = { hooded: 60, bullseye: 60, votive: 70, janus: 60 };

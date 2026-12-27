@@ -5,7 +5,7 @@ const enemy = (kind: EnemyKind, name: string, blurb: string, shovable = true, op
   ({ kind, name, blurb, hp: HP[kind], shovable, opaque });
 
 export const ENEMIES: Record<EnemyKind, EnemyInfo> = {
-  husk: enemy('husk', 'Husk', 'Walks straight at you, but balks for 3 turns at the edge of any light that does not move. Beside you, it winds up, then strikes your tile for 1.'),
+  husk: enemy('husk', 'Husk', 'Walks straight at you, but balks for 3 turns at the edge of any light that does not move. It winds up as it reaches your side, then strikes your tile for 1.'),
   lurcher: enemy('lurcher', 'Lurcher', 'Moves two tiles at a time and goes around the light. Strikes for 1.'),
   moth: enemy('moth', 'Lamp Moth', 'Moves only in light; in the dark it rests and can be killed. Its touch drains 6 oil, or 1 heart if you have none. Flies over pits and casts no shadow.', true, false),
   cantor: enemy('cantor', 'Cantor', 'Lines up from afar, then sings along the whole line for 1. The first creature or wall in the way stops the song.'),
@@ -35,7 +35,7 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('held_breath', 'common', 'Held Breath', 'After you wait, your next strike deals 1 more damage.', 'One, two, and.'),
   relic('follow_through', 'common', 'Follow Through', 'When your blade kills, you step into the tile the creature stood on.', 'Do not stop where it fell.'),
   relic('quiet_shoes', 'common', 'Felt Slippers', 'The Gathering does not begin to count until you light a brazier, or until turn 40.', 'Worn by those who dust the altars.'),
-  relic('backdraft', 'common', 'Backdraft', 'Opening the shutter pushes every shovable creature beside you 1 tile away.', 'The flame has been waiting.'),
+  relic('backdraft', 'common', 'Backdraft', 'Opening the shutter shoves every creature beside you, stone or not. Bellringers stand firm.', 'The flame has been waiting.'),
   relic('cracked_font', 'common', 'Cracked Font', 'A creature shoved against a wall, pillar or glass takes 1 damage.', 'Stone remembers it can break.'),
   relic('lever', 'common', 'Sexton\'s Lever', 'You can shove Bellringers.', 'Give me a place to stand.'),
   relic('knife_dark', 'common', 'Blackened Knife', 'While your shutter is closed, your blade deals 1 more damage.', 'Nothing on it to catch the light.'),
@@ -90,7 +90,7 @@ export const OMENS: Record<string, OmenInfo> = Object.fromEntries([
 export const LANTERNS: Record<LanternId, LanternInfo> = {
   hooded: { id: 'hooded', name: 'Hooded Lantern', text: 'A cone ahead of you, one quarter of the circle, 4 tiles deep.' },
   bullseye: { id: 'bullseye', name: 'Bullseye', text: 'A beam one tile wide and 9 tiles long.' },
-  votive: { id: 'votive', name: 'Votive', text: 'A circle of 2 tiles all around you. It burns oil only every other turn. You begin with 1 more heart.' },
+  votive: { id: 'votive', name: 'Votive', text: 'A circle of 2 tiles all around you. It burns oil only every other turn, and closing it does not hasten the Gathering. You begin with 1 more heart.' },
   janus: { id: 'janus', name: 'Janus Lamp', text: 'Two cones, ahead and behind, 3 tiles deep. Your sides are always dark. You begin with 1 less heart.' },
 };
 
