@@ -8,7 +8,7 @@ import { hash2 } from './noise';
 import { PALETTES } from './palette';
 import { Particles } from './particles';
 import { FX } from './shaders';
-import { BOSS, type Cue, endOf, schedule, slideMs, tilesBetween } from './timeline';
+import { BOSS, type Cue, ENEMY_IMPACT, endOf, schedule, slideMs, tilesBetween } from './timeline';
 
 /** Where feet stand inside a tile. */
 export const FOOT = 0.8;
@@ -32,7 +32,8 @@ export interface Actor {
   windTiles: Vec[];
   flip: number;
   lungeAt: number; lungeX: number; lungeY: number;
-  hitAt: number; spawnAt: number; sinkAt: number;
+  /** When it was struck last, and which way that threw it. */
+  hitAt: number; hitX: number; hitY: number; spawnAt: number; sinkAt: number;
   hp: number; maxHp: number;
   data: Record<string, number>;
   seed: number;
@@ -40,7 +41,9 @@ export interface Actor {
 
 export interface Ghost { kind: EnemyKind; x: number; y: number; flip: number; stone: boolean; at: number; dur: number; pit: boolean; seed: number; wind: boolean; lit: number;
   /** Goes down into the earth instead of falling to ash. */
-  bury: boolean }
+  bury: boolean;
+  /** Which way it was going when it went. */
+  dx: number }
 
 export type ShowKind = 'enter' | 'emerge' | 'change' | 'mourn' | 'death';
 
@@ -66,7 +69,7 @@ export interface Bearer {
   open: boolean;
   /** 0 dark .. 1 burning, eased. */
   flame: number;
-  hurtAt: number; lungeAt: number; lungeX: number; lungeY: number; deadAt: number;
+  hurtAt: number; hurtX: number; hurtY: number; lungeAt: number; lungeX: number; lungeY: number; deadAt: number;
 }
 
 const NEVER = -1e9;
@@ -81,7 +84,7 @@ export class Scene {
   readonly fx: Particles;
   readonly player: Bearer = {
     x: 0, y: 0, fromX: 0, fromY: 0, toX: 0, toY: 0, moveAt: NEVER, moveDur: 1, blink: false, angle: 0, angleTo: 0,
-    view: 'front', flip: 1, open: true, flame: 1, hurtAt: NEVER, lungeAt: NEVER, lungeX: 0, lungeY: 0, deadAt: NEVER,
+    view: 'front', flip: 1, open: true, flame: 1, hurtAt: NEVER, hurtX: 0, hurtY: 0, lungeAt: NEVER, lungeX: 0, lungeY: 0, deadAt: NEVER,
   };
   /** Scene clock in ms. Hit-stop halts it. */
   now = 0;
@@ -118,6 +121,10 @@ export class Scene {
   private maskTo = new Float32Array(4);
   private predictKey: unknown = null;
   private pendingLight = false;
+  /** Direction of the last blow, for whoever it hits, and who dealt it. */
+  private readonly blow = { x: 0, y: 0, by: -1 };
+  /** What a creature's blow stirs up once it lands. */
+  private readonly landing: { at: number; fn: () => void }[] = [];
   private emberClock = 0;
 
   constructor(particles: number) { this.fx = new Particles(particles); }
@@ -136,6 +143,7 @@ export class Scene {
     this.ghosts.length = 0;
     this.rings.length = 0;
     this.shows.length = 0;
+    this.landing.length = 0;
     this.fx.clear();
     this.brazierAt.clear();
     this.shake = this.flash = 0;
@@ -184,10 +192,21 @@ export class Scene {
   private finish(): void {
     if (!this.cues.length) return;
     while (this.cueAt < this.cues.length) this.handle(this.cues[this.cueAt++]!.ev, 1);
+    this.land(Infinity);
     this.cues = [];
     this.cueAt = 0;
     this.stop = 0;
     this.sync(false);
+  }
+
+  private land(now: number): void {
+    while (this.landing.length && this.landing[0]!.at <= now) this.landing.shift()!.fn();
+  }
+  private aim(x: number, y: number, by: number): void {
+    const d = Math.hypot(x, y) || 1;
+    this.blow.x = x / d;
+    this.blow.y = y / d;
+    this.blow.by = by;
   }
 
   private flameTarget(): number {
@@ -247,7 +266,7 @@ export class Scene {
       id: e.id, kind: e.kind, x: e.x, y: e.y, fromX: e.x, fromY: e.y, toX: e.x, toY: e.y, moveAt: NEVER, moveDur: 1, hop: 0, slide: 0,
       stone: 0, stoneTo: 0, held: false, lit: 0, litTo: 0, wind: e.windup !== null, windAt: NEVER, windTiles: e.windup?.tiles ?? [],
       flip: e.dir === 3 ? -1 : e.dir === 1 ? 1 : hash2(e.id, 3) < 0.5 ? -1 : 1,
-      lungeAt: NEVER, lungeX: 0, lungeY: 0, hitAt: NEVER, spawnAt: this.now, sinkAt: NEVER, hp: e.hp, maxHp: e.maxHp,
+      lungeAt: NEVER, lungeX: 0, lungeY: 0, hitAt: NEVER, hitX: 0, hitY: 0, spawnAt: this.now, sinkAt: NEVER, hp: e.hp, maxHp: e.maxHp,
       data: e.data, seed: hash2(e.id, 17) * 50,
     };
   }
@@ -492,7 +511,8 @@ export class Scene {
         const dx = ev.at.x - p.toX;
         const dy = ev.at.y - p.toY;
         this.lungePlayer(dx, dy);
-        this.slashAt = this.now + 30;
+        this.aim(dx, dy, -1);
+        this.slashAt = this.now + 25;
         this.slash.x = ev.at.x + 0.5;
         this.slash.y = ev.at.y + 0.35;
         this.slash.a = Math.atan2(dy, dx);
@@ -502,6 +522,7 @@ export class Scene {
         const dx = Math.sign(ev.to.x - ev.from.x) || Math.sign(ev.from.x - p.toX);
         const dy = Math.sign(ev.to.y - ev.from.y) || Math.sign(ev.from.y - p.toY);
         this.lungePlayer(dx, dy);
+        this.aim(dx, dy, ev.target);
         const a = this.actors.get(ev.target);
         const [x, y] = mid(ev.from);
         const ang = Math.atan2(dy, dx);
@@ -529,7 +550,7 @@ export class Scene {
         const far = Math.abs(ev.to.x - ev.from.x) + Math.abs(ev.to.y - ev.from.y) > 1;
         const floats = a.kind === 'moth' || a.kind === 'eclipse' || a.kind === 'wraith' || a.kind === 'drownedSun';
         if (far && a.sinkAt > this.now - 400) {
-          this.ghosts.push({ kind: a.kind, x: a.x, y: a.y, flip: a.flip, stone: a.stone > 0.5, at: this.now, dur: 420, pit: false, seed: a.seed, wind: false, lit: a.lit, bury: true });
+          this.ghosts.push({ kind: a.kind, x: a.x, y: a.y, flip: a.flip, stone: a.stone > 0.5, at: this.now, dur: 420, pit: false, seed: a.seed, wind: false, lit: a.lit, bury: true, dx: 0 });
           this.glide(a, ev.to.x, ev.to.y, 0, 0);
           a.sinkAt = NEVER;
           this.show('emerge', a.id, a.kind, ev.to.x, ev.to.y, 0, BOSS.emerge);
@@ -555,14 +576,10 @@ export class Scene {
           a.windAt = this.now;
           a.windTiles = [];
         }
-        for (const v of ev.tiles) {
-          const [x, y] = mid(v);
-          if (a?.kind === 'cantor') fx.emit(x, y, { count: 6, life: 0.4, size: 0.12, speed: 0.6, lift: 0.8, color: [1.5, 0.8, 0.3], jitter: 0.3 });
-          else if (a?.kind === 'saintB') fx.emit(x, y, { mode: FX.chip, count: 7, life: 0.45, size: 0.06, speed: 1.8, lift: 1.6, gravity: 8, color: [0.9, 1.2, 1.9], jitter: 0.2 });
-          else fx.emit(x, y + 0.15, { count: 6, life: 0.4, size: 0.12, speed: 1.2, lift: 0.4, color: [0.7, 0.16, 0.08], alpha: 0.8, jitter: 0.2 });
-          this.ring(x, y, 0.6, 260, [1.1, 0.22, 0.12]);
-        }
-        if (a && (a.kind === 'brute' || a.kind === 'sexton' || a.kind === 'drownedSun')) this.jolt(0.55);
+        if (a && t) this.aim(t.x - a.toX, t.y - a.toY, ev.id);
+        // Nothing flies before the blow has landed.
+        this.landing.push({ at: this.now + ENEMY_IMPACT, fn: () => this.landed(a, ev.tiles) });
+        if (late) this.land(Infinity);
         break;
       }
       case 'enemyFrozen': {
@@ -589,6 +606,10 @@ export class Scene {
         const a = this.actors.get(ev.id);
         if (!a) break;
         a.hitAt = this.now;
+        // Who is thrown against something bounces off it.
+        const back = this.blow.by === ev.id ? -0.7 : 1;
+        a.hitX = this.blow.x * back;
+        a.hitY = this.blow.y * back;
         a.hp = ev.hp;
         const [x, y] = mid(ev.at);
         if (a.stone > 0.5) this.chips(x, y, 14);
@@ -604,7 +625,7 @@ export class Scene {
         const stone = a ? a.stone > 0.5 : false;
         if (a) {
           if (this.ghosts.length > 24) this.ghosts.shift();
-          this.ghosts.push({ kind: a.kind, x: a.toX, y: a.toY, flip: a.flip, stone, at: this.now, dur: boss ? BOSS.death : ev.cause === 'pit' ? 420 : 480, pit: ev.cause === 'pit', seed: a.seed, wind: a.wind, lit: a.lit, bury: ev.kind === 'sexton' });
+          this.ghosts.push({ kind: a.kind, x: a.toX, y: a.toY, flip: a.flip, stone, at: this.now, dur: boss ? BOSS.death : ev.cause === 'pit' ? 460 : 480, pit: ev.cause === 'pit', seed: a.seed, wind: a.wind, lit: a.lit, bury: ev.kind === 'sexton', dx: Math.sign(a.toX - a.fromX) });
           this.actors.delete(ev.id);
         }
         if (ev.cause === 'pit') {
@@ -639,6 +660,8 @@ export class Scene {
       case 'enemySpecial': this.special(ev, late); break;
       case 'playerHurt':
         p.hurtAt = this.now;
+        p.hurtX = this.blow.x;
+        p.hurtY = this.blow.y;
         this.jolt(0.9);
         if (!late) this.hitStop(50);
         this.flash = 1;
@@ -729,6 +752,19 @@ export class Scene {
         break;
       case 'floorEnter': case 'invalid': break;
     }
+  }
+
+  /** A creature's blow reaches the tiles it was meant for. */
+  private landed(a: Actor | undefined, tiles: readonly Vec[]): void {
+    for (const v of tiles) {
+      const x = v.x + 0.5;
+      const y = v.y + 0.5;
+      if (a?.kind === 'cantor') this.fx.emit(x, y, { count: 6, life: 0.4, size: 0.12, speed: 0.6, lift: 0.8, color: [1.5, 0.8, 0.3], jitter: 0.3 });
+      else if (a?.kind === 'saintB') this.fx.emit(x, y, { mode: FX.chip, count: 7, life: 0.45, size: 0.06, speed: 1.8, lift: 1.6, gravity: 8, color: [0.9, 1.2, 1.9], jitter: 0.2 });
+      else this.fx.emit(x, y + 0.15, { count: 6, life: 0.4, size: 0.12, speed: 1.2, lift: 0.4, color: [0.7, 0.16, 0.08], alpha: 0.8, jitter: 0.2 });
+      this.ring(x, y, 0.6, 260, [1.1, 0.22, 0.12]);
+    }
+    if (a && (a.kind === 'brute' || a.kind === 'sexton' || a.kind === 'drownedSun')) this.jolt(0.55);
   }
 
   private special(ev: Extract<GameEvent, { type: 'enemySpecial' }>, late: number): void {
@@ -837,6 +873,7 @@ export class Scene {
       this.cueAt = 0;
       this.sync(false);
     }
+    this.land(this.now);
     const p = this.player;
     const mt = p.moveDur > 0 ? clamp01((this.now - p.moveAt) / p.moveDur) : 1;
     const k = p.blink ? (mt < 0.5 ? 0 : 1) : outCubic(mt);

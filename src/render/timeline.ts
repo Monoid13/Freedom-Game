@@ -11,7 +11,9 @@ export const BOSS = { enterAfter: 450, enter: 1700, emerge: 460, change: 1300, d
 
 /** Hard ceiling for a turn. */
 export const TURN_MS = 340;
-const IMPACT = 60;
+/** From the start of a blow until it lands: the player's, and a creature's. */
+export const IMPACT = 60;
+export const ENEMY_IMPACT = 75;
 const ENEMY_START = 110;
 
 export const tilesBetween = (a: Vec, b: Vec): number => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
@@ -82,7 +84,7 @@ export function schedule(events: readonly GameEvent[]): Cue[] {
       case 'enemyStrike': {
         const t = actor(ev.id);
         put(t, 170, ev);
-        effect = t + 75;
+        effect = t + ENEMY_IMPACT;
         freeAt.set(ev.id, t + 120);
         break;
       }
