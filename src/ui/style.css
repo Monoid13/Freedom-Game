@@ -27,12 +27,14 @@
 }
 html { font-size: calc(clamp(13.5px, 0.35vw + 0.75vh + 4.6px, 25px) * var(--scale)); height: 100%; overscroll-behavior: none; background: var(--ink); -webkit-text-size-adjust: 100%; }
 body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--bone); font: 400 1rem/1.42 var(--serif); font-variant-numeric: lining-nums; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
-*, *::before, *::after { box-sizing: border-box; }
+/* A sideways swipe is the browser's own way back, out of the game. Nothing here needs one, so none is allowed to begin.
+   This holds even while the script is busy. A page or sheet still scrolls up and down, and two fingers still enlarge. */
+*, *::before, *::after { box-sizing: border-box; touch-action: pan-y pinch-zoom; }
 [hidden] { display: none !important; }
 h1, h2, h3, p, ul, ol, dl, dd, figure, blockquote { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 button, input, textarea { font: inherit; color: inherit; }
-button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
 h1, h2, h3 { font-weight: 400; line-height: 1.15; text-wrap: balance; }
 p { text-wrap: pretty; }
 .num { font-variant-numeric: tabular-nums lining-nums; }
@@ -424,11 +426,11 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='tall'] .setting:has(.segments) { grid-template-columns: 1fr; gap: 0.1rem; padding-bottom: 0.6rem; }
 [data-layout='tall'] .setting .segments { grid-column: auto; }
 [data-layout='tall'] :is(.deeds, .history) li { grid-template-columns: 1.5rem 1fr 4rem; }
-[data-layout='tall'] .choice .offer-card { display: grid; grid-template-columns: 2.6rem 1fr; text-align: left; justify-items: start; column-gap: 0.7rem; row-gap: 0.05rem; padding: 0.65rem 0.7rem; }
+[data-layout='tall'] .choice .offer-card { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); text-align: left; justify-items: start; column-gap: 0.7rem; row-gap: 0.05rem; padding: 0.65rem 0.7rem; }
 [data-layout='tall'] .choice .offer-card > .icon { grid-row: 1 / span 5; width: 2.4rem; height: 2.4rem; }
 [data-layout='tall'] .choice .offer-card > :not(.icon) { grid-column: 2; }
 [data-layout='tall'] .choice .offer-card em { padding-top: 0.1rem; }
-[data-layout='tall'] .offers { gap: 0.5rem; }
+[data-layout='tall'] .offers { gap: 0.5rem; grid-template-columns: minmax(0, 1fr); }
 [data-layout='tall'] .status-line { margin: 0.2rem 0 0.6rem; }
 [data-layout='tall'] .choice .carving { margin-top: 0.9rem; padding-top: 0.6rem; }
 [data-layout='short'] .sheet { padding: 0.7rem 1.2rem; }
@@ -587,3 +589,6 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='tall'] .marks i { flex: 1; }
 .redo:has(> :nth-child(3):not([hidden])) { grid-template-columns: 1fr 1fr; }
 .redo > :nth-child(3) { grid-column: 1 / -1; }
+/* The one row that scrolls sideways, and only while there is something to scroll: at its end the swipe stays inside. */
+.relics.long, .relics.long * { touch-action: pan-x pinch-zoom; }
+.relics { overscroll-behavior: contain; }

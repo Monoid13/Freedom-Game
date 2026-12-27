@@ -581,6 +581,11 @@ describe('pace: detail follows what the device can do', () => {
     const g = new Governor(3);
     expect(watch(g, 8, (l) => [70, 45, 17, 17][l]!)).toEqual([0, 1, 2]);
   });
+  test('a device far too slow is not made to wait for the verdict', () => {
+    const g = new Governor(3);
+    expect(watch(g, 1.9, () => 190).at(-1)).toBe(1);
+    expect(watch(new Governor(3), 0.7, () => 120).at(-1)).toBe(0);
+  });
   test('a hopeless device ends at the bottom and stays there', () => {
     const g = new Governor(3);
     expect(watch(g, 300, (l) => [400, 300, 200, 100][l]!)).toEqual([0, 1, 2, 3]);

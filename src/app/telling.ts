@@ -241,7 +241,13 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
         if (ev.name === 'shadeLeft') out.push('The keeper has left something lying in the dark.');
         else if (ev.name === 'shadeBurnt') out.push('Light falls on what the keeper left, and then it is nothing.');
         else if (ev.name === 'shade') out.push('You wait with it in the dark. It gets up, and follows you.');
-        else if (ev.name === 'woken') out.push(after.floor.boss ? `The bell wakes ${nameOf(kinds.get(ev.id) ?? 'husk')}. No light will hold it this turn.` : `${who(ev.id)} has stood too long in the firelight, and wakes.`);
+        else if (ev.name === 'woken') {
+          const tolled = after.floor.gatherings > before.floor.gatherings;
+          const kind = kinds.get(ev.id) ?? 'husk';
+          const said = tolled ? 'The bell wakes whatever stands here. For a turn no light will hold it.'
+            : kind === 'saintA' || kind === 'saintB' ? 'No light holds the last Saint for long. It wakes.' : `${who(ev.id)} has stood too long in the firelight, and wakes.`;
+          if (!out.includes(said)) out.push(said);
+        }
         break;
       case 'shutter': out.push(ev.open ? 'You open the shutter.' : 'You close the shutter.'); break;
       default: break;

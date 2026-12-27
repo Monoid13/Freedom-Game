@@ -111,15 +111,15 @@ export const ENDINGS = {
 
 /** The whole rulebook, for looking things up. */
 export const RULES: readonly [string, string][] = [
-  ['Light', 'A creature in light is stone: held, safe from your blade, and easy to shove. In darkness it is flesh: free, and it can be killed.'],
+  ['Light', 'A creature in light is stone: held, safe from your blade, easy to shove. In darkness it is flesh: free, and mortal.'],
   ['Your lantern', 'It shines the way you face, and you face the way you move. Turning in place takes a turn, and so does the shutter.'],
   ['Oil', 'An open lantern burns 1 oil a turn. Empty, it lights only the tile you face. Kills, flasks and each new floor give more.'],
   ['Shadows', 'Walls, pillars and most stone creatures stop light. Whatever stands behind them is free.'],
   ['A turn', 'You act. The light falls anew. Then every creature it does not hold acts, all by that same light.'],
   ['Attacks', 'A creature marks tiles, and strikes them a turn later. Light only delays a raised attack. Shoving the creature away ends it.'],
   ['Shoving', 'Shoved stone slides until something stops it. Against another creature, both are hurt. In a pit it is gone, and pays double ash.'],
-  ['Braziers', 'Light them all to open the stair. Their light holds a creature for ten turns, then wakes it. Fires that shine on a keeper go out.'],
-  ['The Gathering', 'When the bell reaches zero, something new crawls out of the dark, and sooner each time. While your shutter is closed it counts two a turn.'],
+  ['Braziers', 'Light them all to open the stair. Their light holds a creature for ten turns, then wakes it. A keeper puts out fires.'],
+  ['The Gathering', 'At zero something new crawls out of the dark, and sooner each time. A closed shutter makes the bell count two a turn.'],
   ['Keepers', 'On floors 4, 8 and 12 only the keeper\u2019s death opens the stair. There the bell calls nobody, but wakes the keeper for one turn.'],
   ['Ash', 'Kills leave ash. Shrines take it for hearts, oil and relics. After a floor, one more boon can be bought with it.'],
 ];

@@ -12,7 +12,7 @@
  *   The browser: CHROME_PATH if set, else Playwright's own Chromium, else the Chrome that is installed on the machine.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
@@ -86,9 +86,10 @@ const equal = (a, b, message) => { if (!isDeepStrictEqual(a, b)) throw new Error
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 let rewrite = (_path, body) => body;
+let alias = (path) => path;
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
-  const file = join(dist, path.endsWith('/') ? `${path}index.html` : path);
+  const file = join(dist, path.endsWith('/') ? `${path}index.html` : alias(path));
   try {
     const body = rewrite(path, readFileSync(file));
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(body);
@@ -102,6 +103,8 @@ const VIEWPORTS = [
   { name: '844x390', width: 844, height: 390, touch: true },
   { name: '1366x768', width: 1366, height: 768, touch: false },
   { name: '2560x1440', width: 2560, height: 1440, touch: false },
+  // The commonest phone.
+  { name: '390x844', width: 390, height: 844, touch: true },
 ];
 let browser;
 let url;
@@ -846,7 +849,7 @@ test('tools: aim with keys, use, cancel', 20, async () => {
   await t.done();
 });
 
-for (const view of VIEWPORTS.slice(0, 3)) {
+for (const view of [...VIEWPORTS.slice(0, 3), VIEWPORTS[4]]) {
   test(`hints at ${view.name}: every one can be read and none covers the board`, 12, async () => {
     const t = await visit(view, { init: () => { localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, settings: { quality: 'low', motion: 'reduced' } }); } });
     await descend(t, 'e2e hints');
@@ -899,7 +902,7 @@ test('forecast: the longest that real descents produce fits on every small scree
   } finally { await vite.close(); }
   const longest = [...said].sort((a, b) => b[1] - a[1]).slice(0, 60).map(([key]) => JSON.parse(key));
   assert(said.size > 500, `only ${said.size} different forecasts were seen`);
-  for (const view of VIEWPORTS.slice(0, 2)) {
+  for (const view of [...VIEWPORTS.slice(0, 2), VIEWPORTS[4]]) {
     const t = await visit(view);
     await descend(t, 'e2e words');
     await edit(t, "s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }];"); // the row that takes the most room
@@ -1443,14 +1446,10 @@ test('keyboard focus: never lost, never trapped', 10, async () => {
   await t.done();
 });
 
+const offlineReady = (t) => t.page.waitForFunction(() => document.documentElement.dataset.offline === 'ready');
 test('offline: plays without a network, and an update is never hidden', 9, async () => {
   const t = await visit(DESK);
-  await t.page.waitForFunction(async () => {
-    const reg = await navigator.serviceWorker.getRegistration();
-    const cache = await caches.open('vesperstone');
-    const urls = (await cache.keys()).map((r) => r.url);
-    return reg?.active && urls.some((u) => u.endsWith('.js')) && urls.some((u) => u.endsWith('.css')) && (await cache.match(location.href));
-  });
+  await offlineReady(t);
   await t.context.setOffline(true);
   await reload(t);
   await descend(t, 'e2e offline');
@@ -1461,6 +1460,90 @@ test('offline: plays without a network, and an update is never hidden', 9, async
     equal(await t.page.title(), 'Vesperstone (updated)', 'the newest page wins as soon as there is a network');
   } finally { rewrite = (_path, body) => body; }
   await t.context.close();
+});
+
+test('offline: a copy that is not whole is never used, and an old one stays until the new one is', 14, async () => {
+  const t = await visit(DESK);
+  await offlineReady(t);
+  const keys = () => t.page.evaluate(() => caches.keys());
+  const [first] = await keys();
+  equal((await keys()).length, 1, 'one copy is kept');
+  // The next build: other names, and at first one of its files cannot be had.
+  const renamed = (text) => String(text).replace(/(assets\/index-)[\w-]{8}(\.(?:js|css))/g, '$1NEWBUILD$2');
+  let missing = true;
+  rewrite = (path, body) => (path.endsWith('/') ? Buffer.from(renamed(body).replace('<title>Vesperstone', '<title>Vesperstone (updated)')) : body);
+  alias = (path) => {
+    if (!path.includes('NEWBUILD')) return path;
+    if (missing && path.endsWith('.css')) return '/none';
+    return readdirSync(join(dist, 'assets')).map((f) => `/assets/${f}`).find((f) => f.endsWith(path.slice(path.lastIndexOf('.'))));
+  };
+  try {
+    const css = t.page.waitForResponse((r) => r.url().endsWith('NEWBUILD.css') && r.status() === 404);
+    await t.page.reload();
+    await css;
+    await t.page.waitForFunction(() => window.__vesper?.screen === 'title');
+    // Ask for the copy again and wait for the worker's answer to a second question, so that the first is surely done.
+    await t.page.evaluate(async () => { const reg = await navigator.serviceWorker.ready; const files = [...document.querySelectorAll('script[src], link[href]')].map((e) => e.src || e.href); reg.active.postMessage({ files: [location.href, ...files] }); });
+    await t.page.evaluate(async () => {
+      for (;;) {
+        const names = (await caches.keys()).filter((n) => n.startsWith('vesperstone:'));
+        const marked = [];
+        for (const n of names) if (await (await caches.open(n)).match('./whole')) marked.push(n);
+        if (names.length > 1 && marked.length === 1) return;
+        await new Promise((r) => { setTimeout(r, 20); });
+      }
+    });
+    assert(!(await t.page.evaluate(() => document.documentElement.dataset.offline)), 'nothing is promised');
+    await t.context.setOffline(true);
+    await reload(t);
+    assert(!(await t.page.title()).includes('updated'), 'the old build opens, whole');
+    assert(await t.page.evaluate(() => getComputedStyle(document.body).overflow === 'hidden'), 'with its style');
+    await t.context.setOffline(false);
+    missing = false;
+    await reload(t);
+    await offlineReady(t);
+    const after = await keys();
+    assert(after.length === 1 && after[0] !== first, 'the new copy has replaced the old one');
+    await t.context.setOffline(true);
+    await reload(t);
+    assert((await t.page.title()).includes('updated'), 'the new build opens without a network');
+  } finally { rewrite = (_path, body) => body; alias = (path) => path; }
+  await t.context.close();
+});
+
+test('a sideways swipe never leaves the page', 20, async () => {
+  const t = await visit({ width: 700, height: 700, touch: true });
+  const { page } = t;
+  const cdp = await t.context.newCDPSession(page);
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  // The browser decides before any script runs, so this has to hold for every element.
+  const loose = () => page.evaluate(() => [...document.querySelectorAll('body, body *')].filter((e) => e.checkVisibility() && !e.closest('.relics.long') && !/^(none|pan-y|pan-y pinch-zoom)$/.test(getComputedStyle(e).touchAction)).map((e) => `${e.tagName}.${e.className}: ${getComputedStyle(e).touchAction}`));
+  const swipe = async (name) => {
+    equal(await loose(), [], `${name}: nothing lets a sideways swipe begin`);
+    for (let i = 0; i < 8; i++) {
+      await touch('touchStart', { x: 255, y: 356 });
+      await touch('touchMove', { x: 627, y: 467 });
+      await touch('touchEnd');
+      await page.waitForTimeout(60);
+    }
+    assert(page.url() === url && (await page.evaluate(() => !!window.__vesper)), `${name}: still here`);
+    // Flung this fast, the browser takes the next touch as a hand laid on what is still sliding. Give it that touch.
+    await touch('touchStart', { x: 4, y: 4 });
+    await touch('touchEnd');
+  };
+  await swipe('title');
+  for (const [name, screen] of [['Settings', 'settings'], ['Codex', 'codex'], ['Ledger', 'records']]) { await t.click(name); await t.on(screen); await swipe(name); await t.press('Escape'); await t.on('title'); }
+  await descend(t, 'e2e swipe');
+  await edit(t, "s.player.relics = ['mirror_shard'];");
+  await reload(t);
+  await resume(t);
+  await t.press('Escape');
+  await t.on('pause');
+  await swipe('pause');
+  await t.press('Escape');
+  await t.on('play');
+  equal(await loose(), [], 'play: nothing lets a sideways swipe begin');
+  await t.done();
 });
 
 /** The release as it is handed out: made from the same build as the pages under test. */

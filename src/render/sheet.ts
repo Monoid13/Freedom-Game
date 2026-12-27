@@ -1,6 +1,6 @@
 /** The sprite sheet on the GPU, painted a few milliseconds at a time so that no frame ever waits for all of it. */
 import { type Frame, type Painted, type Plan, paintCell, planSheet } from './art/atlas';
-import { type GL, texture } from './gl';
+import { clearedTexture, type GL } from './gl';
 
 /** Sprites painted ahead of time behind the title, waiting for a renderer to pick them up. */
 const larder = { plan: null as Plan | null, cells: new Map<string, Painted>(), open: true };
@@ -30,10 +30,8 @@ export class Sheet {
     this.todo = new Set(this.plan.slots.keys());
     const { w, h } = this.plan;
     const levels = Math.floor(Math.log2(Math.max(w, h))) + 1;
-    this.albedo = texture(gl, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
-    this.emissive = texture(gl, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
+    this.albedo = clearedTexture(gl, w, h, levels, gl.LINEAR_MIPMAP_LINEAR);
+    this.emissive = clearedTexture(gl, w, h, levels, gl.LINEAR_MIPMAP_LINEAR);
   }
 
   get scale(): number { return this.plan.scale; }
