@@ -17,7 +17,7 @@ export const createRenderer = (
  * Animated title backdrop, composed round the menu: in landscape window and figures fill the right 60% and the left
  * column stays quiet; in portrait the window sits at a third of the height and the figures' heads clear the lower 48%.
  * With `scene` it shows one of the endings instead: tower and lamplighter stand in the right 40% in landscape, and in
- * the upper half in portrait, over ground that is dark enough for text.
+ * the upper 38% in portrait, over ground that is dark enough for text.
  * `from` starts it some seconds in, for still pictures.
  * Give it its own canvas, or dispose it before creating a renderer on the same one.
  */
