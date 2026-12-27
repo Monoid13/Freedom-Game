@@ -6,7 +6,8 @@ import { defaultProfile, loadProfile, PROFILE_KEY, readProfile, recordRun, saveP
 import { loadRun, RUN_KEY, RUN_VERSION, saveRun, validState, type Run } from '../../src/app/runsave';
 import { back, canGo, go, open, top, type Screen, type Stack } from '../../src/app/screens';
 import { memoryStore, openStore } from '../../src/app/storage';
-import { forecast, narrate, readEnemy, readTile, same } from '../../src/app/telling';
+import { actionFor, meaning } from '../../src/app/point';
+import { bellHurried, forecast, narrate, readEnemy, readTile, same } from '../../src/app/telling';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
 import { ENEMIES, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, type EnemyKind, type GameState } from '../../src/core/index';
 import { hasIcon } from '../../src/ui/icons';
@@ -128,7 +129,7 @@ describe('run save', () => {
     const good = start();
     const bad: unknown[] = [
       null, [], 5, {}, { ...good, phase: 'lunch' }, { ...good, player: { ...good.player, x: 400 } }, { ...good, floor: { ...good.floor, tiles: [] } },
-      { ...good, enemies: [{ id: 1 }] }, { ...good, player: { ...good.player, tools: [{ id: 3 }] } }, { ...good, floor: { ...good.floor, darks: undefined } }, { ...good, shades: undefined },
+      { ...good, enemies: [{ id: 1 }] }, { ...good, player: { ...good.player, tools: [{ id: 3 }] } }, { ...good, floor: { ...good.floor, darks: undefined } }, { ...good, shades: undefined }, { ...good, goal: undefined }, { ...good, station: 3 },
     ];
     for (const state of bad) {
       expect(validState(state)).toBe(false);
@@ -249,6 +250,49 @@ describe('telling', () => {
     }
     expect(hurt).toBeGreaterThan(50);
     expect(checked).toBeGreaterThan(1500);
+  });
+  test('pointing at any tile names what a click there really does', () => {
+    const kinds = new Set<string>();
+    for (const seed of ['p1', 'p2', 'p3', 'p4']) {
+      for (const s of states(seed, 120)) {
+        if (s.phase !== 'play') continue;
+        for (let y = 0; y < s.floor.height; y++) {
+          for (let x = 0; x < s.floor.width; x++) {
+            const v = { x, y };
+            for (const turning of [false, true]) {
+              const m = meaning(s, v, turning);
+              const a = actionFor(s, v, turning);
+              const { title } = m.say;
+              expect(title).not.toMatch(/^If you wait/);
+              if (!a) { expect(title).toMatch(/^(Nothing to do here|You already face that way)$/); expect(m.hint).toBeTruthy(); kinds.add('nothing'); continue; }
+              if (a.type !== 'walk') {
+                expect(step(s, a).ok).toBe(true);
+                expect(title).toBe(forecast(s, a).title);
+                kinds.add(title.split(' ')[0]!);
+                continue;
+              }
+              const { plan } = a;
+              if (!plan.safe) { expect(title).toMatch(/^No safe way/); kinds.add('unsafe'); continue; }
+              expect(title).toMatch(new RegExp(`^Walk .+: ${plan.turns} turns?$`));
+              expect(plan.turns).toBeGreaterThan(0);
+              kinds.add(plan.ends);
+            }
+          }
+        }
+      }
+    }
+    for (const k of ['nothing', 'Wait', 'Step', 'Turn', 'Shove', 'on', 'light', 'beside', 'unsafe']) expect([...kinds]).toContain(k);
+  }, 30_000);
+  test('the bell is shown to count two a turn exactly when it does', () => {
+    for (const lantern of ['hooded', 'votive'] as const) {
+      let s = newRun({ seed: 'bell', lantern }).state;
+      s = step(s, { type: 'wait' }).state;
+      for (const a of [{ type: 'wait' }, { type: 'shutter' }, { type: 'wait' }, { type: 'shutter' }] as const) {
+        const after = step(s, a).state;
+        expect(s.floor.gatherIn - after.floor.gatherIn).toBe(bellHurried(after) ? 2 : 1);
+        s = after;
+      }
+    }
   });
   test('every tile can be read', () => {
     const s = start();

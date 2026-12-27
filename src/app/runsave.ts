@@ -43,7 +43,7 @@ export function validState(v: unknown): v is GameState {
   const text = (r: unknown): boolean => typeof r === 'string';
   if (!all(f.darks, inside) || !all(f.marks, inside) || typeof f.name !== 'string' || typeof f.boss !== 'boolean' || typeof f.stairsOpen !== 'boolean') return false;
   if (!isInt(f.gatherings) || !Array.isArray(f.shrineStock) || !all(v.locked, text) || typeof v.tutorial !== 'boolean') return false;
-  if (!isInt(v.shades) || ![null, 'dawn', 'dusk'].includes(v.ending as null) || !(v.station === null || isInt(v.station))) return false;
+  if (!isInt(v.shades) || ![null, 'dawn', 'dusk'].includes(v.ending as null) || v.station !== null || v.goal !== null) return false;
   if (!all(p.relics, text) || !isDict(p.flags) || !Object.values(p.flags).every(isInt)) return false;
   if (!all(p.tools, (t) => isDict(t) && typeof t.id === 'string' && isInt(t.charges) && isInt(t.maxCharges))) return false;
   if (!enemies.every((e) => inside(e) && isDict(e) && isInt(e.id) && typeof e.kind === 'string' && isInt(e.hp) && isInt(e.maxHp)

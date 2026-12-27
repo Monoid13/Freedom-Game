@@ -1,7 +1,7 @@
 /** The play screen's instruments. Builds once, then only touches what changed. */
 import { ENEMIES, isInverted, LANTERNS, OMENS, RELICS, TOOLS, TUTORIAL } from '../core/index';
 import type { Dir, GameState } from '../core/index';
-import { cap, DIRS, plural, type Forecast, type Phrase, type Reading } from '../app/telling';
+import { bellHurried, cap, DIRS, plural, type Phrase, type Reading } from '../app/telling';
 import { fill, h, setText } from './dom';
 import { hasIcon, icon } from './icons';
 import { LESSON_KEYS } from './story';
@@ -12,11 +12,14 @@ export type HudCommand =
 
 export interface Card { title: string; kicker?: string; lines: string[]; icon?: string; notes?: string[] }
 
+/** What the next press will do, in words. */
+export interface Saying { title: string; phrases: readonly Phrase[]; fatal?: boolean }
+
 export interface Hud {
   root: HTMLElement;
   board: HTMLElement;
   update(state: GameState): void;
-  forecast(f: Forecast | null, hint: string | null): void;
+  forecast(f: Saying | null, hint: string | null): void;
   /** Detail of whatever is pointed at. `floating` pins it over the board on small screens. */
   card(card: Card | null, floating: boolean, low?: boolean): void;
   log(lines: readonly string[]): void;
@@ -174,9 +177,10 @@ export function createHud(command: (c: HudCommand) => void): Hud {
         fill(fires, icon(s.floor.stairsOpen ? 'stair' : 'brazier'), h('span', { class: 'num' }, s.floor.stairsOpen ? 'Open' : `${lit}/${total}`));
         fires.classList.toggle('done', s.floor.stairsOpen);
       }
-      bell.hidden = s.tutorial;
+      bell.hidden = s.tutorial || !!s.goal;
+      ash.hidden = oil.hidden = !!s.goal;
       // In the dark the bell counts double. Say so where the number is.
-      const hurried = !p.shutterOpen || p.oil <= 0;
+      const hurried = bellHurried(s);
       setText(bellNum, `${s.floor.gatherIn}${hurried ? ' \u00d72' : ''}`);
       bell.classList.toggle('hurried', hurried);
       bell.setAttribute('aria-label', `The Gathering in ${s.floor.gatherIn}, counting ${hurried ? 'two' : 'one'} a turn`);

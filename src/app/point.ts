@@ -1,9 +1,10 @@
 /** What a tile means when it is pointed at. Pure: the same answer for mouse, finger, look mode and tests. */
-import { LANTERNS, previewAction, threatenedTiles, TOOLS } from '../core/index';
+import { LANTERNS, previewAction, step, threatenedTiles, TOOLS } from '../core/index';
 import type { Action, Dir, GameState, Vec } from '../core/index';
-import { readingCard, type Card } from '../ui/hud';
-import { ahead, DELTA, distance, enemyAt, readEnemy, readTile, same } from './telling';
-import { route } from './walk';
+import type { Overlay } from '../render/index';
+import { readingCard, type Card, type Saying } from '../ui/hud';
+import { DELTA, distance, enemyAt, forecast, nameOf, plural, readEnemy, readTile, same, tileAt } from './telling';
+import { pathTiles, planWalk, type WalkPlan } from './walk';
 
 export const WAIT: Action = { type: 'wait' };
 
@@ -17,19 +18,65 @@ export const towards = (from: Vec, to: Vec): Dir => {
 };
 
 /** What a click on a tile does. Null: nothing at all. */
-export function actionFor(s: GameState, v: Vec, turning: boolean): Action | { type: 'walk'; dirs: Dir[] } | null {
-  if (same(v, s.player)) return WAIT;
+export function actionFor(s: GameState, v: Vec, turning: boolean): Action | { type: 'walk'; plan: WalkPlan } | null {
+  if (same(v, s.player)) return turning ? null : WAIT;
+  if (turning) {
+    const dir = towards(s.player, v);
+    return dir === s.player.dir ? null : { type: 'face', dir };
+  }
   if (distance(v, s.player) === 1) {
-    const dir = ([0, 1, 2, 3] as Dir[]).find((d) => same(ahead(s.player, d), v))!;
-    if (turning) return { type: 'face', dir };
+    const dir = towards(s.player, v);
     const move: Action = { type: 'move', dir };
     if (previewAction(s, move).ok) return move;
     return dir === s.player.dir ? null : { type: 'face', dir };
   }
-  if (turning) return { type: 'face', dir: towards(s.player, v) };
-  const dirs = route(s, v);
-  return dirs?.length ? { type: 'walk', dirs } : null;
+  const plan = planWalk(s, v);
+  return plan && { type: 'walk', plan };
 }
+
+/** Why a tile cannot be entered, in the simulation's own words where it has any. */
+function refusal(s: GameState, v: Vec): string {
+  if (distance(v, s.player) === 1) {
+    const no = step(s, { type: 'move', dir: towards(s.player, v) }).events.find((e) => e.type === 'invalid');
+    if (no?.type === 'invalid') return no.reason;
+  }
+  const kind = tileAt(s, v);
+  if (kind === 'wall' || kind === 'pillar' || kind === 'glass') return 'You cannot walk there.';
+  return kind === 'pit' ? 'You cannot cross a pit.' : 'There is no way there that keeps clear of creatures and marked tiles.';
+}
+
+function walkTitle(s: GameState, v: Vec, plan: WalkPlan): string {
+  const e = enemyAt(s, v);
+  const drop = s.floor.pickups.find((p) => same(p, v));
+  const name = e ? nameOf(e.kind) : `the ${readTile(s, v).name.toLowerCase()}`;
+  const what = {
+    on: drop ? `Walk to ${name}` : 'Walk here', light: 'Walk to the brazier and light it', descend: 'Walk to the stair and go down',
+    shrine: 'Walk to the shrine', beside: e ? `Walk up to ${name}` : `Walk to ${name}`,
+  }[plan.ends];
+  return `${what}: ${plural(plan.turns, 'turn')}`;
+}
+
+/** Everything shown about a tile that is pointed at. The title always names what a click, tap or Enter will really do. */
+export interface Meaning { say: Saying; hint: string | null; overlay: Overlay }
+
+export function meaning(s: GameState, v: Vec, turning: boolean): Meaning {
+  const a = actionFor(s, v, turning);
+  if (!a) {
+    const facing = turning && !same(v, s.player);
+    return { say: { title: facing ? 'You already face that way' : 'Nothing to do here', phrases: [] }, hint: turning ? 'Choose another direction to turn to.' : refusal(s, v), overlay: { hover: v } };
+  }
+  if (a.type === 'walk') {
+    const overlay = { path: pathTiles(s.player, a.plan.dirs), hover: v };
+    if (!a.plan.safe) return { say: { title: 'No safe way to walk there', phrases: [] }, hint: 'The first step would put you in harm\u2019s way. Step by hand if you mean to.', overlay };
+    return { say: { title: walkTitle(s, v, a.plan), phrases: [] }, hint: 'You stop at once if anything wakes, comes close or raises an attack.', overlay };
+  }
+  const f = forecast(s, a);
+  const blocked = a.type === 'face' && !turning && distance(v, s.player) === 1;
+  return { say: f, hint: blocked ? `${refusal(s, v)} You only turn.` : null, overlay: { preview: f.preview, hover: v } };
+}
+
+/** What happens if the player does nothing: shown while nothing is pointed at. */
+export const ifYouWait = (s: GameState): Saying => ({ ...forecast(s, WAIT), title: 'If you wait' });
 
 export function describe(s: GameState, v: Vec): Card {
   const e = enemyAt(s, v);

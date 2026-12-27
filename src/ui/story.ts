@@ -98,8 +98,8 @@ export const RULES: readonly [string, string][] = [
   ['A turn', 'You act. The light falls anew. Every creature it does not hold then acts, all by that same light.'],
   ['Attacks', 'A creature marks the tiles it will strike, and strikes them a turn later. Light holds a raised attack; it does not cancel it. Shoving the creature away does.'],
   ['Shoving', 'Shoved stone slides until something stops it. A pit: it is gone, and pays double ash. Another creature: both are hurt, stone or not. A wall: it only stops.'],
-  ['Braziers', 'Light them all to open the stair. Their light never goes out by itself, and nothing in it can be killed by your blade.'],
-  ['The Gathering', 'The bell counts down. When it runs out something new crawls from the dark, and it comes sooner each time. While your lantern is dark the bell counts twice as fast.'],
+  ['Braziers', 'Light them all to open the stair. Nothing in their light can be killed by your blade. Stone that stands ten turns in it falls to dust and pays nothing. A fire that shines on a boss goes out.'],
+  ['The Gathering', 'The bell counts down. When it runs out something new crawls from the dark, and it comes sooner each time. While your lantern is dark the bell counts twice as fast, unless you carry the Votive.'],
   ['Ash and oil', 'Kills give both. Shrines take ash. Oil also comes with each descent and from flasks. After a boon you may buy another with ash.'],
 ];
 

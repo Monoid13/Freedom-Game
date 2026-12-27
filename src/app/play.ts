@@ -6,11 +6,11 @@ import type { Hud } from '../ui/hud';
 import { BOSS_LINES, SHADE, STRATA } from '../ui/story';
 import { tally } from './deeds';
 import type { Intent } from './input';
-import { actionFor, describe, moveAim, toolAction, towards, WAIT, type Aim } from './point';
+import { actionFor, describe, ifYouWait, meaning, moveAim, toolAction, towards, WAIT, type Aim } from './point';
 import type { Session } from './session';
 import type { Stage } from './stage';
-import { ahead, bearing, distance, enemyAt, forecast, narrate, same, tileAt } from './telling';
-import { interrupted, pathTiles, route, safeStep } from './walk';
+import { ahead, bearing, distance, enemyAt, forecast, narrate, nameOf, readTile, same, tileAt } from './telling';
+import { interrupted, planWalk, safeStep } from './walk';
 
 /** How long the last blow of a descent is left on the screen. Any input cuts it short. */
 const LAST_LOOK = { won: 2100, dead: 700 } as const;
@@ -34,7 +34,7 @@ export class Play {
   private queued: Action | null = null;
   /** An action that was shown and now needs a second press. */
   private armed: string | null = null;
-  private walk: { goal: Vec; dirs: Dir[] } | null = null;
+  private walk: { goal: Vec } | null = null;
   private aim: Aim | null = null;
   private lookAt: Vec | null = null;
   private turning = false;
@@ -268,8 +268,9 @@ export class Play {
     if (!a) { this.audio.ui('deny'); return; }
     this.turning = false;
     if (a.type !== 'walk') { this.act(a); return; }
+    if (!a.plan.safe) { this.audio.ui('deny'); return; }
     this.hud.hideBanner();
-    this.walk = { goal: v, dirs: a.dirs };
+    this.walk = { goal: v };
     this.stride();
   }
 
@@ -278,17 +279,25 @@ export class Play {
     const { walk } = this;
     if (!walk || !this.session.run || !this.host.playing() || this.pendingPhase || this.stage.busy) return;
     const before = this.state;
-    const dirs = route(before, walk.goal);
-    const dir = dirs?.[0];
-    if (!dirs || dir === undefined) { this.stopWalk(); this.refresh(); return; }
-    // The last step onto a brazier, a stair or a creature is a decision of its own: it is only taken for things that cannot go wrong.
+    const plan = planWalk(before, walk.goal);
+    const dir = plan?.dirs[0];
+    if (!plan || dir === undefined) { this.stopWalk('You stop: the way is blocked.'); this.refresh(); return; }
+    if (plan.turns === 0) {
+      const e = enemyAt(before, walk.goal);
+      this.stopWalk(`You stop beside ${e ? nameOf(e.kind) : `the ${readTile(before, walk.goal).name.toLowerCase()}`}.`);
+      this.refresh();
+      return;
+    }
+    // Lighting, praying and going down end a walk, and are done only if they cannot go wrong.
     const action: Action = { type: 'move', dir };
-    const last = dirs.length === 1;
-    const p = previewAction(before, action);
-    const useful = last && p.ok && p.damage === 0 && (p.verb === 'light' || p.verb === 'descend' || p.verb === 'shrine');
-    if (!safeStep(before, dir) && !useful) { this.stopWalk('You stop: that step is not safe.'); this.refresh(); return; }
+    const last = plan.dirs.length === 1;
+    if (!safeStep(before, dir) && !(last && plan.ends !== 'on' && previewAction(before, action).damage === 0)) {
+      this.stopWalk('You stop: the next step is not safe.');
+      this.refresh();
+      return;
+    }
     const events: readonly GameEvent[] = step(before, action).events;
-    this.walk = last || tileAt(before, ahead(before.player, dir)) !== 'floor' ? null : { goal: walk.goal, dirs: dirs.slice(1) };
+    if (last) this.walk = null;
     this.commit(action);
     if (this.walk && this.session.run) {
       const why = interrupted(before, events, this.state);
@@ -382,24 +391,16 @@ export class Play {
     }
     const pointed = this.lookAt ?? hover;
     if (pointed) {
-      const a = actionFor(s, pointed, this.turning);
+      const m = meaning(s, pointed, this.turning);
       const near = !!this.lookAt || !!enemyAt(s, pointed) || distance(pointed, s.player) > 1 || tileAt(s, pointed) !== 'floor' || !!s.floor.pickups.find((p) => same(p, pointed));
       hud.card(near ? describe(s, pointed) : null, !!this.lookAt, this.inUpperHalf(pointed));
-      if (a?.type === 'walk') {
-        hud.forecast(forecast(s, WAIT), `Walk there: ${a.dirs.length} steps, stopping if anything changes.`);
-        stage.overlay({ path: pathTiles(s.player, a.dirs), hover: pointed });
-      } else if (a) {
-        const f = forecast(s, a);
-        hud.forecast(f, null);
-        stage.overlay({ preview: f.preview, hover: pointed });
-      } else {
-        hud.forecast(forecast(s, WAIT), null);
-        stage.overlay({ hover: pointed });
-      }
+      hud.forecast(m.say, m.hint);
+      stage.overlay(m.overlay);
       return;
     }
     hud.card(null, false);
-    hud.forecast(forecast(s, WAIT), this.turning ? 'Choose a direction to turn to.' : null);
+    if (this.turning) hud.forecast({ title: 'Turn which way?', phrases: [] }, 'Press a direction, or choose a tile. Turning takes a turn.');
+    else hud.forecast(ifYouWait(s), null);
     stage.overlay(null);
   }
 }
