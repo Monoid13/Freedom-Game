@@ -1,4 +1,4 @@
-import type { Action, EnemyKind, GameEvent, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
+import type { Action, EnemyKind, GameEvent, Offer, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
@@ -96,13 +96,15 @@ const refuse = (s: GameState, reason: string): Turn =>
 
 const done = (c: Ctx, verb: Verb): Turn => ({ state: c.s, events: c.ev, ok: true, verb, snap: lightBits(c.s), held: [], freed: [] });
 
+const useless = (s: GameState, o: Offer): boolean => o.type === 'heal' && has(s, 'glass_heart');
+
 function choose(s0: GameState, index: number): Turn {
   const s = clone(s0), c: Ctx = { s, ev: [], bits: lightBits(s) }, offer = s.offers[index];
   if (index !== -1 && !offer) return refuse(s0, 'There is nothing there to choose.');
   if (s.phase === 'shrine') {
     if (!offer) { s.offers = []; setPhase(c, 'play'); return done(c, 'none'); }
     if (offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
-    if (offer.type === 'heal' && has(s, 'glass_heart')) return refuse(s0, 'Glass does not mend.');
+    if (useless(s, offer)) return refuse(s0, 'Glass does not mend.');
     gainAsh(c, -offer.cost);
     takeOffer(c, offer);
     s.floor.shrineStock.splice(index, 1);
@@ -112,6 +114,7 @@ function choose(s0: GameState, index: number): Turn {
   if (s.phase === 'boon') {
     const paid = s.offers.some((o) => o.cost > 0);
     if (offer && offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
+    if (offer && useless(s, offer)) return refuse(s0, 'Glass does not mend.');
     if (offer) { gainAsh(c, -offer.cost); takeOffer(c, offer); } else if (!paid) declineBoon(c);
     // The first is a gift. What is left can be bought.
     const price = (offer?.cost ?? 0) + K.BOON_PRICE;
@@ -391,7 +394,7 @@ export function step(state: GameState, action: Action): StepResult {
 export function legalActions(s: GameState): Action[] {
   if (s.phase === 'dead' || s.phase === 'won') return [];
   if (s.phase !== 'play') {
-    const out: Action[] = s.offers.flatMap((o, index): Action[] => (o.cost <= s.player.ash ? [{ type: 'choose', index }] : []));
+    const out: Action[] = s.offers.flatMap((o, index): Action[] => (o.cost <= s.player.ash && !useless(s, o) ? [{ type: 'choose', index }] : []));
     if (s.phase !== 'path') out.push({ type: 'choose', index: -1 });
     return out;
   }

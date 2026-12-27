@@ -128,6 +128,9 @@ describe('relics', () => {
     const hurt = scene('###\n#@#\n###', { relics, hp: 1 });
     heal({ s: hurt, ev: [], bits: lightBits(hurt) }, 2);
     expect(hurt.player.hp).toBe(1);
+    Object.assign(hurt, { phase: 'shrine', offers: [{ id: 'heal', type: 'heal', cost: 0 }] });
+    expect(step(hurt, { type: 'choose', index: 0 }).ok).toBe(false);
+    expect(legalActions(hurt)).toEqual([{ type: 'choose', index: -1 }]);
   });
   relic('blind_saint', 'no closing, and no oil burnt', (relics) => {
     const s = scene('#####\n#h@.#\n#####', { relics, dir: E, oil: 10 });
