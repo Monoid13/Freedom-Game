@@ -13,8 +13,8 @@ export const createRenderer = (
 ): Renderer => buildRenderer(canvas, opts);
 
 /**
- * Animated title backdrop. In landscape the figure stands on the right third and the left half stays quiet for a menu;
- * in portrait they stand in the middle, so keep text near the top and bottom.
+ * Animated title backdrop, composed round the menu: in landscape window and figures fill the right 60% and the left
+ * column stays quiet; in portrait the window sits at a third of the height and the figures' heads clear the lower 48%.
  * Give it its own canvas, or dispose it before creating a renderer on the same one.
  */
 export const createTitleScene = (
