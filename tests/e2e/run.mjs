@@ -89,7 +89,7 @@ async function visit(view, options = {}) {
     const gl = WebGL2RenderingContext.prototype;
     for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
       const real = gl[name];
-      gl[name] = function (...a) { if (window.__draw) real.apply(this, a); };
+      gl[name] = function (...a) { if (window.__draw) { window.__drawn = true; real.apply(this, a); } };
     }
   });
   if (options.init) await context.addInitScript(options.init);
@@ -129,7 +129,12 @@ async function visit(view, options = {}) {
       await page.waitForFunction(() => window.__vesper.ready);
       if (!options.drawn) await page.evaluate(async () => {
         window.__draw = true;
-        for (let i = 0; i < 8; i++) await new Promise((r) => requestAnimationFrame(r));
+        // A still scene is drawn only now and then: wait for frames that were drawn, not for frames.
+        for (let drawn = 0; drawn < 4;) {
+          window.__drawn = false;
+          await new Promise((r) => requestAnimationFrame(r));
+          if (window.__drawn) drawn++;
+        }
       });
       await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => !(a.effect?.target?.closest?.('.banner'))).map((a) => a.finished.catch(() => 0))));
       await page.screenshot({ path: join(shots, `${view.name}-${name}.png`) });
@@ -143,13 +148,13 @@ async function visit(view, options = {}) {
         const d = document.documentElement;
         if (d.scrollWidth > innerWidth || d.scrollHeight > innerHeight) out.push(`page is ${d.scrollWidth}x${d.scrollHeight}`);
         const visible = (e) => e.offsetParent !== null && !e.closest('[inert]') && getComputedStyle(e).visibility !== 'hidden';
-        for (const e of document.querySelectorAll('.btn, .act, .offer-card, .lantern, .station, .keycap, .place, .vitals, .tutor, .card, .forecast, .sheet-body, .panel, .boss')) {
+        for (const e of document.querySelectorAll('.btn, .act, .offer-card, .lantern, .station, .keycap, .place, .vitals, .tutor, .card, .tip, .banner, .forecast, .sheet-body, .panel, .boss')) {
           if (!visible(e)) continue;
           if (e.scrollWidth > e.clientWidth + 1) out.push(`${e.className} is cut off sideways: "${e.textContent.slice(0, 40)}"`);
           if (!e.matches('.sheet-body, .panel') && e.scrollHeight > e.clientHeight + 1) out.push(`${e.className} is cut off below: "${e.textContent.slice(0, 60)}"`);
         }
         const box = (e) => e.getBoundingClientRect();
-        for (const e of document.querySelectorAll('.rail > *, .pad, .card')) {
+        for (const e of document.querySelectorAll('.rail > *, .pad, .card, .tip')) {
           if (!visible(e) || e.matches('.log') || !box(e).width) continue;
           const r = box(e);
           if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`${e.className} is off the page`);
@@ -272,7 +277,9 @@ const resume = async (t, screen = 'play') => { await t.click(/^Continue/); await
 
 const tests = [];
 /** `cost` is a rough number of seconds, for sharing the work out evenly. */
-const test = (name, cost, run, inSmoke = false) => tests.push({ name, cost, run, smoke: inSmoke });
+const test = (name, cost, run) => tests.push({ name, cost, run });
+/** Every way of playing once, saving, and one whole descent: about a minute and a half of work, shared over the cores. */
+const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal|a whole|keyboard focus|the operating|offline)/;
 const DESK = VIEWPORTS[2];
 /** For rules rather than looks: small, because every pixel is drawn in software here. */
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
@@ -543,7 +550,7 @@ test('stations: solved with known answers, taken back to the exact earlier state
   await resume(t);
   equal(await t.state(), parked, 'the descent waited');
   await t.done();
-}, true);
+});
 
 test('keys: any command can move to another key, and nothing is ever without one', 12, async () => {
   const t = await visit(SMALL);
@@ -906,7 +913,7 @@ test('offline: plays without a network, and an update is never hidden', 9, async
 
 // ------------------------------------------------------------------ run
 
-const chosen = tests.filter((t) => (!smoke || t.smoke) && new RegExp(filter).test(t.name));
+const chosen = tests.filter((t) => (!smoke || SMOKE.test(t.name)) && new RegExp(filter).test(t.name));
 /** Longest first, each to the share with the least to do. The same everywhere, so shares never overlap or miss a test. */
 function shares(n) {
   const out = Array.from({ length: n }, () => ({ cost: 0, tests: [] }));
