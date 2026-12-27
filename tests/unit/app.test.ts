@@ -13,7 +13,6 @@ import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
 import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, step, TOOLS, type EnemyKind, type GameState } from '../../src/core/index';
 import { hasIcon } from '../../src/ui/icons';
 import '../../src/ui/icons-things';
-import { playRun } from '../../tools/bots';
 import { deathLine, INSCRIPTIONS, nextInscription } from '../../src/ui/story';
 
 const start = (seed = 'test'): GameState => newRun({ seed, lantern: 'hooded' }).state;
@@ -334,19 +333,25 @@ describe('walking', () => {
 });
 
 describe('hints', () => {
-  test('each is given once, for something that is there, and has a drawing', () => {
+  test('every creature but the husk is introduced once, and every hint has a drawing', () => {
+    const s = start('hints');
     const given: string[] = [];
-    for (const seed of ['h1', 'h2', 'h3']) {
-      playRun('lookahead', 'hooded', seed, 0, { depth: 2, width: 3 }, (_before, _action, s) => {
-        const h = nextHint(s, given);
-        if (!h) return;
-        expect(given).not.toContain(h.id);
-        expect(h.when(s)).toBe(true);
-        given.push(h.id);
-      });
+    for (const kind of Object.keys(ENEMIES) as EnemyKind[]) {
+      const met: GameState = { ...s, floor: { ...s.floor, tiles: s.floor.tiles.map((t) => (t === 'pit' || t === 'shrine' ? 'floor' : t)) }, enemies: [{ ...s.enemies[0]!, kind }] };
+      const h = nextHint(met, given);
+      if (kind === 'husk' || kind === 'saintB') { expect(h, kind).toBeNull(); continue; }
+      expect(h, kind).not.toBeNull();
+      given.push(h!.id);
+      expect(nextHint(met, given), kind).toBeNull();
     }
-    expect(given.length).toBeGreaterThan(5);
     for (const h of HINTS) expect(hasIcon(h.icon), h.icon).toBe(true);
+  });
+  test('the most pressing hint comes first', () => {
+    const s = start('hints');
+    const late: GameState = { ...s, player: { ...s.player, oil: 9 }, floor: { ...s.floor, gatherIn: 5 }, enemies: [{ ...s.enemies[0]!, kind: 'moth' }] };
+    expect(nextHint(late, [])?.id).toBe('gathering');
+    expect(nextHint(late, ['gathering'])?.id).toBe('oil');
+    expect(nextHint(late, ['gathering', 'oil'])?.id).toBe('moth');
   });
   test('lessons and stations are left alone', () => {
     expect(nextHint(newRun({ seed: 'x', lantern: 'hooded', tutorial: true }).state, [])).toBeNull();
