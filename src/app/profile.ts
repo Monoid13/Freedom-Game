@@ -64,6 +64,8 @@ export interface Profile {
   /** Highest vigil won with any lantern; -1 when never won. */
   vigilWon: number;
   winsByLantern: Record<string, number>;
+  /** Highest vigil won with each lantern. Missing when it has not won. */
+  vigilByLantern: Record<string, number>;
   bestByLantern: Record<string, number>;
   /** Single moments worth remembering, see deeds.ts. */
   feats: string[];
@@ -92,7 +94,7 @@ export const defaultProfile = (): Profile => ({
   version: PROFILE_VERSION,
   settings: defaultSettings(),
   totals: { runs: 0, wins: 0, kills: 0, shoved: 0, pitKills: 0, braziers: 0, turns: 0, deepest: 0 },
-  killsByKind: {}, deathsByKind: {}, vigilWon: -1, winsByLantern: {}, bestByLantern: {},
+  killsByKind: {}, deathsByKind: {}, vigilWon: -1, winsByLantern: {}, vigilByLantern: {}, bestByLantern: {},
   feats: [], told: [], seenEnemies: [], seenRelics: [], seenTools: [], readInscriptions: [],
   history: [], daily: {}, tutorialAsked: false, tutorialDone: false, hinted: [], stations: {},
 });
@@ -128,6 +130,8 @@ function readRecord(v: unknown): RunRecord | null {
   };
 }
 
+const bestVigil = (map: Record<string, number>, r: RunRecord): Record<string, number> => (r.won ? { ...map, [r.lantern]: Math.max(map[r.lantern] ?? 0, r.vigil) } : map);
+
 /** Version 1 kept volume as one number and called feats "marks". */
 function migrate(v: Dict): Dict {
   if (v.version !== 1) return v;
@@ -151,17 +155,21 @@ export function readProfile(raw: unknown): Profile {
       }
     }
   }
+  const history = Array.isArray(v.history) ? v.history.map(readRecord).filter((r) => r !== null).slice(0, HISTORY_LIMIT) : [];
   return {
     version: PROFILE_VERSION,
     settings: readSettings(v.settings),
     totals,
     killsByKind: counts(v.killsByKind), deathsByKind: counts(v.deathsByKind),
     vigilWon: Math.floor(num(v.vigilWon, -1, -1, MAX_VIGIL)),
-    winsByLantern: counts(v.winsByLantern), bestByLantern: counts(v.bestByLantern),
+    winsByLantern: counts(v.winsByLantern),
+    // Not kept before: read off the descents that are still in the ledger.
+    vigilByLantern: isDict(v.vigilByLantern) ? counts(v.vigilByLantern) : history.reduce(bestVigil, {}),
+    bestByLantern: counts(v.bestByLantern),
     feats: strings(v.feats), told: strings(v.told),
     seenEnemies: strings(v.seenEnemies), seenRelics: strings(v.seenRelics), seenTools: strings(v.seenTools),
     readInscriptions: strings(v.readInscriptions),
-    history: Array.isArray(v.history) ? v.history.map(readRecord).filter((r) => r !== null).slice(0, HISTORY_LIMIT) : [],
+    history,
     daily,
     tutorialAsked: bool(v.tutorialAsked, false), tutorialDone: bool(v.tutorialDone, false),
     hinted: strings(v.hinted), stations: counts(v.stations),
@@ -220,6 +228,7 @@ export function recordRun(profile: Profile, r: RunRecord, day: string | null): P
   if (r.won) {
     p.winsByLantern = bump(p.winsByLantern, r.lantern);
     p.vigilWon = Math.max(p.vigilWon, r.vigil);
+    p.vigilByLantern = bestVigil(p.vigilByLantern, r);
   } else if (r.killedBy) p.deathsByKind = bump(p.deathsByKind, r.killedBy);
   if (r.kind === 'daily' && day) {
     const old = p.daily[day];

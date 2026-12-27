@@ -927,8 +927,8 @@ const veteran = () => {
   if (localStorage['vesperstone.profile']) return;
   const names = ['husk', 'lurcher', 'moth', 'cantor', 'brute'];
   localStorage['vesperstone.profile'] = JSON.stringify({
-    version: 2, tutorialAsked: true, seenEnemies: names, seenRelics: ['mirror_shard', 'pike', 'glass_heart'], seenTools: ['flare'], readInscriptions: ['c1', 'c2'], feats: ['pair'],
-    totals: { runs: 3, wins: 1, kills: 41, braziers: 26, deepest: 12, pitKills: 5, turns: 900, shoved: 9 }, vigilWon: 0, winsByLantern: { hooded: 1 }, bestByLantern: { hooded: 12 }, killsByKind: { husk: 20, sexton: 1 }, daily: { '2026-01-01': { score: 640, floor: 5, won: false, tries: 2 } },
+    version: 2, tutorialAsked: true, seenEnemies: names, seenRelics: ['mirror_shard', 'pike', 'glass_heart'], seenTools: ['flare'], readInscriptions: ['c1', 'c2'], feats: ['pair', 'quarrel', 'softly', 'late'],
+    totals: { runs: 3, wins: 1, kills: 41, braziers: 26, deepest: 12, pitKills: 5, turns: 900, shoved: 9 }, vigilWon: 2, winsByLantern: { hooded: 1 }, vigilByLantern: { hooded: 2, votive: 0 }, bestByLantern: { hooded: 12 }, killsByKind: { husk: 20, sexton: 1 }, daily: { '2026-01-01': { score: 640, floor: 5, won: false, tries: 2 } },
     history: [{ at: '2026-01-02T10:00:00Z', kind: 'normal', seed: 'bellmoor-duskivy-12', lantern: 'hooded', vigil: 0, won: true, left: false, ending: 'dawn', floor: 12, turns: 400, kills: 30, ash: 40, score: 3000, killedBy: null },
       { at: '2026-01-01T10:00:00Z', kind: 'daily', seed: 'daily-2026-01-01', lantern: 'janus', vigil: 0, won: false, left: false, ending: null, floor: 5, turns: 150, kills: 11, ash: 14, score: 640, killedBy: 'cantor' }],
   });

@@ -7,7 +7,7 @@ import { createHud, type Hud, type HudCommand } from '../ui/hud';
 import { deathLine } from '../ui/story';
 import * as views from '../ui/views';
 import { cleanSeed, dailyLantern, dailySeed, hash, randomSeed, utcDay } from './daily';
-import { topVigil } from './deeds';
+import { topVigil, toTry } from './deeds';
 import { CURSED_HINT } from './hints';
 import { keyIntent, PadReader, type Intent } from './input';
 import { Play } from './play';
@@ -318,7 +318,7 @@ export class App {
 
   private summary({ run, record, deeds, vigilOpened }: Outcome): HTMLElement {
     return views.summaryView({
-      record, state: run.state, deeds, day: run.day, vigilOpened, line: deathLine(record.killedBy, hash(record.seed) + record.turns),
+      record, state: run.state, deeds, toTry: toTry(this.session.profile, this.session.profile.totals.runs), day: run.day, vigilOpened, line: deathLine(record.killedBy, hash(record.seed) + record.turns),
       again: () => { if (run.kind === 'daily') { this.go('title'); this.fromTitle('daily'); } else this.chooseLantern(); },
       title: () => this.go('title'),
       replay: run.state.phase === 'dead' && run.trail?.actions.length ? () => this.lookBack() : null,

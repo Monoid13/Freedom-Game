@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { DEEDS, deedFor, lockedIds, news, tally, topVigil } from '../../src/app/deeds';
+import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, tally, topVigil, toTry } from '../../src/app/deeds';
 import { cleanSeed, dailyLantern, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
 import { HINTS, nextHint } from '../../src/app/hints';
 import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type KeyChoice } from '../../src/app/input';
@@ -12,7 +12,7 @@ import { memoryStore, openStore } from '../../src/app/storage';
 import { actionFor, meaning } from '../../src/app/point';
 import { bellHurried, forecast, narrate, readEnemy, readTile, same } from '../../src/app/telling';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
-import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, step, TOOLS, type EnemyKind, type GameState } from '../../src/core/index';
+import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
 import { hasIcon } from '../../src/ui/icons';
 import '../../src/ui/icons-things';
 import { deathLine, INSCRIPTIONS, nextInscription } from '../../src/ui/story';
@@ -115,7 +115,7 @@ describe('profile', () => {
 });
 
 describe('run save', () => {
-  const run = (state: GameState): Run => ({ version: RUN_VERSION, kind: 'normal', day: null, state, floorDamage: 1, inscriptions: ['1:c1'], log: ['x'], trail: null });
+  const run = (state: GameState): Run => ({ version: RUN_VERSION, kind: 'normal', day: null, state, floorLog: { damage: 1, kills: 2, blade: 0, opened: true }, inscriptions: ['1:c1'], log: ['x'], trail: null });
   const probe = (s: GameState): void => void previewAction(s, { type: 'wait' });
   test('every state of a run is accepted and comes back identical', () => {
     for (const seed of Array.from({ length: 12 }, (_, i) => `s${i}`)) {
@@ -169,7 +169,7 @@ describe('deeds', () => {
     const p = tally(defaultProfile(), s, [
       { type: 'enemyDeath', id: 1, kind: 'husk', at, cause: 'pit' }, { type: 'enemyDeath', id: 2, kind: 'moth', at, cause: 'collide' },
       { type: 'brazier', id: 1, lit: true, at }, { type: 'floorEnter', index: 3, stratum: 'cloister', boss: false },
-    ], 0);
+    ], s, newFloorLog(s));
     expect(p.feats).toContain('pair');
     expect(p.totals).toMatchObject({ kills: 2, pitKills: 1, braziers: 1, deepest: 3 });
     expect(news(p).map((d) => d.id)).toEqual(['descent', 'pair']);
@@ -397,6 +397,61 @@ describe('content', () => {
   });
 });
 
+describe('deeds that ask for another way to play', () => {
+  const at = { x: 1, y: 1 };
+  const floor3 = (over: Partial<GameState['player']> = {}): GameState => { const s = start(); return { ...s, player: { ...s.player, ...over }, floor: { ...s.floor, index: 3 } }; };
+  /** Play these turns on floor 3, then leave it. */
+  const finish = (turns: GameEvent[][], shut = false, s = floor3({ shutterOpen: !shut })): string[] => {
+    let log = newFloorLog(s);
+    let p = defaultProfile();
+    for (const events of turns) { log = logTurn(log, events, s); p = tally(p, s, events, s, log); }
+    const out = { ...s, phase: 'boon' as const };
+    const last: GameEvent[] = [{ type: 'phase', phase: 'boon' }];
+    return tally(p, s, last, out, logTurn(log, last, out)).feats;
+  };
+  const dies = (cause: 'strike' | 'pit' | 'other', id = 1): GameEvent => ({ type: 'enemyDeath', id, kind: 'husk', at, cause });
+  test('nothing killed, nothing lost', () => { expect(finish([[], []])).toEqual(['untouched', 'softly']); });
+  test('three falls and no blade, or one stroke of it', () => {
+    expect(finish([[dies('pit')], [dies('pit')], [dies('pit')]])).toContain('clean');
+    expect(finish([[dies('pit')], [dies('pit')], [dies('pit')], [dies('strike')]])).not.toContain('clean');
+    expect(finish([[dies('pit')], [dies('pit')]])).not.toContain('clean');
+  });
+  test('a shutter closed from the first turn to the last', () => {
+    expect(finish([[]], true)).toContain('shut');
+    const s = floor3({ shutterOpen: false });
+    const opened = logTurn(newFloorLog(s), [], { ...s, player: { ...s.player, shutterOpen: true } });
+    expect(tally(defaultProfile(), s, [], { ...s, phase: 'boon' }, logTurn(opened, [], s)).feats).not.toContain('shut');
+  });
+  test('a blow meant for the player', () => {
+    const swing: GameEvent = { type: 'enemyStrike', id: 2, tiles: [at], hit: false };
+    expect(finish([[swing, dies('other')]])).toContain('quarrel');
+    expect(finish([[dies('other')]])).not.toContain('quarrel');
+    expect(finish([[{ ...swing, id: 1 }, dies('other')]])).not.toContain('quarrel');
+  });
+  test('empty hands at floor 5', () => {
+    const enter: GameEvent[] = [{ type: 'floorEnter', index: 5, stratum: 'cistern', boss: false }];
+    const s = start();
+    expect(tally(defaultProfile(), s, enter, s, newFloorLog(s)).feats).toContain('empty');
+    const kit = { ...s, player: { ...s.player, relics: ['pike'] } };
+    expect(tally(defaultProfile(), kit, enter, kit, newFloorLog(kit)).feats).not.toContain('empty');
+  });
+  test('there is always something to try, until there is nothing left', () => {
+    const p = defaultProfile();
+    expect(toTry(p, 0)).toBeTruthy();
+    expect(toTry({ ...p, totals: { ...p.totals, braziers: 24 } }, 0)!.id).toBe('lamplighter');
+    const all = { ...p, feats: ['pair', 'untouched', 'dawn', 'quarrel', 'softly', 'clean', 'shut', 'empty'], totals: { ...p.totals, deepest: 12, braziers: 99, pitKills: 9 }, killsByKind: { sexton: 1 }, vigilWon: 8,
+      winsByLantern: { hooded: 1, bullseye: 1, votive: 1, janus: 1 }, stations: Object.fromEntries(STATIONS.map((_, i) => [i, 9])) };
+    expect(DEEDS.filter((d) => !isDone(d, all)).map((d) => d.id)).toEqual(['dusk']);
+    expect(toTry(all, 0)).toBeNull();
+  });
+  test('vigils are kept for each lantern, and read off the ledger of an older profile', () => {
+    const p = recordRun(recordRun(defaultProfile(), record({ won: true, vigil: 2 }), null), record({ won: true, vigil: 1 }), null);
+    expect(p.vigilByLantern).toEqual({ hooded: 2 });
+    const { vigilByLantern: _gone, ...older } = p;
+    expect(readProfile(older).vigilByLantern).toEqual({ hooded: 2 });
+  });
+});
+
 describe('looking back', () => {
   test('a trail replays the last turns exactly, survives the save, and stays short', () => {
     let deaths = 0;
@@ -418,10 +473,10 @@ describe('looking back', () => {
       expect(seen.map((f) => f.state).slice(1)).toEqual(passed.slice(passed.length - trail!.actions.length));
       expect(seen.at(-1)).toMatchObject({ said: null });
       const store = memoryStore();
-      saveRun(store, { version: RUN_VERSION, kind: 'normal', day: null, state: s, floorDamage: 0, inscriptions: [], log: [], trail });
+      saveRun(store, { version: RUN_VERSION, kind: 'normal', day: null, state: s, floorLog: newFloorLog(s), inscriptions: [], log: [], trail });
       expect(loadRun(store, () => undefined).run?.trail).toEqual(trail);
       // A trail that leads elsewhere is dropped, the descent is kept.
-      saveRun(store, { version: RUN_VERSION, kind: 'normal', day: null, state: { ...s, player: { ...s.player, ash: 77 } }, floorDamage: 0, inscriptions: [], log: [], trail });
+      saveRun(store, { version: RUN_VERSION, kind: 'normal', day: null, state: { ...s, player: { ...s.player, ash: 77 } }, floorLog: newFloorLog(s), inscriptions: [], log: [], trail });
       expect(loadRun(store, () => undefined).run).toMatchObject({ trail: null });
       if (s.phase === 'dead') { deaths++; expect(seen.at(-2)!.said!.fatal).toBe(true); }
     }

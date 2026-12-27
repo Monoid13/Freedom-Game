@@ -3,7 +3,7 @@ import { computeLight, newRun, newStation, previewAction } from '../core/index';
 import type { GameEvent, GameState, LanternId, Offer } from '../core/index';
 import { INSCRIPTIONS, nextInscription, type Inscription } from '../ui/story';
 import { hash, score } from './daily';
-import { lockedIds, news, topVigil, type Deed } from './deeds';
+import { lockedIds, newFloorLog, news, topVigil, type Deed } from './deeds';
 import { defaultProfile, loadProfile, recordRun, saveProfile, see, solved, type Profile, type RunKind, type RunRecord } from './profile';
 import { clearRun, loadRun, RUN_VERSION, saveRun, type Run } from './runsave';
 import type { Store } from './storage';
@@ -71,7 +71,7 @@ export class Session {
     const locked = kind === 'normal' || kind === 'seeded' ? lockedIds(this.profile) : [];
     const { state, events } = newRun({ seed, lantern, vigil, tutorial, locked });
     if (tutorial) this.park();
-    this.run = { version: RUN_VERSION, kind, day, state, floorDamage: 0, inscriptions: [], log: [], trail: null };
+    this.run = { version: RUN_VERSION, kind, day, state, floorLog: newFloorLog(state), inscriptions: [], log: [], trail: null };
     if (kind === 'normal' || kind === 'seeded') { this.lastLantern = lantern; this.lastVigil = vigil; }
     this.save({ tutorialAsked: true });
     this.persist();
@@ -90,7 +90,7 @@ export class Session {
     const { state, events } = newStation(index);
     this.park();
     this.past = [];
-    this.run = { version: RUN_VERSION, kind: 'station', day: null, state, floorDamage: 0, inscriptions: [], log: [], trail: null };
+    this.run = { version: RUN_VERSION, kind: 'station', day: null, state, floorLog: newFloorLog(state), inscriptions: [], log: [], trail: null };
     return events;
   }
 

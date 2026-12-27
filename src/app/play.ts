@@ -4,7 +4,7 @@ import { ENEMIES, previewAction, step, TOOLS, toolTargets } from '../core/index'
 import type { Action, Dir, GameEvent, GameState, Vec } from '../core/index';
 import type { Hud } from '../ui/hud';
 import { BOSS_LINES, SHADE, STRATA } from '../ui/story';
-import { tally } from './deeds';
+import { logTurn, tally } from './deeds';
 import { nextHint } from './hints';
 import type { Intent } from './input';
 import { actionFor, aroundYou, describe, ifYouWait, meaning, moveAim, toolAction, towards, WAIT, type Aim } from './point';
@@ -156,8 +156,8 @@ export class Play {
     if (!ok) return false;
     this.armed = null;
     this.aim = null;
-    const lost = events.reduce((n, e) => n + (e.type === 'playerHurt' ? e.amount : 0), 0);
-    session.profile = tally(session.profile, before, events, run.floorDamage + lost);
+    const floorLog = logTurn(run.floorLog, events, state);
+    session.profile = tally(session.profile, before, events, state, floorLog);
     const newFloor = events.some((e) => e.type === 'floorEnter');
     const again = newFloor && state.floor.index === before.floor.index;
     const lines = narrate(before, events, state);
@@ -166,7 +166,7 @@ export class Play {
     if (again) lines.push('The lesson begins again.');
     const log = newFloor && !again ? [] : [...run.log, ...lines].slice(-40);
     session.remember(before);
-    session.run = { ...run, state, floorDamage: newFloor ? 0 : run.floorDamage + lost, log, trail: session.aside ? null : extend(run.trail, before, action, state) };
+    session.run = { ...run, state, floorLog, log, trail: session.aside ? null : extend(run.trail, before, action, state) };
     session.persist();
     session.meet(state);
     session.save();

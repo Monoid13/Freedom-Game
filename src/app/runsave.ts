@@ -1,5 +1,6 @@
 /** The run in progress: written after every action, checked hard before it is trusted again. */
 import type { GameState } from '../core/index';
+import type { FloorLog } from './deeds';
 import { leadsTo, type Trail } from './replay';
 import { isDict, isInt, oneOf, parse, strings, type Store } from './storage';
 import { LANTERN_IDS, quarantine, type RunKind } from './profile';
@@ -13,8 +14,8 @@ export interface Run {
   /** UTC day of a daily run: a daily finished after midnight still counts for its own day. */
   day: string | null;
   state: GameState;
-  /** Hearts lost on this floor, for deeds. */
-  floorDamage: number;
+  /** What happened on this floor, for deeds. */
+  floorLog: FloorLog;
   /** Inscriptions already shown in this run. */
   inscriptions: string[];
   /** Recent turn log, so a resumed run remembers what just happened. */
@@ -55,6 +56,10 @@ export function validState(v: unknown): v is GameState {
   return [stats.turns, stats.kills, stats.braziersLit, stats.damageTaken].every(isInt);
 }
 
+/** Without a readable log this floor earns nothing: better one deed late than one undeserved. */
+const readFloorLog = (v: unknown): FloorLog => (isDict(v) && isInt(v.damage) && isInt(v.kills) && isInt(v.blade) && typeof v.opened === 'boolean'
+  ? { damage: v.damage, kills: v.kills, blade: v.blade, opened: v.opened } : { damage: 1, kills: 1, blade: 1, opened: true });
+
 /** Only a trail that leads exactly to the present state is worth anything. */
 function readTrail(v: unknown, end: GameState): Trail | null {
   try {
@@ -82,7 +87,7 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
           kind: oneOf(raw.kind, ['normal', 'daily', 'seeded', 'tutorial'] as const, 'normal'),
           day: typeof raw.day === 'string' ? raw.day : null,
           state: raw.state,
-          floorDamage: isInt(raw.floorDamage) ? raw.floorDamage : 0,
+          floorLog: readFloorLog(raw.floorLog),
           inscriptions: strings(raw.inscriptions),
           log: Array.isArray(raw.log) ? raw.log.filter((l): l is string => typeof l === 'string').slice(-40) : [],
           trail: readTrail(raw.trail, raw.state),

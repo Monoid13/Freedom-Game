@@ -41,6 +41,21 @@ export function nextInscription(stratum: Stratum, floor: number, shown: readonly
   return pool.length ? pool[pick % pool.length]! : null;
 }
 
+/**
+ * From the lamplighter before this one, to whoever comes after. Never sent. Each is found by doing one unusual thing,
+ * in any order, so each stands alone.
+ */
+export const LETTERS = {
+  quarrel: 'You will hear that they hunt us together. They do not. I have seen a singer cut down a husk that stood in its way, and not miss a note. They are no more a pack than people waiting on the same bridge.',
+  softly: 'I went down three floors today and hurt nobody. I walked with my face to them, all the way, saying good afternoon. It takes longer. I had not known how loud the knife was until I left it in its sheath.',
+  clean: 'The mason\u2019s boy asked me if it hurts them to be pushed. I said stone feels nothing. Then I went home and could not eat. I have never once asked one that was awake.',
+  shut: 'My lamp broke on the second landing and I did the rest with my eyes closed. It is not so dark down there. One learns who is standing where by who has stopped breathing. I think some of them were being quiet for my sake.',
+  empty: 'They will offer you things on the stair. Rings, hooks, a saint\u2019s left hand. I took nothing once, to see. It was very quiet. Then, I swear to you, something held the door.',
+  rounds: 'Old Pell made his novices do the twenty-four rooms before he gave them a wick. I hated him for it. I was forty before I noticed that every way I had ever got out of anything was one of his rooms.',
+  shelf: 'Four lamps on the shelf and I have carried them all. The hooded one is for people who know what they are looking for. The narrow one is for the proud. The round one is for the frightened, and it is the best of them. The double one was made for someone with nobody to walk behind them.',
+  late: 'I counted wrong. I thought there were seven evenings\u2019 worth of oil left in the world and there were eight. So I went down once more with everything against me, and it was the same stair. Whoever you are: it was always the same stair. I am leaving you the good boots.',
+} as const;
+
 /** Shown when a keeper falls in darkness. */
 export const SHADE = { title: 'A shade follows you', text: 'It fell in the dark, and there was nothing to hold it there.' } as const;
 

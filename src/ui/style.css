@@ -558,3 +558,30 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='tall'] .screen.replay { padding: 0 0.6rem calc(0.5rem + var(--safe-b)); justify-items: stretch; }
 [data-layout='tall'] .replay-bar { width: auto; }
 .look-back { display: flex; justify-content: center; margin-top: 0.8rem; }
+
+/* the ledger: letters, vigils, the daily book */
+.records .panel h2 { font-size: 1.2rem; color: var(--flame); margin: 1.4rem 0 0.2rem; }
+.letter { margin-top: 0.5rem; padding-left: 0.8rem; border-left: 2px solid var(--line); font-style: italic; }
+.vigil-table { margin: 1rem 0; display: grid; gap: 0.45rem; }
+.vigil-row { display: grid; grid-template-columns: 1.6rem 1fr auto; align-items: center; gap: 0.5rem; }
+.vigil-row .icon { color: var(--flame); }
+.marks { display: flex; gap: 0.25rem; }
+.marks i { width: 1.6rem; height: 1.6rem; display: grid; place-items: center; font-style: normal; font-size: 0.85rem; border: 1px dashed var(--line-2); color: var(--faint); }
+.marks .open { border: 1px solid var(--line); color: var(--dim); }
+.marks .lit { background: var(--flame); border: 1px solid var(--flame); color: #0b0a0e; }
+.vigil-list li { display: grid; grid-template-columns: 1.6rem 1fr; gap: 0.5rem; padding: 0.55rem 0; border-top: 1px solid var(--line-2); }
+.vigil-list .num { color: var(--flame); font-size: 1.1rem; }
+.vigil-list .closed { color: var(--dim); }
+.vigil-list .closed .num { color: var(--faint); }
+.calendar { margin: 1rem 0; max-width: 30rem; }
+.weeks { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.25rem; }
+.day { position: relative; height: 2.4rem; border: 1px solid var(--line-2); }
+.day i { position: absolute; inset: auto 0 0; background: rgb(242 179 90 / 0.3); }
+.day.won i { background: var(--flame); }
+.day.today { border-color: var(--flame); }
+.day b { position: absolute; left: 0.3rem; top: 0.1rem; font-weight: 400; font-size: 0.8rem; color: var(--dim); }
+.day.won b { color: #0b0a0e; }
+.calendar figcaption { margin-top: 0.5rem; color: var(--dim); font-size: 0.92rem; }
+[data-layout='tall'] .vigil-row { grid-template-columns: 1.6rem 1fr; }
+[data-layout='tall'] .marks { grid-column: 1 / -1; }
+[data-layout='tall'] .marks i { flex: 1; }

@@ -123,7 +123,7 @@ export function lanternView(o: { profile: Profile; start: (lantern: LanternId, v
       icon(open ? id : 'lock', 'big'),
       h('h3', {}, LANTERNS[id].name),
       h('p', {}, open ? LANTERNS[id].text : `To unlock: ${deed?.how ?? ''}`),
-      open ? h('small', {}, wins ? plural(wins, 'win') : best ? `Deepest: floor ${best}` : 'Not yet carried') : deed ? meter(deed, o.profile) : null);
+      open ? h('small', {}, wins ? `${plural(wins, 'ending')}, up to vigil ${o.profile.vigilByLantern[id] ?? 0}` : best ? `Deepest: floor ${best}` : 'Not yet carried') : deed ? meter(deed, o.profile) : null);
     cards.set(id, el);
     return el;
   }));
@@ -370,17 +370,37 @@ export function recordsView(profile: Profile, day: string, back: () => void): HT
   const fastest = wins.length ? Math.min(...wins.map((r) => r.turns)) : null;
   const best = profile.history.length ? Math.max(...profile.history.map((r) => r.score)) : null;
   return tabbed('Ledger', 'records', [
-    ['Deeds', () => h('ul', { class: 'deeds' }, DEEDS.map((d) => {
-      const done = isDone(d, profile);
-      return h('li', { class: done ? 'done' : '' }, icon(done ? 'check' : 'lock'), h('div', {}, h('h3', {}, d.name), h('p', {}, d.how), h('p', { class: 'kicker' }, `${done ? 'Unlocked' : 'Unlocks'}: ${d.gives}`)), done ? null : meter(d, profile));
-    }), h('li', { class: profile.vigilWon >= 8 ? 'done' : '' }, icon(profile.vigilWon >= 8 ? 'check' : 'lock'), h('div', {}, h('h3', {}, 'Vigils'), h('p', {}, 'Win a descent to open the next vigil. Each one adds a rule against you.'), h('p', { class: 'kicker' }, `Highest vigil open: ${topVigil(profile)}`))))],
+    ['Deeds', () => {
+      const deed = (d: Deed): HTMLElement => {
+        const done = isDone(d, profile);
+        return h('li', { class: done ? 'done' : '' }, icon(done ? 'check' : 'lock'),
+          h('div', {}, h('h3', {}, d.name), h('p', {}, d.how), done && d.letter ? h('blockquote', { class: 'letter' }, d.letter) : h('p', { class: 'kicker' }, `${done ? 'Unlocked' : 'Unlocks'}: ${d.gives}`)), done ? null : meter(d, profile));
+      };
+      const written = DEEDS.filter((d) => d.letter);
+      return h('div', {}, h('ul', { class: 'deeds' }, DEEDS.filter((d) => !d.letter).map(deed)),
+        h('h2', {}, 'Letters'), h('p', { class: 'hint' }, `Written by the lamplighter before you, and never sent. You have found ${written.filter((d) => isDone(d, profile)).length} of ${written.length}.`),
+        h('ul', { class: 'deeds' }, written.map(deed)));
+    }],
     ['Descents', () => profile.history.length ? h('ol', { class: 'history' }, profile.history.map((r) =>
       h('li', { class: r.won ? 'won' : '' }, icon(r.lantern), h('div', {}, h('strong', {}, r.won ? (r.ending === 'dusk' ? 'Evening' : 'A long afternoon') : r.left ? `Turned back on floor ${r.floor}` : `Floor ${r.floor}${r.killedBy ? `, ${nameOf(r.killedBy)}` : ''}`),
         h('p', { class: 'kicker' }, `${r.at.slice(0, 10)}${r.kind === 'daily' ? ', daily' : ''}, vigil ${r.vigil}, ${plural(r.turns, 'turn')}, ${plural(r.kills, 'kill')}, seed ${r.seed}`)), h('span', { class: 'num' }, String(r.score)))))
       : h('p', { class: 'empty' }, 'No descents yet. The first line is yours to write.')],
+    ['Vigils', () => {
+      const open = topVigil(profile);
+      const levels = VIGILS.map((_, v) => v);
+      return h('div', {}, h('p', {}, 'Reach an ending to open the next vigil, with any lantern. Each vigil adds one rule against you and keeps those before it.'),
+        h('div', { class: 'vigil-table' }, LANTERN_IDS.map((id) => {
+          const won = profile.vigilByLantern[id];
+          const said = won === undefined ? 'no ending yet' : `endings up to vigil ${won}`;
+          return h('div', { class: 'vigil-row', role: 'img', 'aria-label': `${LANTERNS[id].name}: ${said}` }, icon(id), h('span', {}, LANTERNS[id].name),
+            h('span', { class: 'marks' }, levels.map((v) => h('i', { class: won !== undefined && v <= won ? 'lit' : v <= open ? 'open' : '' }, String(v)))));
+        })),
+        h('ol', { class: 'vigil-list' }, VIGILS.map((v, i) => h('li', { class: i <= open ? '' : 'closed' }, h('span', { class: 'num' }, String(i)), h('div', {}, h('h3', {}, v.name), h('p', {}, i <= open ? v.text : `Opens when you reach an ending at vigil ${i - 1}.`))))));
+    }],
     ['Daily', () => {
       const days = Object.entries(profile.daily);
       return h('div', {}, h('p', {}, `One descent for everyone, from midnight to midnight UTC. Today, ${day}: the ${LANTERNS[dailyLantern(day)].name}, lent to you whether or not you own it. Every relic can appear.`),
+        days.length ? calendar(profile, day) : null,
         days.length ? h('ol', { class: 'history' }, days.map(([d, r]) => h('li', { class: r.won ? 'won' : '' }, icon(dailyLantern(d)), h('div', {}, h('strong', {}, d), h('p', { class: 'kicker' }, `${r.won ? 'Won' : `Floor ${r.floor}`}, ${plural(r.tries, 'try', 'tries')}`)), h('span', { class: 'num' }, String(r.score)))))
           : h('p', { class: 'empty' }, 'No daily descents yet.'));
     }],
@@ -390,10 +410,27 @@ export function recordsView(profile: Profile, day: string, back: () => void): HT
   ], back);
 }
 
+/** The last four weeks: how deep each daily descent went. */
+function calendar(profile: Profile, today: string): HTMLElement {
+  const end = Date.parse(`${today}T00:00:00Z`);
+  const days = Array.from({ length: 28 }, (_, i) => new Date(end - (27 - i) * 86_400_000).toISOString().slice(0, 10));
+  const played = Object.values(profile.daily);
+  const depth = played.map((r) => r.floor).sort((a, b) => a - b);
+  const won = played.filter((r) => r.won).length;
+  return h('figure', { class: 'calendar' },
+    h('div', { class: 'weeks', role: 'img', 'aria-label': `The last four weeks: played on ${plural(days.filter((d) => profile.daily[d]).length, 'day')}.` }, days.map((d) => {
+      const r = profile.daily[d];
+      return h('span', { class: `day ${r ? 'played' : ''} ${r?.won ? 'won' : ''} ${d === today ? 'today' : ''}`, title: r ? `${d}: ${r.won ? 'an ending' : `floor ${r.floor}`}, score ${r.score}` : d }, h('i', { style: `height:${((r?.floor ?? 0) / 12) * 100}%` }), h('b', {}, String(Number(d.slice(8)))));
+    })),
+    h('figcaption', {}, `${plural(played.length, 'daily descent')} in the book. ${won ? `${plural(won, 'ending')}. ` : ''}Your usual depth is floor ${depth[depth.length >> 1]}, your deepest floor ${depth[depth.length - 1]}.`));
+}
+
 // ---------------------------------------------------------------- summary, credits
 
 export function summaryView(o: {
   record: RunRecord; state: GameState; line: string; deeds: Deed[]; day: string | null; vigilOpened: number | null;
+  /** A deed worth trying next. */
+  toTry: Deed | null;
   again: () => void; title: () => void;
   /** Null when there is nothing to look back at. */
   replay: (() => void) | null; share: (text: string) => Promise<boolean>;
@@ -417,9 +454,9 @@ export function summaryView(o: {
     h('div', { class: 'tallies' }, stat('stair', r.floor, 'floor'), stat('wait', r.turns, 'turns'), stat('sword', r.kills, 'kills'), stat('brazier', state.stats.braziersLit, 'braziers'), stat('ash', r.ash, 'ash'), stat('omen', r.score, 'score')),
     state.player.relics.length ? h('ul', { class: 'relics', 'aria-label': 'Relics carried' }, state.player.relics.map((id) => h('li', { class: 'relic', title: RELICS[id]?.name ?? id }, icon(hasIcon(id) ? id : 'relic'), h('span', { class: 'sr' }, RELICS[id]?.name ?? id)))) : null,
     o.replay ? h('div', { class: 'look-back' }, button('See how it ended', o.replay)) : null,
-    o.deeds.length || o.vigilOpened !== null ? h('section', { class: 'unlocked' }, h('h2', {}, 'Deeds done'), h('ul', {}, o.deeds.map((d) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, d.name), `: ${d.gives}`))),
+    o.deeds.length || o.vigilOpened !== null ? h('section', { class: 'unlocked' }, h('h2', {}, 'Deeds done'), h('ul', {}, o.deeds.map((d) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, d.name), `: ${d.gives}${d.letter ? ', to read in the ledger' : ''}`))),
       o.vigilOpened !== null ? h('li', {}, icon('check'), h('span', {}, h('strong', {}, `Vigil ${o.vigilOpened}`), ` is open: ${VIGILS[o.vigilOpened]?.name ?? ''}`)) : null)) : null,
-    end?.note ? h('p', { class: 'hint' }, end.note) : null,
+    end?.note ? h('p', { class: 'hint' }, end.note) : o.toTry ? h('p', { class: 'hint to-try' }, `Something to try: ${o.toTry.how}`) : null,
     h('div', { class: 'row' }, button(r.won ? 'Descend again' : 'Try again', o.again, 'primary'), share, button('Title', o.title)),
     said, box, h('p', { class: 'hint' }, `Seed ${r.seed}`),
   ]);
