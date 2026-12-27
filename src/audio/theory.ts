@@ -66,6 +66,8 @@ export interface Score {
   layers: Partial<Record<LayerId, readonly [number, number]>>;
   /** Chance that a note of an `air` cell sounds. */
   chatter: number;
+  /** The octave the tune sits in, over the root. */
+  register?: 1 | 2;
 }
 
 const part = (chords: readonly number[], texture: Texture, ...song: Section['song'][number][]): Section => ({ chords, song, texture });
@@ -101,14 +103,14 @@ export const SCORES: Record<MusicScene, Score> = {
     layers: { drone: [0, 0.8], pad: [0, 0.85], drop: [0, 1.1], bell: [0.25, 0.5], choir: [0.4, 0.8], pulse: [0.55, 0.65], drum: [0.8, 0.6] },
   },
   undersun: {
-    root: 48, mode: MODES.phrygian, bpm: 64, chatter: 0.4,
+    root: 48, mode: MODES.phrygian, bpm: 64, chatter: 0.4, register: 2,
     form: [
       part([0, 1, 0, 6, 0, 5, 1, 0], VOICES, 'chant', 'rest', ['chant', 2], 'air'),
       part([0, 0, 1, 1, 5, 6, 0, 0], FULL, 'theme', 'air', 'rest', 'echo'),
       part([5, 5, 0, 0, 1, 1, 0, 0], BARE, 'far', 'chant', 'air', 'rest'),
       part([0, 6, 5, 1, 0, 6, 5, 0], THIN, 'fall', 'air', ['chant', 4], 'far'),
     ],
-    layers: { drone: [0, 1.1], choir: [0, 0.85], gong: [0, 0.7], bell: [0, 0.5], pad: [0.3, 0.6], pulse: [0.45, 0.8], drum: [0.65, 0.9] },
+    layers: { drone: [0, 1.1], choir: [0, 0.7], gong: [0, 0.7], bell: [0, 0.75], pad: [0.3, 0.6], pulse: [0.45, 0.8], drum: [0.65, 0.9] },
   },
   boss: {
     root: 50, mode: MODES.harmonic, bpm: 92, chatter: 0.55,
@@ -205,11 +207,11 @@ export function planBar(score: Score, index: number, previous: readonly number[]
     for (const step of [0, 3, 4, 6]) {
       if (random() > score.chatter * (step === 0 ? 1.2 : 0.7)) continue;
       const pick = tones[Math.floor(random() * 3)]!;
-      melody.push({ step, midi: degree(score, pick % 7, random() < 0.3 ? 2 : 1), velocity: 0.35 + random() * 0.25 });
+      melody.push({ step, midi: degree(score, pick % 7, random() < 0.3 ? 2 : score.register ?? 1), velocity: 0.35 + random() * 0.25 });
     }
   } else {
     // Where the harmony thins out the tune climbs an octave: small bells, far off.
-    const octave = section.texture === THIN ? 2 : 1;
+    const octave = section.texture === THIN ? 2 : score.register ?? 1;
     const notes: Cell = CELLS[id];
     for (const [i, [at, deg]] of notes.entries()) {
       if (at >> 3 !== (local & 1)) continue;
