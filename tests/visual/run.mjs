@@ -42,6 +42,40 @@ function countObjects() {
   wrap('useProgram', () => c.programs++);
 }
 
+/**
+ * Runs in the page before anything else: complains, as Firefox does, about every use of texture memory that nobody has
+ * written to yet. Chromium clears it in silence.
+ */
+function watchTextures() {
+  const P = WebGL2RenderingContext.prototype;
+  const levels = new WeakMap();
+  const at = new WeakMap();
+  const units = new Map();
+  let unit = 0;
+  let drawTo = null;
+  const said = new Set();
+  const say = (what) => { if (!said.has(what)) { said.add(what); console.warn(`not initialised: ${what}`); } };
+  const bound = () => levels.get(units.get(unit));
+  const wrap = (name, before) => { const f = P[name]; P[name] = function (...a) { before.call(this, ...a); return f.apply(this, a); }; };
+  const create = P.createTexture;
+  P.createTexture = function () { const t = create.call(this); if (t) levels.set(t, new Map()); return t; };
+  wrap('activeTexture', function (u) { unit = u - this.TEXTURE0; });
+  wrap('bindTexture', (_, t) => { units.set(unit, t); });
+  wrap('texStorage2D', (_, n) => { for (let i = 0; i < n; i++) bound()?.set(i, false); });
+  wrap('texImage2D', (...a) => { bound()?.set(a[1], a.at(-1) !== null); });
+  wrap('texSubImage2D', () => { if (bound()?.get(0) === false) say('texSubImage2D'); });
+  wrap('generateMipmap', () => { const l = bound(); if (l?.get(0) === false) say('generateMipmap'); for (const k of l?.keys() ?? []) l.set(k, true); });
+  wrap('bindFramebuffer', (_, f) => { drawTo = f; });
+  wrap('framebufferTexture2D', (_, __, ___, t, level) => { at.set(drawTo, { t, level }); });
+  const own = () => (drawTo ? at.get(drawTo) : null);
+  wrap('clear', () => { const o = own(); if (o?.t) levels.get(o.t)?.set(o.level, true); });
+  for (const name of ['drawArrays', 'drawArraysInstanced']) wrap(name, () => {
+    const o = own();
+    if (o?.t && levels.get(o.t)?.get(o.level) === false) say(`${name} into a target`);
+    for (const t of units.values()) if ([...(levels.get(t)?.values() ?? [])].includes(false)) say(`${name} with a texture`);
+  });
+}
+
 /** Runs in the page before anything else: makes the board shader return how many texels it read. */
 function countReads() {
   const P = WebGL2RenderingContext.prototype;
@@ -178,6 +212,39 @@ const tests = {
     assert(problems.length === 0, problems.join('\n'));
     assert(rows[0].v >= 0.6, 'a struck tile loses too much of its frame');
   },
+  /** A blow that reaches over a wall or a pillar is marked only where somebody can stand. */
+  async walls() {
+    const { page, problems } = await bench('still=1', { width: 360, height: 320 });
+    const red = await page.evaluate(() => {
+      const { room, settle, pixels, r } = window;
+      const spots = [{ x: 4, y: 3 }, { x: 5, y: 3 }, { x: 3, y: 0 }];
+      const look = (tiles) => {
+        const s = room('cloister', 'hooded', 9, 8);
+        s.player.y = 6;
+        s.floor.tiles[3 * 9 + 5] = 'pillar';
+        s.floor.tiles[3] = 'wall';
+        s.enemies.push({ id: 1, kind: 'cantor', x: 7, y: 1, hp: 3, maxHp: 3, dir: 1, data: {}, windup: { tiles, damage: 1 } });
+        settle(s);
+        const px = pixels();
+        return spots.map((v) => {
+          const t = r.tileToScreen(v);
+          let n = 0;
+          for (let b = 1; b < t.size - 1; b++) for (let a = 1; a < t.size - 1; a++) {
+            const i = ((innerHeight - 1 - Math.floor(t.y + b)) * innerWidth + Math.floor(t.x + a)) * 4;
+            if (px[i] > 120 && px[i] - Math.max(px[i + 1], px[i + 2]) > 60) n++;
+          }
+          return n;
+        });
+      };
+      const none = look([]);
+      return look(spots).map((n, i) => n - none[i]);
+    });
+    await page.close();
+    console.log(`    red pixels on floor ${red[0]}, pillar ${red[1]}, wall ${red[2]}`);
+    assert(problems.length === 0, problems.join('\n'));
+    assert(red[0] > 40, 'the floor is not marked');
+    assert(red[1] < red[0] / 10 && red[2] < red[0] / 10, 'a mark lies where nobody can stand');
+  },
   /** Fifty floors and two thousand turns leave no more behind than the first few did. */
   async leaks() {
     const { page, problems } = await bench('still=1&low=1', { width: 300, height: 260, init: countObjects });
@@ -278,7 +345,7 @@ const tests = {
   /** Title and endings draw frame after frame without a complaint from the driver, and are not black. */
   async scenes() {
     for (const scene of ['title', 'dawn', 'dusk']) {
-      const { page, problems } = await bench(`page=title&low=1&scene=${scene}&from=3`, { width: 480, height: 300 });
+      const { page, problems } = await bench(`page=title&low=1&scene=${scene}&from=3`, { width: 480, height: 300, init: watchTextures });
       const light = await page.evaluate(() => {
         const canvas = document.querySelector('canvas');
         // The canvas gets its size once everything is painted.
@@ -299,7 +366,7 @@ const tests = {
 
   /** After the GPU is taken away and given back, the same picture returns. */
   async recovery() {
-    const { page, problems } = await bench('still=1', { width: 480, height: 400 });
+    const { page, problems } = await bench('still=1', { width: 480, height: 400, init: watchTextures });
     const off = await page.evaluate(async () => {
       const gl = document.querySelector('canvas').getContext('webgl2');
       window.settle(window.s);
@@ -312,13 +379,15 @@ const tests = {
       await new Promise((k) => setTimeout(k, 200));
       window.settle(window.s);
       const b = window.pixels();
+      // Changing the quality makes every target anew.
+      for (const quality of ['low', 'high']) { window.r.setOptions({ quality }); window.settle(window.s); }
       let sum = 0;
       for (let k = 0; k < a.length; k++) sum += Math.abs(a[k] - b[k]);
       return { diff: sum / a.length, light: a.reduce((n, v) => n + v, 0) / a.length };
     });
     await page.close();
     console.log(`    mean difference ${off.diff.toFixed(2)} of 255 at mean level ${off.light.toFixed(0)}`);
-    assert(problems.every((p) => /context/i.test(p)), problems.join('\n'));
+    assert(problems.every((p) => /context/i.test(p) && !/not initialised/.test(p)), problems.join('\n'));
     assert(off.diff < 3 && off.light > 60, 'the picture did not come back');
   },
 };

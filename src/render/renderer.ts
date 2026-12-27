@@ -770,6 +770,12 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   let threatAt = new Float64Array(0);
   const HOLLOW = 1;
   const LIVE = 2;
+  /** Can anybody be hit here? Songs and rays also run over walls and furniture, where a mark would say nothing. */
+  function standable(s: GameState, x: number, y: number): boolean {
+    const t = s.floor.tiles[y * s.floor.width + x];
+    return t === 'floor' || t === 'pit' || t === 'stairs' || s.enemies.some((e) => e.x === x && e.y === y);
+  }
+
   function gatherThreats(s: GameState): void {
     const { width: w, tiles } = s.floor;
     if (threats.length !== tiles.length) { threats = new Uint8Array(tiles.length); threatAt = new Float64Array(tiles.length); }
@@ -778,6 +784,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       if (!a.wind) continue;
       const v = a.held ? HOLLOW : LIVE;
       for (const t of a.windTiles) {
+        if (!standable(s, t.x, t.y)) continue;
         const i = t.y * w + t.x;
         if (v > (threats[i] ?? LIVE)) { threats[i] = v; threatAt[i] = a.windAt; }
       }
@@ -849,7 +856,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       fx(FX.step, v.x + 0.5, v.y + 0.5, end ? 0.13 : 0.085, end ? 0.13 : 0.085, PATH, 0.9);
     }
     if (pv) for (const v of pv.threatened) {
-      if (threats[v.y * s.floor.width + v.x] !== LIVE) fx(FX.bracket, v.x + 0.5, v.y + 0.5, 0.46, 0.46, WARN, 0.75 + 0.2 * Math.sin(time * 6));
+      if (threats[v.y * s.floor.width + v.x] !== LIVE && standable(s, v.x, v.y)) fx(FX.bracket, v.x + 0.5, v.y + 0.5, 0.46, 0.46, WARN, 0.75 + 0.2 * Math.sin(time * 6));
     }
     if (o?.hover) fx(FX.bracket, o.hover.x + 0.5, o.hover.y + 0.5, 0.5, 0.5, WHITE, 0.95);
     for (const a of scene.actors.values()) {
