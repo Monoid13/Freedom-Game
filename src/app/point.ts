@@ -1,0 +1,118 @@
+/** What a tile means when it is pointed at. Pure: the same answer for mouse, finger, look mode and tests. */
+import { LANTERNS, previewAction, step, threatenedTiles, TOOLS } from '../core/index';
+import type { Action, Dir, GameState, Vec } from '../core/index';
+import type { Overlay } from '../render/index';
+import { readingCard, type Card, type Saying } from '../ui/hud';
+import { DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, readEnemy, readTile, same, tileAt } from './telling';
+import { pathTiles, planWalk, type WalkPlan } from './walk';
+
+export const WAIT: Action = { type: 'wait' };
+
+/** A tool in hand, the tiles it may be used on, and the one chosen now. */
+export interface Aim { slot: number; targets: Vec[]; at: Vec }
+
+export const towards = (from: Vec, to: Vec): Dir => {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0;
+};
+
+/** What a click on a tile does. Null: nothing at all. */
+export function actionFor(s: GameState, v: Vec, turning: boolean): Action | { type: 'walk'; plan: WalkPlan } | null {
+  if (same(v, s.player)) return turning ? null : WAIT;
+  if (turning) {
+    const dir = towards(s.player, v);
+    return dir === s.player.dir ? null : { type: 'face', dir };
+  }
+  if (distance(v, s.player) === 1) {
+    const dir = towards(s.player, v);
+    const move: Action = { type: 'move', dir };
+    if (previewAction(s, move).ok) return move;
+    return dir === s.player.dir ? null : { type: 'face', dir };
+  }
+  const plan = planWalk(s, v);
+  return plan && { type: 'walk', plan };
+}
+
+/** Why a tile cannot be entered, in the simulation's own words where it has any. */
+function refusal(s: GameState, v: Vec): string {
+  if (distance(v, s.player) === 1) {
+    const no = step(s, { type: 'move', dir: towards(s.player, v) }).events.find((e) => e.type === 'invalid');
+    if (no?.type === 'invalid') return no.reason;
+  }
+  const kind = tileAt(s, v);
+  if (kind === 'wall' || kind === 'pillar' || kind === 'glass') return 'You cannot walk there.';
+  return kind === 'pit' ? 'You cannot cross a pit.' : 'There is no way there that keeps clear of creatures and marked tiles.';
+}
+
+function walkTitle(s: GameState, v: Vec, plan: WalkPlan): string {
+  const e = enemyAt(s, v);
+  const drop = s.floor.pickups.find((p) => same(p, v));
+  const name = e ? nameOf(e.kind) : `the ${readTile(s, v).name.toLowerCase()}`;
+  const what = {
+    on: drop ? `Walk to ${name}` : 'Walk here', light: 'Walk to the brazier and light it', descend: 'Walk to the stair and go down',
+    shrine: 'Walk to the shrine', beside: e ? `Walk up to ${name}` : `Walk to ${name}`,
+  }[plan.ends];
+  return `${what}: ${plural(plan.turns, 'turn')}`;
+}
+
+/** Everything shown about a tile that is pointed at. The title always names what a click, tap or Enter will really do. */
+export interface Meaning { say: Saying; hint: string | null; overlay: Overlay }
+
+export function meaning(s: GameState, v: Vec, turning: boolean): Meaning {
+  const a = actionFor(s, v, turning);
+  if (!a) {
+    const facing = turning && !same(v, s.player);
+    return { say: { title: facing ? 'You already face that way' : 'Nothing to do here', phrases: [] }, hint: turning ? 'Choose another direction to turn to.' : refusal(s, v), overlay: { hover: v } };
+  }
+  if (a.type === 'walk') {
+    const overlay = { path: pathTiles(s.player, a.plan.dirs), hover: v };
+    if (!a.plan.safe) return { say: { title: 'No safe way to walk there', phrases: [] }, hint: 'The first step would put you in harm\u2019s way. Step by hand if you mean to.', overlay };
+    return { say: { title: walkTitle(s, v, a.plan), phrases: [] }, hint: 'You stop at once if anything wakes, comes close or raises an attack.', overlay };
+  }
+  const f = forecast(s, a);
+  const blocked = a.type === 'face' && !turning && distance(v, s.player) === 1;
+  return { say: f, hint: blocked ? `${refusal(s, v)} You only turn.` : null, overlay: { preview: f.preview, hover: v } };
+}
+
+/** What happens if the player does nothing: shown while nothing is pointed at. */
+export const ifYouWait = (s: GameState): Saying => ({ ...forecast(s, WAIT), title: 'If you wait' });
+
+const list = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
+
+/** For whoever plays without pointing: what the key straight ahead does when it is more than a step, and which steps hurt. */
+export function aroundYou(s: GameState): string | null {
+  const steps = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: forecast(s, { type: 'move', dir }) })).filter((x) => x.f.ok);
+  const front = steps.find((x) => x.dir === s.player.dir)?.f;
+  const out: string[] = [];
+  if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${front.title.charAt(0).toLowerCase()}${front.title.slice(1)}.`);
+  const harm = steps.filter((x) => x.f.preview.damage > 0).map((x) => DIRS[x.dir]);
+  if (harm.length) out.push(harm.length === steps.length ? 'Every way you can go hurts.' : `Going ${list(harm)} hurts.`);
+  return out.join(' ') || null;
+}
+
+export function describe(s: GameState, v: Vec): Card {
+  const e = enemyAt(s, v);
+  if (e) return readingCard(readEnemy(s, e), e.kind);
+  const lantern = LANTERNS[s.player.lantern];
+  const t = readTile(s, v);
+  if (same(v, s.player)) return { title: 'You', kicker: lantern.name, icon: s.player.lantern, lines: [lantern.text, t.lit ? 'You are standing in light.' : 'You are standing in darkness.'] };
+  const marked = threatenedTiles(s).some((x) => same(x, v));
+  return { title: t.name, kicker: t.lit ? 'In light' : 'In darkness', lines: [t.text, marked ? 'An attack will fall here.' : ''] };
+}
+
+const targeting = (s: GameState, slot: number): string | undefined => TOOLS[s.player.tools[slot]?.id ?? '']?.targeting;
+
+export function toolAction(s: GameState, aim: Aim, at: Vec = aim.at): Action {
+  return targeting(s, aim.slot) === 'none' ? { type: 'tool', slot: aim.slot } : { type: 'tool', slot: aim.slot, target: { x: at.x, y: at.y } };
+}
+
+/** The next target in a direction: straight ahead first, then whatever lies least to the side. */
+export function moveAim(s: GameState, aim: Aim, dir: Dir): Aim {
+  const origin = targeting(s, aim.slot) === 'dir' ? s.player : aim.at;
+  const d = DELTA[dir]!;
+  const ranked = aim.targets
+    .map((t) => ({ t, main: (t.x - origin.x) * d.x + (t.y - origin.y) * d.y, off: Math.abs((t.x - origin.x) * d.y) + Math.abs((t.y - origin.y) * d.x) }))
+    .filter((r) => r.main > 0).sort((a, b) => a.main + a.off * 2 - b.main - b.off * 2);
+  return ranked[0] ? { ...aim, at: ranked[0].t } : aim;
+}

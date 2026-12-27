@@ -2,28 +2,52 @@
  * End to end: build, serve, and play the real page in Chromium with real keys, clicks, touches and a gamepad.
  * The simulation is imported here as well, so every input is checked against the exact state it must lead to:
  * an input that is lost, doubled or misread fails at once. Waits are on conditions, never on time.
- *   node tests/e2e/run.mjs [pattern]     DETAIL=high photographs the screens at full detail (slow in software)
+ *   node tests/e2e/run.mjs [pattern]        everything whose name matches, shared out over the processor cores
+ *     --jobs 1                              one after the other, in this process
+ *     --shard 2/4                           one share of the tests, for running shares on separate machines
+ *     --smoke                               the short selection for continuous integration
+ *   DETAIL=high photographs the screens at full detail (slow in software).
+ *   The browser: CHROME_PATH if set, else Playwright's own Chromium, else the Chrome that is installed on the machine.
  */
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import { availableParallelism } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { build } from 'vite';
 import { playRun } from '../../tools/bots.ts';
-import { legalActions, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
+import { explore } from '../../tools/solve.ts';
+import { legalActions, newStation, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
 
 const require = createRequire(import.meta.url);
+/** `playwright` or `playwright-core`, from the project or installed globally. */
 const load = () => {
-  try { return require('playwright'); } catch { return require(join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'playwright')); }
+  const global = execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim();
+  for (const at of ['playwright', 'playwright-core', join(global, 'playwright'), join(global, 'playwright-core')]) {
+    try { return require(at); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
+  }
+  throw new Error('End-to-end tests need the npm package playwright-core (or playwright).');
 };
-const { chromium } = load();
+async function launch() {
+  const { chromium } = load();
+  const options = { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] };
+  if (process.env.CHROME_PATH) return chromium.launch({ ...options, executablePath: process.env.CHROME_PATH });
+  if (existsSync(chromium.executablePath())) return chromium.launch(options);
+  return chromium.launch({ ...options, channel: 'chrome' });
+}
 const root = resolve(import.meta.dirname, '../..');
 const shots = join(root, 'artifacts');
 /** Its own copy of the build, so that other work in the folder cannot change it mid-run. */
-const dist = join(shots, 'site');
-const filter = process.argv[2] ?? '';
+const dist = process.env.E2E_SITE ?? join(shots, `site-${process.pid}`);
+const args = process.argv.slice(2);
+const option = (name) => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
+const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i >= 0; };
+const shard = option('--shard')?.split('/').map(Number) ?? null;
+const jobs = Number(option('--jobs') ?? Math.min(4, availableParallelism()));
+const smoke = flag('--smoke');
+const filter = args[0] ?? '';
 
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const equal = (a, b, message) => { if (!isDeepStrictEqual(a, b)) throw new Error(`${message}\n  got      ${JSON.stringify(a)?.slice(0, 600)}\n  expected ${JSON.stringify(b)?.slice(0, 600)}`); };
@@ -58,6 +82,16 @@ async function visit(view, options = {}) {
   });
   const problems = [];
   // Drawing in software is slow, so tests about rules run with little detail. Screens are photographed in full.
+  // Computing pixels without a graphics card takes nearly all of the time, and most steps are not about the picture:
+  // the game runs in full, but its draw calls only reach the driver while a picture is taken, or when a test asks for it.
+  if (!options.drawn) await context.addInitScript(() => {
+    window.__draw = false;
+    const gl = WebGL2RenderingContext.prototype;
+    for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+      const real = gl[name];
+      gl[name] = function (...a) { if (window.__draw) { window.__drawn = true; real.apply(this, a); } };
+    }
+  });
   if (options.init) await context.addInitScript(options.init);
   if (!options.detail) await context.addInitScript(() => {
     try {
@@ -93,8 +127,18 @@ async function visit(view, options = {}) {
     },
     async shot(name) {
       await page.waitForFunction(() => window.__vesper.ready);
+      if (!options.drawn) await page.evaluate(async () => {
+        window.__draw = true;
+        // A still scene is drawn only now and then: wait for frames that were drawn, not for frames.
+        for (let drawn = 0; drawn < 4;) {
+          window.__drawn = false;
+          await new Promise((r) => requestAnimationFrame(r));
+          if (window.__drawn) drawn++;
+        }
+      });
       await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => !(a.effect?.target?.closest?.('.banner'))).map((a) => a.finished.catch(() => 0))));
       await page.screenshot({ path: join(shots, `${view.name}-${name}.png`) });
+      await page.evaluate(() => { window.__draw = false; });
       await t.fits(name);
     },
     /** Nothing scrolls the page, nothing is cut off, and everything meant for a finger is big enough for one. */
@@ -104,13 +148,13 @@ async function visit(view, options = {}) {
         const d = document.documentElement;
         if (d.scrollWidth > innerWidth || d.scrollHeight > innerHeight) out.push(`page is ${d.scrollWidth}x${d.scrollHeight}`);
         const visible = (e) => e.offsetParent !== null && !e.closest('[inert]') && getComputedStyle(e).visibility !== 'hidden';
-        for (const e of document.querySelectorAll('.btn, .act, .offer-card, .lantern, .place, .vitals, .tutor, .card, .forecast, .sheet-body, .panel, .boss')) {
+        for (const e of document.querySelectorAll('.btn, .act, .offer-card, .lantern, .station, .keycap, .place, .vitals, .tutor, .card, .tip, .banner, .forecast, .sheet-body, .panel, .boss')) {
           if (!visible(e)) continue;
           if (e.scrollWidth > e.clientWidth + 1) out.push(`${e.className} is cut off sideways: "${e.textContent.slice(0, 40)}"`);
           if (!e.matches('.sheet-body, .panel') && e.scrollHeight > e.clientHeight + 1) out.push(`${e.className} is cut off below: "${e.textContent.slice(0, 60)}"`);
         }
         const box = (e) => e.getBoundingClientRect();
-        for (const e of document.querySelectorAll('.rail > *, .pad, .card')) {
+        for (const e of document.querySelectorAll('.rail > *, .pad, .card, .tip')) {
           if (!visible(e) || e.matches('.log') || !box(e).width) continue;
           const r = box(e);
           if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`${e.className} is off the page`);
@@ -137,7 +181,7 @@ async function visit(view, options = {}) {
       const want = step(await t.state(), action).state;
       await page.evaluate(() => { window.__before = window.__vesper.state; });
       await how();
-      const got = await page.waitForFunction(() => window.__vesper.settled && window.__vesper.state !== window.__before && { state: window.__vesper.state });
+      const got = await page.waitForFunction(() => window.__vesper.settled && window.__vesper.state !== window.__before && { state: window.__vesper.state }).catch((e) => { throw new Error(`nothing came of ${JSON.stringify(action)}: ${e.message}`); });
       equal((await got.jsonValue()).state, want, `after ${JSON.stringify(action)}`);
       return want;
     },
@@ -232,12 +276,15 @@ const resume = async (t, screen = 'play') => { await t.click(/^Continue/); await
 // ------------------------------------------------------------------ tests
 
 const tests = [];
-const test = (name, run) => tests.push({ name, run });
+/** `cost` is a rough number of seconds, for sharing the work out evenly. */
+const test = (name, cost, run) => tests.push({ name, cost, run });
+/** Every way of playing once, saving, and one whole descent: about a minute and a half of work, shared over the cores. */
+const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal|a whole|keyboard focus|the operating|offline)/;
 const DESK = VIEWPORTS[2];
 /** For rules rather than looks: small, because every pixel is drawn in software here. */
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
 
-test('lessons: offered once, playable to the end with the keyboard', async () => {
+test('lessons: offered once, playable to the end with the keyboard', 45, async () => {
   const t = await visit(SMALL);
   await t.press('Enter');
   await t.on('offer');
@@ -259,7 +306,7 @@ test('lessons: offered once, playable to the end with the keyboard', async () =>
   await t.done();
 });
 
-test('keyboard: sixty turns match the simulation, then reload and resume exactly', async () => {
+test('keyboard: sixty turns match the simulation, then reload and resume exactly', 50, async () => {
   const t = await visit(SMALL);
   await descend(t, 'e2e keys');
   let turns = 0;
@@ -286,7 +333,7 @@ test('keyboard: sixty turns match the simulation, then reload and resume exactly
   await t.done();
 });
 
-test('keyboard: presses during animation are neither lost nor doubled', async () => {
+test('keyboard: presses during animation are neither lost nor doubled', 7, async () => {
   const t = await visit(SMALL);
   await descend(t, 'e2e burst');
   const before = await t.state();
@@ -303,8 +350,8 @@ test('keyboard: presses during animation are neither lost nor doubled', async ()
   await t.done();
 });
 
-test('mouse: click to act, right click to turn, click far to walk, hover to read', async () => {
-  const t = await visit(SMALL);
+test('mouse: click to act, right click to turn, click far to walk, hover to read', 15, async () => {
+  const t = await visit(SMALL, { drawn: true }); // the one long test with every frame drawn
   await descend(t, 'e2e mouse');
   const { mouse } = t.page;
   const first = await t.state();
@@ -323,7 +370,7 @@ test('mouse: click to act, right click to turn, click far to walk, hover to read
   await t.done();
 });
 
-test('mouse: a far click walks one exact step at a time and stops for danger', async () => {
+test('mouse: a far click walks one exact step at a time and stops for danger', 10, async () => {
   const t = await visit(SMALL);
   await descend(t, 'e2e walk');
   await edit(t, 's.enemies = [];');
@@ -341,8 +388,8 @@ test('mouse: a far click walks one exact step at a time and stops for danger', a
   await t.done();
 });
 
-test('touch: buttons, taps and swipes match the simulation', async () => {
-  for (const view of VIEWPORTS.slice(0, 2)) {
+for (const view of VIEWPORTS.slice(0, 2)) {
+  test(`touch at ${view.name}: buttons, taps and swipes match the simulation`, 25, async () => {
     const t = await visit(view);
     await descend(t, 'e2e touch');
     const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
@@ -381,10 +428,10 @@ test('touch: buttons, taps and swipes match the simulation', async () => {
     assert(await t.page.locator('.card.floating').isVisible(), 'the card stays until the next touch');
     equal(await t.state(), s, 'inspecting costs nothing');
     await t.done();
-  }
-});
+  });
+}
 
-test('gamepad: menus and turns', async () => {
+test('gamepad: menus and turns', 8, async () => {
   const t = await visit(SMALL, { init: () => {
     const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
     window.__pad = pad;
@@ -418,7 +465,117 @@ test('gamepad: menus and turns', async () => {
   await t.done();
 });
 
-test('a fatal move needs a second press, unless the player turned that off', async () => {
+/** Take a tool action the way a player does: pick the tool, bring the marker to the target, confirm. */
+async function useTool(t, a) {
+  await t.press(String(a.slot + 1));
+  if (!a.target) return;
+  const p = await t.point(a.target);
+  await t.page.mouse.move(p.x, p.y);
+  await t.page.mouse.click(p.x, p.y);
+}
+
+test('stations: solved with known answers, taken back to the exact earlier state, never recorded', 25, async () => {
+  const t = await visit(SMALL);
+  await descend(t, 'e2e parked');
+  await t.expectAction({ type: 'wait' }, () => t.press('Space'));
+  const parked = await t.state();
+  await t.press('Escape');
+  await t.click('Save and leave');
+  const ledger = () => t.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); return [p.totals, p.history, p.killsByKind, localStorage['vesperstone.run']]; });
+  const before = await ledger();
+  await t.click('Stations');
+  await t.on('stations');
+  await t.page.getByRole('button', { name: /^1\. / }).click();
+  await t.on('play');
+  for (const index of [0, 1, 9]) {
+    if (index === 9) {
+      await t.click('All stations');
+      await t.on('stations');
+      await t.page.getByRole('button', { name: /^10\. / }).click();
+      await t.on('play');
+    }
+    const start = newStation(index).state;
+    equal(await t.state(), start, `station ${index + 1} begins as the simulation says`);
+    const { solution } = explore(start, undefined, 400_000, true);
+    // Wander off first, then take every step back.
+    const seen = [start];
+    for (const a of legalActions(start).filter((x) => x.type !== 'tool').slice(0, 3)) {
+      const now = await t.state();
+      const r = step(now, a);
+      if (!r.ok || r.state.phase !== 'play') break;
+      await t.expectAction(a, () => pressAction(t, a, 0));
+      seen.push(r.state);
+    }
+    assert(seen.length > 2, 'something was done that can be taken back');
+    for (const earlier of seen.slice(0, -1).reverse()) {
+      await t.press('z');
+      equal(await t.state(), earlier, 'undo gives back the exact earlier state');
+    }
+    for (const [i, a] of solution.entries()) {
+      const take = () => (a.type === 'tool' ? useTool(t, a) : pressAction(t, a, i));
+      if (i < solution.length - 1) await t.expectAction(a, take); else await take();
+    }
+    await t.on('solved');
+    assert((await t.page.locator('.solved .lead').innerText()).includes('cannot be done in fewer'), 'par is recognised');
+    if (index === 0) await t.press('Enter'); // the next station
+    if (index === 0) await t.on('play');
+  }
+  await t.click('Again');
+  await t.on('play');
+  equal(await t.state(), newStation(9).state, 'again means from the start');
+  // Fall, and take it back.
+  await t.press('Escape');
+  await t.click('All stations');
+  await t.page.getByRole('button', { name: /^2\. / }).click();
+  await t.on('play');
+  await t.press('Shift+ArrowLeft');
+  let last;
+  for (let i = 0; i < 12; i++) {
+    await t.settled();
+    last = await t.state();
+    const { phase } = step(last, { type: 'wait' }).state;
+    await t.press('Space');
+    if (phase === 'dead') break;
+  }
+  await t.on('fallen');
+  await t.click('Undo');
+  await t.on('play');
+  equal(await t.state(), last, 'the last action before the fall is taken back');
+  await t.press('Escape');
+  await t.click('All stations');
+  await t.press('Escape');
+  await t.on('title');
+  equal(await ledger(), before, 'stations leave no trace in the ledger or in the saved descent');
+  equal(await t.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']).stations), { 0: STATIONS[0].par, 1: STATIONS[1].par, 9: STATIONS[9].par }, 'the best results are kept');
+  await resume(t);
+  equal(await t.state(), parked, 'the descent waited');
+  await t.done();
+});
+
+test('keys: any command can move to another key, and nothing is ever without one', 12, async () => {
+  const t = await visit(SMALL);
+  await t.click('Settings');
+  await t.click('Change keys');
+  await t.on('keys');
+  await t.page.getByRole('button', { name: /^Shutter:/ }).click();
+  await t.press('Space'); // belonged to waiting, which gets F in exchange
+  await t.page.getByRole('button', { name: 'Wait: F' }).waitFor();
+  await t.page.getByRole('button', { name: /^Look around:/ }).click();
+  await t.press('Enter');
+  await t.page.getByRole('status').filter({ hasText: 'taken by the game' }).waitFor();
+  await t.press('Escape');
+  await t.on('keys');
+  await t.press('Escape');
+  await t.press('Escape');
+  await reload(t);
+  await descend(t, 'e2e rebound');
+  await t.expectAction({ type: 'shutter' }, () => t.press('Space'));
+  await t.expectAction({ type: 'wait' }, () => t.press('f'));
+  assert(await t.page.locator('.act.wait kbd', { hasText: 'F' }).count(), 'the button shows the new key');
+  await t.done();
+});
+
+test('a fatal move needs a second press, unless the player turned that off', 16, async () => {
   const t = await visit(DESK);
   await descend(t, 'e2e fatal');
   const doom = `const p = s.player; p.hp = 1; p.relics = [];
@@ -443,7 +600,7 @@ test('a fatal move needs a second press, unless the player turned that off', asy
   await t.done();
 });
 
-test('tools: aim with keys, use, cancel', async () => {
+test('tools: aim with keys, use, cancel', 20, async () => {
   const t = await visit(DESK);
   await descend(t, 'e2e tools');
   await edit(t, `s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }, { id: 'bell', charges: 1, maxCharges: 2 }, { id: 'lens', charges: 0, maxCharges: 1 }]; s.player.relics = ['mirror_shard', 'far_lens', 'second_wick'];`);
@@ -473,7 +630,7 @@ test('tools: aim with keys, use, cancel', async () => {
 });
 
 for (const view of VIEWPORTS) {
-  test(`screens at ${view.name}: all open, fit and close`, async () => {
+  test(`screens at ${view.name}: all open, fit and close`, view.width > 2000 ? 100 : 45, async () => {
     const t = await visit(view, { detail: process.env.DETAIL === 'high', init: () => {
       if (localStorage['vesperstone.profile']) return;
       const names = ['husk', 'lurcher', 'moth', 'cantor', 'brute'];
@@ -498,7 +655,27 @@ for (const view of VIEWPORTS) {
     }
     await t.click('Settings');
     await t.shot('settings');
+    await t.click('Change keys');
+    await t.shot('keys');
+    await t.press('Escape');
     await closed();
+    await t.click('Stations');
+    await t.shot('stations');
+    await t.page.getByRole('button', { name: /^10\. / }).click();
+    await t.on('play');
+    await t.press('Shift+ArrowUp');
+    await t.shot('station');
+    await t.click('Menu');
+    await t.shot('station-pause');
+    await t.click('All stations');
+    await t.page.getByRole('button', { name: /^1\. / }).click();
+    await t.on('play');
+    for (const a of explore(await t.state(), undefined, 400_000, true).solution) await page.evaluate((x) => window.__vesper.dispatch(x), a);
+    await t.on('solved');
+    await t.shot('station-solved');
+    await t.click('All stations');
+    await t.press('Escape');
+    await t.on('title');
     await t.click('Credits');
     await t.shot('credits');
     await t.click('Back');
@@ -574,8 +751,8 @@ for (const view of VIEWPORTS) {
   });
 }
 
-test('later floors and bosses at every layout', async () => {
-  for (const view of VIEWPORTS.slice(0, 3)) {
+for (const view of VIEWPORTS) {
+  test(`later floors and bosses at ${view.name}`, view.width > 2000 ? 90 : 30, async () => {
     const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await descend(t, 'e2e deep');
     for (const floor of [4, 5, 8, 9, 12]) {
@@ -590,10 +767,10 @@ test('later floors and bosses at every layout', async () => {
       await t.shot(`floor-${floor}`);
     }
     await t.done();
-  }
-});
+  });
+}
 
-test('a whole descent, from the first floor to the ending', async () => {
+test('a whole descent, from the first floor to the ending', 18, async () => {
   // The search bot from tools/ plays a run it wins. The page replays it and must show the same states and the right screens.
   const seed = ['whole0', 'whole1', 'whole3', 'whole4', 'whole6', 'whole7', 'whole8'];
   let log;
@@ -629,8 +806,8 @@ test('a whole descent, from the first floor to the ending', async () => {
   await t.done();
 });
 
-test('lessons at every layout', async () => {
-  for (const view of VIEWPORTS.slice(0, 3)) {
+for (const view of VIEWPORTS) {
+  test(`lessons at ${view.name}: every page fits`, view.width > 2000 ? 60 : 20, async () => {
     const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await t.click('Lessons');
     await t.on('play');
@@ -642,10 +819,10 @@ test('lessons at every layout', async () => {
       }
     }
     await t.done();
-  }
-});
+  });
+}
 
-test('settings persist and take effect', async () => {
+test('settings persist and take effect', 34, async () => {
   const t = await visit(DESK);
   await t.click('Settings');
   await t.page.locator('#set-music').fill('0.25');
@@ -672,13 +849,13 @@ test('settings persist and take effect', async () => {
   await small.done();
 });
 
-test('the operating system can ask for reduced motion', async () => {
+test('the operating system can ask for reduced motion', 1, async () => {
   const t = await visit(DESK, { reducedMotion: 'reduce' });
   assert(await t.page.evaluate(() => document.documentElement.classList.contains('still')), 'reduced motion is respected');
   await t.done();
 });
 
-test('damaged saves are explained, set aside and survived', async () => {
+test('damaged saves are explained, set aside and survived', 25, async () => {
   const t = await visit(DESK);
   await t.page.evaluate(() => { localStorage['vesperstone.run'] = '{"version":1,"state":{"phase":'; localStorage['vesperstone.profile'] = '\u0000garbage'; });
   await reload(t);
@@ -696,7 +873,7 @@ test('damaged saves are explained, set aside and survived', async () => {
   await blocked.done();
 });
 
-test('keyboard focus: never lost, never trapped', async () => {
+test('keyboard focus: never lost, never trapped', 10, async () => {
   const t = await visit(DESK);
   for (let i = 0; i < 12; i++) {
     await t.press('ArrowDown');
@@ -714,7 +891,7 @@ test('keyboard focus: never lost, never trapped', async () => {
   await t.done();
 });
 
-test('offline: plays without a network, and an update is never hidden', async () => {
+test('offline: plays without a network, and an update is never hidden', 9, async () => {
   const t = await visit(DESK);
   await t.page.waitForFunction(async () => {
     const reg = await navigator.serviceWorker.getRegistration();
@@ -736,26 +913,69 @@ test('offline: plays without a network, and an update is never hidden', async ()
 
 // ------------------------------------------------------------------ run
 
-rmSync(shots, { recursive: true, force: true });
-mkdirSync(shots, { recursive: true });
-await build({ root, logLevel: 'warn', build: { outDir: dist } });
-await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
-url = `http://localhost:${server.address().port}/`;
-browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-let failed = 0;
-const chosen = tests.filter((t) => new RegExp(filter).test(t.name));
-for (const { name, run } of chosen) {
-  const from = performance.now();
-  try {
-    await run();
-    console.log(`ok    ${name} (${((performance.now() - from) / 1000).toFixed(1)} s)`);
-  } catch (e) {
-    failed++;
-    console.log(`FAIL  ${name}\n${e.stack ?? e}`);
+const chosen = tests.filter((t) => (!smoke || SMOKE.test(t.name)) && new RegExp(filter).test(t.name));
+/** Longest first, each to the share with the least to do. The same everywhere, so shares never overlap or miss a test. */
+function shares(n) {
+  const out = Array.from({ length: n }, () => ({ cost: 0, tests: [] }));
+  for (const t of [...chosen].sort((a, b) => b.cost - a.cost || (a.name < b.name ? -1 : 1))) {
+    const to = out.reduce((a, b) => (b.cost < a.cost ? b : a));
+    to.cost += t.cost;
+    to.tests.push(t);
   }
-  for (const c of browser.contexts()) await c.close();
+  return out.map((o) => o.tests);
 }
-await browser.close();
-server.close();
-console.log(failed ? `${failed} of ${chosen.length} failed` : `all ${chosen.length} passed`);
-process.exit(failed ? 1 : 0);
+
+/** Run a list of tests in one browser. Returns how many failed. */
+async function perform(list) {
+  await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+  url = `http://localhost:${server.address().port}/`;
+  browser = await launch();
+  let failed = 0;
+  for (const { name, run } of list) {
+    const from = performance.now();
+    try {
+      await run();
+      console.log(`ok    ${name} (${((performance.now() - from) / 1000).toFixed(1)} s)`);
+    } catch (e) {
+      failed++;
+      console.log(`FAIL  ${name}\n${e.stack ?? e}`);
+    }
+    for (const c of browser.contexts()) await c.close();
+  }
+  await browser.close();
+  server.close();
+  return failed;
+}
+
+const from = performance.now();
+if (!chosen.length) { console.log(`no test matches "${filter}"`); process.exit(1); }
+if (shard && !(shard.length === 2 && shard[0] >= 1 && shard[0] <= shard[1])) { console.log('--shard wants something like 2/4'); process.exit(1); }
+const child = !!process.env.E2E_SITE;
+if (!child) {
+  if (!shard) rmSync(shots, { recursive: true, force: true });
+  mkdirSync(shots, { recursive: true });
+  await build({ root, logLevel: 'warn', build: { outDir: dist } });
+}
+let failed = 0;
+const parts = Math.min(jobs, chosen.length);
+if (shard) failed = await perform(shares(shard[1])[shard[0] - 1]);
+else if (parts <= 1) failed = await perform(chosen);
+else {
+  const passOn = [...(filter ? [filter] : []), ...(smoke ? ['--smoke'] : [])];
+  const codes = await Promise.all(Array.from({ length: parts }, (_, i) => new Promise((done) => {
+    const p = spawn(process.execPath, [import.meta.filename, ...passOn, '--shard', `${i + 1}/${parts}`], { env: { ...process.env, E2E_SITE: dist }, stdio: ['ignore', 'pipe', 'inherit'] });
+    let text = '';
+    p.stdout.setEncoding('utf8');
+    // Whole lines only, so that the shares do not write into each other.
+    p.stdout.on('data', (d) => { text += d; const end = text.lastIndexOf('\n') + 1; process.stdout.write(text.slice(0, end)); text = text.slice(end); });
+    // The exit code is the number of failures; anything else that ends a share counts as one.
+    p.on('close', (code) => { process.stdout.write(text); done(code ?? 1); });
+  })));
+  failed = codes.reduce((a, b) => a + b, 0);
+}
+if (!child) {
+  rmSync(dist, { recursive: true, force: true });
+  const total = shard ? shares(shard[1])[shard[0] - 1].length : chosen.length;
+  console.log(`${failed ? `${failed} of ${total} failed` : `all ${total} passed`} in ${((performance.now() - from) / 1000).toFixed(0)} s`);
+}
+process.exit(child ? failed : failed ? 1 : 0);

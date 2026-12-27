@@ -3,15 +3,16 @@
  * things opened on top (pause, settings, codex) that always return to exactly where they came from.
  */
 export type Screen =
-  | 'title' | 'offer' | 'lantern' | 'play' | 'boon' | 'path' | 'shrine' | 'summary'
-  | 'pause' | 'settings' | 'codex' | 'records' | 'credits' | 'confirm';
+  | 'title' | 'offer' | 'lantern' | 'stations' | 'play' | 'boon' | 'path' | 'shrine' | 'summary'
+  | 'solved' | 'fallen' | 'keys' | 'pause' | 'settings' | 'codex' | 'records' | 'credits' | 'confirm';
 
 /** Which screens may replace the bottom one. */
 const NEXT: Record<string, readonly Screen[]> = {
-  title: ['offer', 'lantern', 'play', 'boon', 'path', 'shrine', 'summary'],
+  title: ['offer', 'lantern', 'stations', 'play', 'boon', 'path', 'shrine', 'summary'],
   offer: ['title', 'play'],
   lantern: ['title', 'play'],
-  play: ['title', 'play', 'boon', 'path', 'shrine', 'summary'],
+  stations: ['title', 'play'],
+  play: ['title', 'stations', 'play', 'boon', 'path', 'shrine', 'summary'],
   boon: ['title', 'play', 'path', 'shrine', 'summary'],
   path: ['title', 'play', 'boon', 'shrine', 'summary'],
   shrine: ['title', 'play', 'boon', 'path', 'summary'],
@@ -23,13 +24,17 @@ const OVER: Record<Screen, readonly Screen[]> = {
   title: ['settings', 'codex', 'records', 'credits', 'confirm'],
   offer: ['confirm'],
   lantern: ['confirm', 'records'],
-  play: ['pause', 'confirm'],
+  stations: [],
+  play: ['pause', 'confirm', 'solved', 'fallen'],
+  solved: [],
+  fallen: [],
   boon: ['pause', 'confirm'],
   path: ['pause', 'confirm'],
   shrine: ['pause', 'confirm'],
   summary: ['records', 'codex'],
   pause: ['settings', 'codex', 'confirm'],
-  settings: ['confirm'],
+  settings: ['confirm', 'keys'],
+  keys: [],
   codex: [],
   records: [],
   credits: [],

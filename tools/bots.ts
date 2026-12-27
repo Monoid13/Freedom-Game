@@ -139,12 +139,13 @@ function pickOffer(s: GameState, r: Rng): Action {
 export interface RunLog {
   bot: BotName; lantern: LanternId; seed: string; won: boolean; floor: number; killedBy: string | null; turns: number; ms: number; steps: number;
   floors: { index: number; turns: number; hp: number; oil: number; ash: number; closed: number; gatherings: number; omen: string | null; hurtBy: Record<string, number> }[];
-  relics: string[]; tools: string[]; stalled: boolean; stats: GameState['stats']; actions: Record<string, number>; causes: Record<string, number>;
+  relics: string[]; tools: string[]; stalled: boolean; stats: GameState['stats']; actions: Record<string, number>; causes: Record<string, number>; shades: number;
 }
 
-export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, watch?: (before: GameState, a: Action, after: GameState) => void, maxTurns = 4000): RunLog {
+export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, watch?: (before: GameState, a: Action, after: GameState) => void, maxTurns = 4000, gift = ''): RunLog {
   const r = stream(seed, 'bot', bot), compass = new Compass();
   let s = newRun({ seed, lantern, vigil }).state, steps = 0;
+  if (gift) s.player.relics.push(gift);
   const floors: RunLog['floors'] = [], tools = new Set<string>(), relics = new Set<string>(), actions: Record<string, number> = {}, t0 = performance.now();
   const causes: Record<string, number> = {};
   let closed = 0, hurtBy: Record<string, number> = {}, visited = -1;
@@ -180,7 +181,7 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
   }
   return {
     bot, lantern, seed, won: s.phase === 'won', floor: s.floor.index, killedBy: s.stats.killedBy, turns: s.stats.turns, ms: performance.now() - t0, steps,
-    floors, relics: [...relics], tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions, causes,
+    floors, relics: [...relics], tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions, causes, shades: s.shades,
   };
 }
 

@@ -118,7 +118,7 @@ export function killEnemy(c: Ctx, e: Enemy, cause: Cause): void {
     gainAsh(c, ASH[e.kind] * (cause === 'pit' ? 2 : 1));
     gainOil(c, KILL_OIL * (has(s, 'blind_saint') ? 2 : 1) * (f.omen === 'drought' ? 2 : 1) + (cause === 'pit' && f.omen === 'pits' ? 8 : 0));
   }
-  if (!isBoss(e.kind) || s.enemies.some((o) => isBoss(o.kind))) return;
+  if (s.station !== null || !isBoss(e.kind) || s.enemies.some((o) => isBoss(o.kind))) return;
   // A keeper who falls while you stand in darkness leaves its shade with you.
   if (!c.bits[s.player.y * f.width + s.player.x]) {
     s.shades++;

@@ -10,7 +10,7 @@ export const isBossFloor = (index: number): boolean => index % 4 === 0;
 
 /** What a tile group may become, per stratum. */
 const PALETTE: Record<Stratum, readonly (readonly [Tile, number])[]> = {
-  cloister: [['pillar', 5], ['glass', 1.5], ['floor', 2], ['pit', 1.5]],
+  cloister: [['pillar', 5], ['glass', 1.5], ['floor', 2], ['pit', 3]],
   cistern: [['pit', 4], ['pillar', 3], ['glass', 0.5], ['floor', 2.5]],
   undersun: [['pillar', 4], ['pit', 3], ['wall', 1], ['floor', 2]],
 };
@@ -165,7 +165,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   const fresh = SPAWN.find((k) => k.from === index);
   if (fresh && budget) { cast.push(fresh.kind); budget -= fresh.cost; }
   while (budget >= 1) {
-    const kinds = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 9 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : 4));
+    const kinds = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 9 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : index > 8 ? 5 : 4));
     if (!kinds.length) break;
     const k = weighted(ro, kinds.map((x) => [x, x.weight] as const));
     cast.push(k.kind);

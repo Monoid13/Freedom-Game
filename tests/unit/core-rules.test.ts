@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { computeLight, creatureStates, isInverted, legalActions, newRun, previewAction, step, threatenedTiles, type EnemyKind, type GameState } from '../../src/core/index';
 import { sees } from '../../src/core/light';
-import { CRUMBLE, FLASK_OIL, GATHER_BITE, KILL_OIL } from '../../src/core/config';
+import { CRUMBLE, FLASK_OIL, GATHER_BITE, HP, KILL_OIL } from '../../src/core/config';
 import { E, face, has, move, N, play, S, scene, shutter, W, wait, who } from './core-scene';
 
 const lit = (s: GameState): string => {
@@ -367,7 +367,7 @@ describe('bosses', () => {
   });
   test('a servant shoved into its keeper hurts him', () => {
     const s = scene('########\n#@h..X.#\n########', { boss: true });
-    expect(who(play(s, move(E)).s, 'sexton')!.hp).toBe(4);
+    expect(who(play(s, move(E)).s, 'sexton')!.hp).toBe(HP.sexton - 1);
   });
   test('a keeper who falls while you stand in the dark leaves a shade; three shades are dusk', () => {
     const kill = (c: string, index: number, shades: number, open: boolean): GameState => {
@@ -389,7 +389,7 @@ describe('bosses', () => {
     for (const m of s.floor.marks) s.floor.lights.push({ id: 80 + m.x + m.y, kind: 'moon', x: m.x, y: m.y, radius: 1, ttl: null });
     const r = play(s, move(W));
     expect(r.ev.some((e) => e.type === 'enemySpecial' && e.name === 'sink')).toBe(false);
-    expect(who(r.s, 'sexton')).toMatchObject({ x: 4, y: 5, hp: 4 });
+    expect(who(r.s, 'sexton')).toMatchObject({ x: 4, y: 5, hp: HP.sexton - 1 });
   });
   test('killing the keeper opens the stair and ends its servants', () => {
     const s = scene(garden.replace('#....X....#', '#h...h....#').replace('#....@....#', '#...X@....#'), { boss: true, dir: E });
@@ -414,7 +414,7 @@ describe('bosses', () => {
   });
   test('the Sun turns the rule over at two thirds: light frees, darkness holds', () => {
     const s = scene('#########\n#.......#\n#..D@...#\n#.......#\n#########', { boss: true, dir: E, index: 12 }), sun = who(s, 'drownedSun')!;
-    sun.hp = 10;
+    sun.hp = Math.floor((2 * HP.drownedSun) / 3) + 1;
     const r = play(s, move(W));
     expect(isInverted(r.s)).toBe(true);
     expect(creatureStates(r.s)[sun.id]).toEqual({ stone: false, held: false });

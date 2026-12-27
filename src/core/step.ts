@@ -9,6 +9,7 @@ import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLight
 import { boonOffers, declineBoon, giveTool, pathOffers, shrineOffers, takeOffer } from './offers.ts';
 import { applyTool, targetsFor, usable } from './tools.ts';
 import { hash } from './rng.ts';
+import { makeStation, STATION_DATA, type Station } from './stations.ts';
 import { makeTutorialFloor } from './tutorial.ts';
 
 type Verb = Preview['verb'];
@@ -24,11 +25,38 @@ export function newRun(o: NewRunOptions): StepResult {
       player: { x: 1, y: 1, dir: 1, hp, maxHp: hp, oil: maxOil, maxOil, ash: 0, shutterOpen: true, lantern: o.lantern, relics: [], tools: [], flags: {} },
       enemies: [], floor: null as unknown as GameState['floor'], offers: [],
       stats: { turns: 0, kills: 0, shoved: 0, pitKills: 0, braziersLit: 0, damageTaken: 0, ashEarned: 0, killedBy: null },
-      tutorial: o.tutorial ?? false, shades: 0, ending: null, station: null, locked: [...(o.locked ?? [])],
+      tutorial: o.tutorial ?? false, shades: 0, ending: null, station: null, goal: null, locked: [...(o.locked ?? [])],
     },
   };
   enterFloor(c, 1, null);
   return { state: c.s, events: c.ev, ok: true };
+}
+
+/** A fixed puzzle: phase 'won' when its goal is met, 'dead' when you fall. Undo by keeping earlier states. */
+export function newStation(index: number): StepResult {
+  const d = STATION_DATA[index];
+  if (!d) throw new RangeError(`There is no station ${index}.`);
+  return openStation(d, index);
+}
+
+/** Also used by the workshop, on drawings that are not in the table yet. */
+export function openStation(d: Station, index: number): StepResult {
+  const { state: s } = newRun({ seed: `station${index}`, lantern: d.lantern ?? 'hooded' }), made = makeStation(d, index), hearts = d.hearts ?? 1;
+  Object.assign(s, { floor: made.floor, enemies: made.enemies, nextId: made.nextId, station: index, goal: d.goal });
+  Object.assign(s.player, { x: made.start.x, y: made.start.y, dir: d.dir, hp: hearts, maxHp: hearts, shutterOpen: d.open ?? true, tools: (d.tools ?? []).map((t) => ({ ...t })) });
+  redraw(s);
+  return { state: s, events: [{ type: 'floorEnter', index: made.floor.index, stratum: made.floor.stratum, boss: made.floor.boss }], ok: true };
+}
+
+/** Reaching the stair proves itself in descend; the other two goals are checked after each half of the turn. */
+function checkGoal(c: Ctx): void {
+  const { s } = c;
+  if (s.phase !== 'play' || !s.goal) return;
+  if (s.goal === 'kill' ? !s.enemies.length : s.goal === 'light' && s.floor.braziers.every((b) => b.lit)) finish(c);
+}
+function finish(c: Ctx): void {
+  c.s.stats.turns++; // the last action counts towards par, though its turn never ends
+  setPhase(c, 'won');
 }
 
 function enterFloor(c: Ctx, index: number, omen: string | null): void {
@@ -211,6 +239,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
     applyTool(c, slot.id, target, (to) => arrive(c, to));
   }
 
+  checkGoal(c);
   if (s.phase !== 'play' || !spent) { redraw(s); return done(c, verb); }
 
   // The snapshot. Nothing creatures do changes it, or who it holds.
@@ -226,7 +255,8 @@ export function runTurn(s0: GameState, a: Action): Turn {
   for (const e of [...s.enemies]) {
     if (e.hp > 0 && !heldSet.has(e.id) && s.phase === 'play') act(c, e);
   }
-  if (s.phase === 'play') endOfTurn(c, snap);
+  checkGoal(c);
+  if (!stopped(s)) endOfTurn(c, snap);
   if (s.tutorial && isDead(s)) {
     // A lesson can be failed but not lost: the floor starts again.
     c.ev = c.ev.filter((e) => e.type !== 'phase');
@@ -244,6 +274,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
   return { state: s, events: c.ev, ok: true, verb, snap, held, freed };
 }
 
+const stopped = (s: GameState): boolean => s.phase !== 'play';
 const isDead = (s: GameState): boolean => s.phase === 'dead';
 
 function tellChanges(c: Ctx, before: Map<number, boolean>, now: (id: number) => boolean): void {
@@ -277,7 +308,7 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
   f.marks = f.marks.filter((m) => m.ttl === null || m.ttl > 0);
   if (p.flags.mirror) p.flags.mirror--;
 
-  if (p.shutterOpen && p.oil > 0 && !s.tutorial) {
+  if (p.shutterOpen && p.oil > 0 && !s.tutorial && !s.goal) {
     const useful = s.enemies.some((e) => snap[e.y * f.width + e.x]! & LANTERN);
     if ((!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
@@ -291,9 +322,9 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (sun.data.tideIn === 1) c.ev.push({ type: 'enemySpecial', id: sun.id, name: 'tideTurning', at: at(sun) });
     if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 6; }
   }
-  if (!s.tutorial && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40)) {
+  if (!s.tutorial && !s.goal && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40)) {
     // A dark lantern calls them twice as fast.
-    f.gatherIn -= p.shutterOpen && p.oil > 0 ? 1 : 2;
+    f.gatherIn -= p.shutterOpen && p.oil > 0 || p.lantern === 'votive' ? 1 : 2;
     if (f.gatherIn <= 0) gather(c);
   }
 }
@@ -304,7 +335,7 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
  */
 function baskInFire(c: Ctx, snap: Uint8Array): void {
   const { s } = c, f = s.floor;
-  if (s.tutorial) return;
+  if (s.tutorial || s.goal) return;
   for (const e of [...s.enemies]) {
     const here = snap[e.y * f.width + e.x]!;
     if (isBoss(e.kind)) {
@@ -340,6 +371,7 @@ function descend(c: Ctx, to: Vec): void {
   const { s } = c, p = s.player, from = at(p);
   p.x = to.x; p.y = to.y;
   c.ev.push({ type: 'playerMove', from, to: at(to) });
+  if (s.goal) { finish(c); return; }
   if (s.tutorial) {
     if (s.floor.index >= TUTORIAL.length) setPhase(c, 'won'); else enterFloor(c, s.floor.index + 1, null);
     return;

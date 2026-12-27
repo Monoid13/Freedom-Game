@@ -1,5 +1,5 @@
 /** Turns exact simulation results into plain words. Nothing here guesses: it only reads previews and events. */
-import { computeLight, creatureStates, ENEMIES, previewAction, step, TOOLS } from '../core/index';
+import { computeLight, creatureStates, ENEMIES, isInverted, previewAction, step, TOOLS } from '../core/index';
 import type { Action, Dir, Enemy, EnemyKind, GameEvent, GameState, Preview, Vec } from '../core/index';
 
 export type Tone = 'calm' | 'good' | 'held' | 'free' | 'bad';
@@ -29,6 +29,8 @@ export const nameOf = (kind: EnemyKind | string): string => {
   if (PROPER.has(kind)) return name;
   return kind === 'saintA' || kind === 'saintB' ? `the ${name}` : `the ${name.toLowerCase()}`;
 };
+/** "a husk", "an eclipse". */
+export const newcomer = (kind: EnemyKind): string => { const n = ENEMIES[kind].name.toLowerCase(); return `${/^[aeiou]/.test(n) ? 'an' : 'a'} ${n}`; };
 export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
@@ -86,17 +88,19 @@ export function forecast(state: GameState, action: Action): Forecast {
     phrases.push({ tone, ids, text: `${names} ${count === 1 ? one : many}.` });
   };
   // Not simply damage against hearts: a relic may catch the last blow.
-  const fatal = preview.damage > 0 && (step(state, action).state.phase === 'dead' || (state.tutorial && preview.damage >= state.player.hp));
-  if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? (state.tutorial ? 'You fall, and the lesson starts again.' : 'You die.') : `You lose ${plural(preview.damage, 'heart')}.` });
+  const outcome = step(state, action);
+  const fatal = preview.damage > 0 && (outcome.state.phase === 'dead' || (state.tutorial && preview.damage >= state.player.hp));
+  if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? (state.tutorial ? 'You fall, and the lesson starts again.' : state.station !== null ? 'You fall.' : 'You die.') : `You lose ${plural(preview.damage, 'heart')}.` });
+  if (outcome.events.some((e) => e.type === 'shove' && e.result === 'blocked')) phrases.push({ tone: 'calm', ids: [], text: 'It does not budge, and the turn is spent.' });
   say('good', preview.kills, 'is killed', 'are killed');
   const alive = (id: number): boolean => !preview.kills.includes(id);
   say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be freed', 'will be freed');
   say('held', preview.frozen.filter((id) => alive(id) && !now.frozen.includes(id)), 'will be frozen', 'will be frozen');
   if (preview.threatened.some((t) => same(t, landing(state, action, preview)))) {
-    phrases.push({ tone: 'bad', ids: [], text: 'You will be standing on a marked tile.' });
+    phrases.push({ tone: 'bad', ids: [], text: 'A blow is then raised against your tile. It falls a turn later.' });
   }
   const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
-  say('free', still, 'is still free', 'are still free');
+  say('free', still, 'is free to act', 'are free to act');
   if (!phrases.length) say('held', preview.frozen.filter(alive), 'stays frozen', 'stay frozen');
   if (!phrases.length) phrases.push({ tone: 'calm', ids: [], text: 'Nothing stirs.' });
   return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal };
@@ -121,7 +125,7 @@ export function readEnemy(state: GameState, e: Enemy): Reading {
   return {
     name: info.name,
     does: info.blurb,
-    state: `${now.stone ? 'Stone: your blade does nothing' : 'Flesh: your blade can hurt it'}. ${now.held ? 'Held' : 'Free'}${e.windup ? ', with an attack raised' : ''}.`,
+    state: `${now.stone ? `Stone: your blade does nothing to it${info.shovable ? ', but you can shove it' : ''}` : 'Flesh: your blade can hurt it'}. ${now.held ? 'It cannot act' : 'It is free to act'}${e.windup ? ', and its attack is raised' : ''}.`,
     next: free ? `If you wait: ${intent(state, e)}` : `If you wait: it stays as it is${e.windup ? ', attack still raised' : ''}.`,
     hp: `${e.hp} of ${e.maxHp}`,
     traits,
@@ -146,12 +150,12 @@ function intent(state: GameState, e: Enemy): string {
 }
 
 const TILE_TEXT: Record<string, { name: string; text: string }> = {
-  floor: { name: 'Flagstones', text: 'Open floor. Stone slides across it.' },
+  floor: { name: 'Flagstones', text: '' },
   wall: { name: 'Wall', text: 'Stops you, them and the light.' },
-  pillar: { name: 'Pillar', text: 'Stops you, them and the light. Good for hiding a creature you want to kill.' },
+  pillar: { name: 'Pillar', text: 'Stops you, them and the light. Whatever stands in its shadow is free, and can be killed.' },
   glass: { name: 'Glass', text: 'Nothing walks through it. Light does.' },
-  pit: { name: 'Pit', text: 'Light crosses it. You cannot. Anything shoved in is gone.' },
-  shrine: { name: 'Shrine', text: 'Trades ash for help. Walk into it.' },
+  pit: { name: 'Pit', text: 'You cannot cross it, but light can. A creature shoved into it is gone.' },
+  shrine: { name: 'Shrine', text: 'Sells help for the ash that creatures leave. Walk into it.' },
 };
 
 export function readTile(state: GameState, v: Vec): { name: string; text: string; lit: boolean } {
@@ -169,16 +173,21 @@ export function readTile(state: GameState, v: Vec): { name: string; text: string
   if (kind === 'brazier') {
     const b = state.floor.braziers.find((x) => same(x, v));
     return b?.lit
-      ? { name: 'Lit brazier', text: 'Holds everything near it. Nothing beside it can be killed.', lit }
-      : { name: 'Cold brazier', text: 'Walk into it to light it. Every brazier must burn before the stair opens.', lit };
+      ? { name: 'Lit brazier', text: 'Turns everything near it to stone, so nothing beside it can be killed by your blade. It burns until something puts it out.', lit }
+      : { name: 'Cold brazier', text: 'Walk into it to light it. When every brazier burns, the stair opens.', lit };
   }
   if (kind === 'stairs') {
-    return state.floor.stairsOpen ? { name: 'Open stair', text: 'Leads down. Walk onto it.', lit }
-      : { name: 'Sealed stair', text: state.floor.boss ? 'Opens when the master of this floor is dead.' : 'Opens when every brazier burns.', lit };
+    return state.floor.stairsOpen ? { name: 'Open stair', text: 'The way down. Walk onto it.', lit }
+      : { name: 'Sealed stair', text: state.floor.boss ? 'Opens when the keeper of this floor is dead.' : 'Opens when every brazier on this floor burns.', lit };
   }
   const t = TILE_TEXT[kind] ?? TILE_TEXT.floor!;
-  return { ...t, lit };
+  if (t !== TILE_TEXT.floor) return { ...t, lit };
+  const holds = lit !== isInverted(state);
+  return { ...t, lit, text: holds ? 'Creatures that stand here turn to stone.' : 'Creatures that stand here can move, strike and be killed.' };
 }
+
+/** The bell counts two a turn in the dark, except for whoever carries the Votive. */
+export const bellHurried = (s: GameState): boolean => s.player.lantern !== 'votive' && !(s.player.shutterOpen && s.player.oil > 0);
 
 /** The turn log. One short sentence for each thing that matters, in order. */
 export function narrate(before: GameState, events: readonly GameEvent[], after: GameState): string[] {
@@ -186,16 +195,18 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
   const kinds = new Map<number, string>([...before.enemies, ...after.enemies].map((e) => [e.id, e.kind]));
   const who = (id: number): string => cap(nameOf(kinds.get(id) ?? 'husk'));
   const dead = new Set(events.flatMap((e) => (e.type === 'enemyDeath' ? [e.id] : [])));
+  const crumbled = new Set(events.flatMap((e) => (e.type === 'enemySpecial' && e.name === 'crumble' ? [e.id] : [])));
   let wounded = false;
   for (const ev of events) {
     switch (ev.type) {
       case 'strike': if (!dead.has(ev.target)) out.push(`You strike ${nameOf(kinds.get(ev.target) ?? 'husk')}.`); break;
       case 'shove':
         if (ev.result === 'blocked') out.push(`${who(ev.target)} does not budge.`);
-        else if (ev.result === 'moved') out.push(`You shove ${nameOf(kinds.get(ev.target) ?? 'husk')}.`);
+        else if (ev.result === 'moved') out.push(`You shove ${nameOf(kinds.get(ev.target) ?? 'husk')}. It slides ${plural(distance(ev.from, ev.to), 'tile')}.`);
         else if (ev.result === 'collide') out.push(`You shove ${nameOf(kinds.get(ev.target) ?? 'husk')} into something hard.`);
         break;
       case 'enemyDeath':
+        if (crumbled.has(ev.id)) { out.push(`${cap(nameOf(ev.kind))} has stood in the firelight too long, and falls to dust. It leaves nothing.`); break; }
         out.push(ev.cause === 'pit' ? `${cap(nameOf(ev.kind))} drops into the pit.` : `${cap(nameOf(ev.kind))} is dead.`);
         break;
       case 'enemyWindup': out.push(`${who(ev.id)} raises an attack.`); break;
@@ -205,7 +216,7 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
       case 'lampOut': out.push('The oil is gone. The lantern dies.'); break;
       case 'brazier': out.push(ev.lit ? 'The brazier catches.' : 'A brazier goes out.'); break;
       case 'stairsOpen': out.push('Stone grinds. The stair is open.'); break;
-      case 'enemySpawn': out.push(`${cap(nameOf(ev.kind))} crawls out of the dark.`); break;
+      case 'enemySpawn': out.push(`${cap(newcomer(ev.kind))} crawls out of the dark.`); break;
       case 'pickup': out.push({ oil: 'You refill the lamp.', heart: 'You take the votive heart.', ash: 'You gather the ash.', tool: 'You take the tool.' }[ev.kind]); break;
       case 'lightExpired': out.push('A light burns out.'); break;
       case 'enemySpecial': if (ev.name === 'shade') out.push('Something gets up in the dark where the keeper fell, and follows you.'); break;
