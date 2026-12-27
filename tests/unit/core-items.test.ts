@@ -135,6 +135,8 @@ describe('relics', () => {
   relic('blind_saint', 'no closing, and no oil burnt', (relics) => {
     const s = scene('#####\n#h@.#\n#####', { relics, dir: E, oil: 10 });
     expect(step(s, shutter).ok).toBe(false);
+    const hall = '##########\n#@.......#\n##########';
+    expect([litAt(scene(hall), 7, 1), litAt(scene(hall, { relics }), 7, 1), litAt(scene(hall, { relics }), 8, 1)]).toEqual([false, true, false]);
     expect(legalActions(s)).not.toContainEqual(shutter);
     expect(play(s, move(W)).s.player.oil).toBe(10 + KILL_OIL);
     const closed = scene('###\n#@#\n###', { open: false });

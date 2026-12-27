@@ -31,7 +31,7 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('vesper_ward', 'common', 'Vesper Ward', 'The first blow that would hurt you on each floor does nothing.', 'A name said over you, long ago.'),
   relic('deep_toll', 'common', 'Toll of the Deep', 'The first creature to fall into a pit on each floor heals you 1 heart.', 'The deep pays its debts.'),
   relic('kindling', 'common', 'Kindling Rite', 'A creature shoved against a brazier takes 2 damage and lights it.', 'Dry old saints burn well.'),
-  relic('dripping_candle', 'common', 'Dripping Candle', 'Waiting leaves a candle of radius 1 on your tile for 3 turns.', 'Patience, in wax.'),
+  relic('dripping_candle', 'rare', 'Dripping Candle', 'Waiting leaves a candle of radius 1 on your tile for 3 turns.', 'Patience, in wax.'),
   relic('held_breath', 'common', 'Held Breath', 'After you wait, your next strike deals 1 more damage.', 'One, two, and.'),
   relic('follow_through', 'rare', 'Follow Through', 'When your blade kills, you step into the tile the creature stood on.', 'Do not stop where it fell.'),
   relic('quiet_shoes', 'common', 'Felt Slippers', 'The Gathering does not begin to count until you light a brazier, or until turn 40.', 'Worn by those who dust the altars.'),
@@ -51,7 +51,7 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('second_wick', 'rare', 'Second Wick', 'When you would die, keep 1 heart and fill your oil. Then this is gone.', 'He always carried a spare.'),
   relic('long_shove', 'rare', 'Grinding Stone', 'A creature you shove deals 1 damage to every creature it slides past.', 'It takes the edge off everything.'),
   relic('glass_heart', 'cursed', 'Glass Heart', 'Your blade deals 1 more damage. So does every blow that lands on you. Nothing heals you.', 'Clear all the way through.'),
-  relic('blind_saint', 'cursed', 'Lidless Saint', 'Your shutter cannot be closed. Your lantern burns no oil.', 'She asked never to miss anything.'),
+  relic('blind_saint', 'cursed', 'Lidless Saint', 'Your shutter cannot be closed. Your lantern burns no oil and reaches 2 tiles further.', 'She asked never to miss anything.'),
   relic('crow_tithe', 'cursed', 'Crow Tithe', 'You are offered 1 more boon after each floor. Each floor holds 2 more husks.', 'They bring gifts. They bring friends.'),
 ]);
 
