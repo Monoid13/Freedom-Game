@@ -14,11 +14,11 @@ export const FX_STRIDE = 12;
 export const FX = {
   dot: 0, flame: 1, strike: 2, held: 3, ring: 4, pip: 5, pipEmpty: 6, chip: 7, slash: 8, bracket: 9, step: 10,
   eyeOpen: 11, eyeShut: 12, skull: 13, tileGlow: 14, shadow: 15, leaf: 16, gloom: 17, warn: 18, pool: 19, streak: 20,
-  target: 21, plinth: 22,
+  target: 21, plinth: 22, want: 23,
 } as const;
 
 const NOISE = `
-float hash(vec2 p){ p = fract(p*vec2(123.34, 345.45)); p += dot(p, p+34.345); return fract(p.x*p.y); }
+float hash(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
 float fbm(vec2 p){ return vnoise(p)*.55 + vnoise(p*2.03+7.1)*.3 + vnoise(p*4.1+3.7)*.15; }
@@ -85,11 +85,18 @@ vec3 lightAt(vec2 gp, vec3 n, vec2 gate, float bias, float wrap, out vec3 scatte
   }
   // Lit is lit: every tile the rules call lit keeps a floor of its nearest light's colour.
   hue /= hw;
-  sum = max(sum, hue*.2*gate.x);
+  sum = max(sum, hue*.24*gate.x);
   float fill = smoothstep(uFill.w, 0., distance(gp, uFill.xy))*uFill.z;
   return sum + uAmbient*(1.+fill)*(.72+.28*n.z);
 }
 `;
+
+/** Reads the mask so that it changes only near tile borders: soft to the eye, true to the rules. */
+const MASK = `
+vec4 maskAt(sampler2D m, vec2 p, vec2 dims, float s){
+  vec2 q = p-.5; vec2 f = fract(q); f = smoothstep(.5-s, .5+s, f);
+  return texture(m, (floor(q)+f+.5)/dims);
+}`;
 
 const VIEW = `uniform vec4 uView; vec4 toClip(vec2 w){ return vec4(w*uView.xy + uView.zw, 0., 1.); }`;
 
@@ -137,18 +144,18 @@ void main(){
 
 export const BOARD_VS = `
 layout(location=0) in vec2 aCorner; ${VIEW} uniform vec2 uBoard; out vec2 vW;
-void main(){ vW = aCorner*(uBoard+8.)-4.; gl_Position = toClip(vW); }`;
+void main(){ vW = aCorner*(uBoard+40.)-20.; gl_Position = toClip(vW); }`;
 
 export const BOARD_FS = `
 in vec2 vW; out vec4 o;
 uniform sampler2D uAlbedo, uMaterial, uMask, uReflect; uniform vec2 uBoard, uTexel; uniform vec4 uScreen;
 uniform float uTime, uHdr, uPredict, uContrast, uWater, uReveal, uDust, uWarmth; uniform vec3 uPit, uFog, uRim;
-${NOISE}${LIGHT}
-float contour(float v, float width){ float w = fwidth(v)*width; return 1. - smoothstep(w*.4, w, abs(v-.5)); }
+${NOISE}${LIGHT}${MASK}
+float contour(float v, float width){ float w = max(fwidth(v), 1e-4)*width; return (1. - smoothstep(w*.4, w, abs(v-.5)))*step(1e-3, fwidth(v)); }
 void main(){
   vec2 uv = vW/uBoard;
   float outside = max(max(-vW.x, vW.x-uBoard.x), max(-vW.y, vW.y-uBoard.y));
-  vec3 bg = uFog*uFog*(.35+.5*fbm(vW*.5+vec2(uTime*.03, uTime*.017)))*exp(-max(outside,0.)*.55);
+  vec3 bg = uFog*uFog*(.12+.3*fbm(vW*.5+vec2(uTime*.03, uTime*.017)))*smoothstep(-1., 5., outside)*exp(-max(outside-3.,0.)*.12);
   if (outside > 0.) { o = vec4(bg*uHdr, 1.); return; }
   vec4 m = texture(uMaterial, uv); float cls = m.b;
   vec2 tile = floor(vW);
@@ -163,15 +170,16 @@ void main(){
   vec2 gp = vW; float bias = .06;
   if (isFace) { gp = vec2(vW.x, tile.y+1.12); n = normalize(vec3(-lx*2., .75, .7)); }
   if (isTop) bias = 1.6;
-  vec4 mask = texture(uMask, gp/uBoard);
-  vec2 gate = smoothstep(vec2(.36), vec2(.64), mask.rg);
+  vec4 mask = maskAt(uMask, gp, uBoard, .26);
+  vec4 edge = maskAt(uMask, vW, uBoard, .13);
+  vec2 gate = mask.rg;
   vec3 scatter; vec3 li = lightAt(gp, n, gate, bias, isFace ? .35 : .25, scatter);
-  if (isTop) li = uAmbient*.8 + (li-uAmbient)*.3;
+  if (isTop) { li = uAmbient*.8 + (li-uAmbient)*.13; scatter = vec3(0.); }
   vec3 col = alb*alb*li;
   col += alb*alb*m.r*(isFace ? 2.6 : 5.)*(.8+.2*sin(uTime*1.3+vW.x*2.1+vW.y));
   if (isPit) {
     float mist = fbm(vW*1.5+vec2(uTime*.07, -uTime*.05))*fbm(vW*3.1-uTime*.04);
-    col = col*.8 + uPit*(.1+mist*1.15);
+    col = col*.5 + uPit*uPit*mist*2.6;
   }
   if (isFloor && wet > .02) {
     vec2 rip = vec2(vnoise(vW*5.+vec2(0.,uTime*.7)), vnoise(vW*5.+vec2(9.,-uTime*.6)))-.5;
@@ -186,16 +194,16 @@ void main(){
   col += scatter*dust*uDust*(isTop ? .25 : 1.);
   // Engraved edge of the light, exactly where the rules put it.
   if (isFloor || isPit) {
-    float line = contour(mask.r, mix(2.6, 4.6, uContrast));
+    float line = contour(edge.r, mix(2.6, 4.6, uContrast));
     vec3 lc = mix(vec3(1.,.72,.36), vec3(1.), uContrast);
     col = mix(col, lc*mix(.34, 1.1, uContrast), line*mix(.42, .95, uContrast)*uReveal);
     if (uPredict > .01) {
-      float gain = smoothstep(.4,.6,mask.b)*(1.-gate.x), lose = gate.x*(1.-smoothstep(.4,.6,mask.b));
+      float gain = smoothstep(.4,.6,edge.b)*(1.-gate.x), lose = gate.x*(1.-smoothstep(.4,.6,edge.b));
       float d1 = step(.55, fract((vW.x+vW.y)*3.5 - uTime*.35));
       col += vec3(1.,.7,.34)*gain*(.045+.05*d1)*uPredict;
       col = mix(col, col*vec3(.42,.5,.72)+vec3(0.,.004,.012), lose*(.55+.3*d1)*uPredict);
       float dash = step(.42, fract((vW.x-vW.y)*2.5 + uTime*.6));
-      col = mix(col, vec3(1.25,1.05,.72), contour(mask.b, 3.4)*dash*uPredict*.95);
+      col = mix(col, vec3(1.25,1.05,.72), contour(edge.b, 3.4)*dash*uPredict*.95);
     }
   }
   if (!isTop && mask.a > .01) col *= 1. - mask.a*.55;
@@ -203,7 +211,7 @@ void main(){
   float dr = distance(vW, uFill.xy) + fbm(vW*1.7)*2.2;
   float front = uReveal*26.; float seen = smoothstep(front, front-2.4, dr);
   col = col*seen + vec3(1.,.55,.2)*smoothstep(1.2,0.,abs(dr-front+1.))*.2*(1.-uReveal);
-  float rimFade = smoothstep(0., .75, min(min(vW.x, uBoard.x-vW.x), min(vW.y, uBoard.y-vW.y)));
+  float rimFade = smoothstep(-.15, .55, min(min(vW.x, uBoard.x-vW.x), min(vW.y, uBoard.y-vW.y)));
   col = mix(bg, col, rimFade);
   o = vec4(col*uHdr, 1.);
 }`;
@@ -219,7 +227,7 @@ layout(location=6) in vec4 aGate;  // gate (-1 = read the mask), glow, dissolve,
 layout(location=7) in vec4 aRim;   // rgb, lift
 layout(location=8) in vec4 aMisc;  // foot offset, flat, seed, height scale
 ${VIEW} uniform float uMirror;
-out vec2 vUvA, vUvB, vLocal, vGp, vCorner; flat out vec4 vForm, vTint, vGate, vRim, vMisc; flat out vec2 vCell;
+out vec2 vUvA, vUvB, vLocal, vGp, vCorner; flat out vec4 vForm, vTint, vGate, vRim, vMisc; flat out vec3 vCell;
 void main(){
   float sy = aForm.w*aMisc.w, sx = 2. - aForm.w;
   float x = (aCorner.x-.5)*aPos.z*sx, y = (aCorner.y*aPos.w - aMisc.x)*sy;
@@ -228,13 +236,13 @@ void main(){
   float cx = aForm.y < 0. ? 1.-aCorner.x : aCorner.x;
   vUvA = aUvA.xy + vec2(cx, aCorner.y)*aUvA.zw; vUvB = aUvB.xy + vec2(cx, aCorner.y)*aUvB.zw;
   vLocal = vec2(x, y); vCorner = aCorner;
-  vGp = aMisc.y > .5 ? p : aPos.xy + vec2(x*.3, 0.);
-  vForm = aForm; vTint = aTint; vGate = aGate; vRim = aRim; vMisc = aMisc; vCell = aUvA.zw;
+  vGp = aMisc.y > .5 ? p : aPos.xy + vec2(x*.3, -.3);
+  vForm = aForm; vTint = aTint; vGate = aGate; vRim = aRim; vMisc = aMisc; vCell = vec3(aUvA.zw, aPos.z);
   gl_Position = toClip(p);
 }`;
 
 export const SPRITE_FS = `
-in vec2 vUvA, vUvB, vLocal, vGp, vCorner; flat in vec4 vForm, vTint, vGate, vRim, vMisc; flat in vec2 vCell;
+in vec2 vUvA, vUvB, vLocal, vGp, vCorner; flat in vec4 vForm, vTint, vGate, vRim, vMisc; flat in vec3 vCell;
 out vec4 o;
 uniform sampler2D uSprites, uGlow, uMask; uniform vec2 uBoard; uniform float uTime, uHdr, uReveal, uContrast;
 ${NOISE}${LIGHT}
@@ -249,8 +257,8 @@ void main(){
   vec3 glow = texture(uGlow, vUvA).rgb*(1.-st)*vGate.y;
   float alpha = c.a;
   if (alpha < .004) discard;
-  vec2 e = vCell*.028;
-  float lod = 3.2;
+  vec2 e = vCell.xy*.036/vCell.z;
+  float lod = 2.4;
   float l = textureLod(uSprites, vUvA-vec2(e.x,0.), lod).a, r = textureLod(uSprites, vUvA+vec2(e.x,0.), lod).a;
   float t = textureLod(uSprites, vUvA-vec2(0.,e.y), lod).a, d = textureLod(uSprites, vUvA+vec2(0.,e.y), lod).a;
   bool flatOne = vMisc.y > .5;
@@ -258,12 +266,11 @@ void main(){
   vec2 gp = vGp;
   vec4 mask = texture(uMask, gp/uBoard);
   vec2 gate = vGate.x < 0. ? smoothstep(vec2(.36), vec2(.64), mask.rg) : vec2(vGate.x, vGate.x*step(.3, mask.g)*mask.g);
-  vec3 scatter; vec3 li = lightAt(gp, n, gate, flatOne ? .06 : .55, .55, scatter);
-  if (vGate.x < 0. && !flatOne) li *= 1.; 
+  vec3 scatter; vec3 li = lightAt(gp, n, gate, flatOne ? .06 : .6, .55, scatter);
   vec3 alb = c.rgb/alpha;
-  vec3 col = alb*alb*li;
+  vec3 col = alb*alb*(li + uAmbient*(flatOne ? .35 : 1.25));
   // Unlit figures keep a cold rim: a silhouette, never a hole.
-  float edge = (1.-smoothstep(.45, .98, min(min(l,r),t)))*(flatOne ? 0. : 1.);
+  float edge = (1.-smoothstep(.3, .86, min(min(l,r),t)))*(flatOne ? 0. : 1.);
   col += vRim.rgb*edge*(.35+.65*smoothstep(-.1,.9,up));
   col = mix(col, vTint.rgb, vTint.a);
   glow *= glow;
@@ -327,7 +334,7 @@ void main(){
     float pulse = .72+.28*sin(uTime*5.5);
     float dark = max(aa(inner*1.-.0)*.0, max(aa(ap-.985)*(1.-aa(inner+.07)), aa(cl-.055)));
     float hot = max(fr, aa(cl));
-    float wash = aa(frame)*.24;
+    float wash = aa(frame)*.2;
     a = max(max(dark*.8, hot), wash); c = mix(ink, vCol.rgb*(.75+.45*pulse), hot);
     c = mix(vCol.rgb*.55, c, step(.001, max(dark,hot)));
   }
@@ -375,6 +382,9 @@ void main(){
   else if (m == 22) { // rubble collar of a stone figure
     float ang = atan(p.y,p.x); float d = r - .78 - .12*vnoise(vec2(ang*3.+vArg.z*7., 1.)); float in1 = aa(d+.13);
     a = aa(d)*step(.0,.5); c = mix(ink, c*(.7+.35*vnoise(p*6.+vArg.z)), in1); }
+  else if (m == 23) { // a flame that is not there yet
+    float h = (1.-p.y)*.5; float w = .62*sqrt(max(h,0.)+.02)*pow(max(1.-h,0.), .72)*1.55; float d = abs(p.x)-w;
+    a = aa(abs(d)-.09)*step(.02,h)*step(.35, fract(h*4.5-uTime*.4)); }
   a *= A;
   o = vec4(c*a*uHdr, a*(1.-add));
 }`;
@@ -411,8 +421,9 @@ void main(){
   c = max(c, vec3(0.)); c = c*(1.+c*.08)/(1.+c*.62);
   c = sqrt(c);
   float l = dot(c, vec3(.3,.55,.15));
-  c = c*uLightTint + uShadowTint*(1.-l)*1.6;
-  c = mix(vec3(l), c, 1.1);
+  c = c*uLightTint + uShadowTint*(1.-l);
+  c = mix(c, c*c*(3.-2.*c), .38);
+  l = dot(c, vec3(.3,.55,.15)); c = mix(vec3(l), c, 1.16);
   vec2 q = (vUv-.5)*vec2(1.08,1.02); c *= 1. - uVignette*smoothstep(.28,.86,length(q));
   c += (hash(gl_FragCoord.xy + fract(uTime*7.)*311.)-.5)*uGrain;
   o = vec4(c*uFade, 1.);

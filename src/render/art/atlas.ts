@@ -115,7 +115,7 @@ function petrify(c: Ctx, px: number, k: number, foot: number, seed: number): voi
   c.lineCap = 'round';
   c.lineJoin = 'round';
   // Cracks: a dark cut with a lit lower lip.
-  const n = foot > 200 ? 8 : 4;
+  const n = foot > 200 ? 6 : 4;
   for (let i = 0; i < n; i++) {
     const reach = foot * 0.36;
     const p = new Path2D(crack(r, (r() - 0.5) * reach * 1.3, -(0.05 + r() * 0.5) * foot, r() * 6.28, 24 + r() * reach * 0.8, 7));

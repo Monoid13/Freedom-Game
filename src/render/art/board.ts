@@ -34,6 +34,7 @@ export function paintBoard(floor: Floor, tilePx: number): BoardArt {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) fn(x, y, job.at(x, y)!);
   };
   each((x, y, t) => { if (t !== 'wall' && t !== 'pit') paintFloor(job, x, y); });
+  if (p.water) paintWater(job, w, h);
   each((x, y, t) => { if (t !== 'wall' && t !== 'pit') decorate(job, x, y, t); });
   each((x, y, t) => { if (t === 'pit') paintPit(job, x, y); });
   each((x, y, t) => { if (t !== 'wall' && t !== 'pit') occlusion(job, x, y); });
@@ -93,7 +94,7 @@ function slab(c: Ctx, r: () => number, x: number, y: number, w: number, h: numbe
 
 function paintFloor(j: Job, x: number, y: number): void {
   const r = rng(Math.floor(hash2(x, y, j.seed) * 1e9));
-  local(j, x, y, (c, m) => {
+  local(j, x, y, (c) => {
     c.save();
     clipTile(c);
     c.fillStyle = j.p.grout;
@@ -148,32 +149,35 @@ function paintFloor(j: Job, x: number, y: number): void {
       c.stroke();
     }
     c.restore();
-    if (j.p.water) paintWet(j, x, y, c, m, r);
   });
 }
 
-/** Cistern: standing water collects in a noise field that runs across tiles. */
-function paintWet(j: Job, x: number, y: number, c: Ctx, m: Ctx, r: () => number): void {
+/** Cistern: standing water collects in a noise field that runs across tiles. Drawn small and scaled up smooth. */
+function paintWater(j: Job, w: number, h: number): void {
   const n = 12;
-  const q = 100 / n;
-  for (let iy = 0; iy < n; iy++) {
-    for (let ix = 0; ix < n; ix++) {
-      const wx = x + (ix + 0.5) / n;
-      const wy = y + (iy + 0.5) / n;
-      const v = noise2(wx * 0.8, wy * 0.8, j.seed + 5) * 0.75 + noise2(wx * 2.3, wy * 2.3, j.seed + 9) * 0.25;
-      const wet = Math.max(0, Math.min(1, (v - 0.46) / 0.13));
-      m.fillStyle = `rgb(0,${Math.round(46 + wet * 209)},0)`;
-      m.fillRect(ix * q - 0.3, iy * q - 0.3, q + 0.6, q + 0.6);
-      if (wet > 0.03) {
-        c.fillStyle = `rgba(16,56,62,${wet * 0.6})`;
-        c.fillRect(ix * q - 0.2, iy * q - 0.2, q + 0.4, q + 0.4);
-      }
+  const tint = makeCanvas(w * n, h * n);
+  const gloss = makeCanvas(w * n, h * n);
+  const a = tint.ctx.createImageData(w * n, h * n);
+  const g = gloss.ctx.createImageData(w * n, h * n);
+  for (let iy = 0, i = 0; iy < h * n; iy++) {
+    for (let ix = 0; ix < w * n; ix++, i += 4) {
+      const x = (ix + 0.5) / n;
+      const y = (iy + 0.5) / n;
+      const t = j.at(Math.floor(x), Math.floor(y));
+      const dry = t === 'wall' || t === 'pit';
+      const v = noise2(x * 0.8, y * 0.8, j.seed + 5) * 0.75 + noise2(x * 2.3, y * 2.3, j.seed + 9) * 0.25;
+      const wet = dry ? 0 : Math.max(0, Math.min(1, (v - 0.46) / 0.1));
+      a.data[i] = 14; a.data[i + 1] = 50; a.data[i + 2] = 60; a.data[i + 3] = wet * 165;
+      g.data[i + 1] = dry ? 0 : 46 + wet * 209;
+      g.data[i + 3] = 255;
     }
   }
-  if (r() < 0.12) {
-    c.strokeStyle = 'rgba(190,235,225,0.16)';
-    c.lineWidth = 1.2;
-    c.stroke(new Path2D(`M${20 + r() * 20},${40 + r() * 30}q18,-9 36,0`));
+  tint.ctx.putImageData(a, 0, 0);
+  gloss.ctx.putImageData(g, 0, 0);
+  for (const [c, src] of [[j.a, tint], [j.m, gloss]] as const) {
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(src.canvas, 0, 0, w * j.s, h * j.s);
   }
 }
 
@@ -185,7 +189,7 @@ function decorate(j: Job, x: number, y: number, t: Tile): void {
     c.lineCap = 'round';
     c.lineJoin = 'round';
     if (j.st === 'cloister') {
-      if (roll < 0.09) {
+      if (roll < 0.07) {
         // Inlaid rose.
         c.save();
         c.translate(50, 50);
@@ -200,15 +204,6 @@ function decorate(j: Job, x: number, y: number, t: Tile): void {
           c.stroke(petal);
         }
         c.restore();
-      } else if (roll < 0.2) {
-        // Spilled wax and stubs.
-        const bx = 24 + r() * 50;
-        const by = 26 + r() * 48;
-        c.fillStyle = 'rgba(214,199,160,0.75)';
-        c.fill(new Path2D(`M${bx - 12},${by}q4,-9 14,-7q12,1 11,8q-3,8 -14,6q-12,1 -11,-7Z`));
-        c.strokeStyle = 'rgba(30,20,20,0.6)';
-        c.lineWidth = 1.5;
-        c.stroke(new Path2D(`M${bx - 12},${by}q4,-9 14,-7q12,1 11,8q-3,8 -14,6q-12,1 -11,-7Z`));
       } else if (roll < 0.42) {
         moss(c, r, j.p.accent, 9 + r() * 10);
       }

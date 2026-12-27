@@ -1,8 +1,64 @@
 /** Dev-only bench for the renderer and the audio engine. Not part of the production build. */
+import type { Action, Enemy, EnemyKind, GameState, LanternId, Stratum } from '../core/index';
+import { ENEMIES, computeLight, legalActions, newRun, previewAction, step } from '../core/index';
 import { buildAtlas } from './art/atlas';
+import { createRenderer } from './index';
 
 const q = new URLSearchParams(location.search);
 const page = q.get('page') ?? 'board';
+const lab = window as unknown as Record<string, unknown>;
+const num = (k: string, d: number): number => Number(q.get(k) ?? d);
+
+/** A state from the real generator, then bent into the shape we want to look at. */
+export function fixture(stratum: Stratum, lantern: LanternId, seed: string): GameState {
+  const depth = { cloister: 1, cistern: 5, undersun: 9 }[stratum];
+  let s = newRun({ seed, lantern }).state;
+  s = structuredClone(s);
+  // Walk the run forward without playing it: jump through the path screen.
+  let guard = 0;
+  while (s.floor.index < depth && guard++ < 60) {
+    s.phase = 'play';
+    s.enemies = [];
+    s.floor.boss = false;
+    s.floor.stairsOpen = true;
+    const st = s.floor.stairs;
+    const near = [[0, 1, 0], [0, -1, 2], [1, 0, 3], [-1, 0, 1]].find(([dx, dy]) => s.floor.tiles[(st.y + dy!) * s.floor.width + st.x + dx!] === 'floor');
+    if (!near) break;
+    s.player.x = st.x + near[0]!;
+    s.player.y = st.y + near[1]!;
+    s.player.hp = s.player.maxHp;
+    s = structuredClone(step(s, { type: 'move', dir: near[2] as 0 }).state);
+    for (let i = 0; i < 4 && s.phase !== 'play'; i++) s = structuredClone(step(s, { type: 'choose', index: 0 }).state);
+  }
+  return s;
+}
+
+function gallery(stratum: Stratum, lantern: LanternId, lit: boolean, wind: boolean): GameState {
+  const s = fixture(stratum, lantern, 'gallery');
+  const W = 13;
+  const H = 9;
+  s.floor.width = W;
+  s.floor.height = H;
+  s.floor.tiles = Array.from({ length: W * H }, (_, i) => (i % W === 0 || i % W === W - 1 || i < W || i >= W * (H - 1) ? 'wall' : 'floor'));
+  s.floor.braziers = [];
+  s.floor.pickups = [];
+  s.floor.marks = [];
+  s.floor.stairs = { x: 11, y: 7 };
+  s.floor.tiles[7 * W + 11] = 'stairs';
+  s.player.x = 6;
+  s.player.y = 7;
+  s.player.dir = 2;
+  s.player.shutterOpen = false;
+  s.floor.lights = lit ? [{ id: 900, x: 3, y: 4, kind: 'flare', radius: 6, ttl: 9 }, { id: 901, x: 9, y: 4, kind: 'flare', radius: 6, ttl: 9 }] : [];
+  const kinds = Object.keys(ENEMIES) as EnemyKind[];
+  s.enemies = kinds.filter((k) => k !== 'eclipse' || !lit).map((kind, i) => {
+    const boss = i >= 8;
+    const x = boss ? [2, 5, 7, 10][i - 8]! : 2 + (i % 4) * 3 - (i > 3 ? 1 : 0);
+    const y = boss ? 6 : 2 + Math.floor(i / 4) * 1.5;
+    return { id: 100 + i, kind, x, y: Math.floor(y), hp: ENEMIES[kind].hp, maxHp: ENEMIES[kind].hp, dir: 1, data: {}, windup: wind ? { tiles: [{ x: x + 1, y: Math.floor(y) }], damage: 1 } : null } as Enemy;
+  });
+  return s;
+}
 
 if (page === 'atlas') {
   const t = performance.now();
@@ -12,5 +68,42 @@ if (page === 'atlas') {
   c.style.background = q.get('bg') ?? '#4a4a55';
   document.body.append(c);
   document.body.style.overflow = 'auto';
+} else if (page === 'board') {
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'width:100vw;height:100vh';
+  document.body.append(canvas);
+  const r = createRenderer(canvas, { quality: q.get('low') ? 'low' : 'high', reducedMotion: !!q.get('still') });
+  if (q.get('hc')) r.setOptions({ highContrast: true });
+  const size = (): void => r.resize(innerWidth, innerHeight, devicePixelRatio, { top: num('it', 0), right: 0, bottom: num('ib', 0), left: 0 });
+  size();
+  addEventListener('resize', size);
+  const stratum = (q.get('s') ?? 'cloister') as Stratum;
+  const lantern = (q.get('l') ?? 'hooded') as LanternId;
+  let s = q.get('gallery') ? gallery(stratum, lantern, !!q.get('lit'), !!q.get('wind')) : fixture(stratum, lantern, q.get('seed') ?? 'lab');
+  const patch = q.get('patch');
+  if (patch) Object.assign(s, (new Function('s', `${patch};return s`) as (s: GameState) => GameState)(s));
+  r.reset(s);
+  const act = (a: Action): void => { const n = step(s, a); s = n.state; r.apply(s, n.events); };
+  let auto = num('auto', 0);
+  let k = 0;
+  while (auto-- > 0) { const l = legalActions(s).filter((a) => a.type !== 'choose'); if (!l.length) break; act(l[(k++ * 7919 + 13) % l.length]!); }
+  if (q.get('fast')) for (let i = 0; i < 40; i++) r.frame(i * 100);
+  let n = q.get('fast') ? 40 : 0;
+  const loop = (t: number): void => { r.frame(n * 100 + t); n = n + 0; requestAnimationFrame(loop); };
+  if (!q.get('manual')) requestAnimationFrame(loop);
+  Object.assign(lab, { r, act, step, legalActions, previewAction, computeLight, get s() { return s; }, setState(x: GameState) { s = x; r.reset(s); } });
+  addEventListener('keydown', (e) => {
+    const d = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[e.key];
+    if (d !== undefined) act({ type: e.shiftKey ? 'face' : 'move', dir: d as 0 });
+    else if (e.key === ' ') act({ type: 'shutter' });
+    else if (e.key === '.') act({ type: 'wait' });
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const v = r.screenToTile(e.clientX, e.clientY);
+    const dx = (v?.x ?? 0) - s.player.x;
+    const dy = (v?.y ?? 0) - s.player.y;
+    const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0;
+    r.setOverlay(v ? { hover: v, preview: previewAction(s, { type: 'move', dir }) } : null);
+  });
 }
-(window as unknown as { labReady: boolean }).labReady = true;
+lab.labReady = true;

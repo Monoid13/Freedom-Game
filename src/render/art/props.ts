@@ -84,7 +84,7 @@ function glass(k: Ink): void {
   k.c.clip(p);
   k.e.save();
   k.e.clip(p);
-  const cols = ['#c8503c', '#e0a63c', '#3f7fb4', '#4f9a72', '#7b4a9a', '#d9c48a'];
+  const cols = ['#a5453a', '#b98a3c', '#3d6a92', '#47775f', '#654a7c', '#b3a37c'];
   const cells: [string, number][] = [
     ['M-42,-116H-14L-20,-84L-42,-80Z', 2], ['M42,-116H14L20,-84L42,-80Z', 2], ['M-14,-116H14L8,-94H-8Z', 1],
     ['M-42,-80L-20,-84L-18,-52L-42,-48Z', 4], ['M42,-80L20,-84L18,-52L42,-48Z', 4],
