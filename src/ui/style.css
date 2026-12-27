@@ -27,12 +27,14 @@
 }
 html { font-size: calc(clamp(13.5px, 0.35vw + 0.75vh + 4.6px, 25px) * var(--scale)); height: 100%; overscroll-behavior: none; background: var(--ink); -webkit-text-size-adjust: 100%; }
 body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--bone); font: 400 1rem/1.42 var(--serif); font-variant-numeric: lining-nums; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
-*, *::before, *::after { box-sizing: border-box; }
+/* A sideways swipe is the browser's own way back, out of the game. Nothing here needs one, so none is allowed to begin.
+   This holds even while the script is busy. A page or sheet still scrolls up and down, and two fingers still enlarge. */
+*, *::before, *::after { box-sizing: border-box; touch-action: pan-y pinch-zoom; }
 [hidden] { display: none !important; }
 h1, h2, h3, p, ul, ol, dl, dd, figure, blockquote { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 button, input, textarea { font: inherit; color: inherit; }
-button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
 h1, h2, h3 { font-weight: 400; line-height: 1.15; text-wrap: balance; }
 p { text-wrap: pretty; }
 .num { font-variant-numeric: tabular-nums lining-nums; }
@@ -541,3 +543,6 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='short'] .shrine .offer-card :is(.text, em) { order: 1; }
 [data-layout='short'] .shrine .offer-card .cost { margin-top: 0; padding-top: 0; }
 [data-layout='short'] .shrine .offer-card em { display: none; }
+/* The one row that scrolls sideways, and only while there is something to scroll: at its end the swipe stays inside. */
+.relics.long, .relics.long * { touch-action: pan-x pinch-zoom; }
+.relics { overscroll-behavior: contain; }

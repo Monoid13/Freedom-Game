@@ -87,6 +87,8 @@ export function createHud(command: (c: HudCommand) => void): Hud {
   const lampText = h('p', { class: 'lamp-text' });
   const boss = h('div', { class: 'boss', hidden: true });
   const relics = h('ul', { class: 'relics', 'aria-label': 'Relics' });
+  const measure = (): void => { relics.classList.toggle('long', relics.scrollWidth > relics.clientWidth + 1); };
+  new ResizeObserver(measure).observe(relics);
   const tutor = h('section', { class: 'tutor', hidden: true, 'aria-label': 'Lesson' });
 
   // right: what will happen, and what you can do about it
@@ -235,6 +237,7 @@ export function createHud(command: (c: HudCommand) => void): Hud {
           return h('li', {}, h('button', { type: 'button', class: `relic ${r?.rarity ?? ''}`, title: `${card.title}: ${card.lines[0]}`, 'aria-label': `${card.title}. ${card.lines[0]}`,
             onclick: () => show(card), onfocus: () => show(card), onmouseenter: () => api.card(card, false) }, icon(card.icon!)));
         }));
+        measure();
       }
 
       tools.forEach((t, slot) => {
