@@ -14,9 +14,9 @@ The lead updates this section whenever responsibilities change.
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
 | Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Integration, playable preview builds, round planning |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 2: make light the best strategy, gentler first boss, uses for ash and pits, the Stations puzzle mode |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 2, closing: final balance numbers, fewer creatures on late floors |
 | Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-audio` | Round 3: look and feel in the integrated game, endings, icons and key art, first paint, music analysis |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-interface` | Round 2: the Stations interface, clearer forecasts, first-time hints, key rebinding, faster browser tests |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-interface` | Round 3: automatic quality, release build, late-floor clarity, accessibility and robustness |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.
