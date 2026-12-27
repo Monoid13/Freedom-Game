@@ -1,0 +1,704 @@
+/** What is on stage: positions, poses and light as the eye sees them, moving towards the state the rules gave. */
+import type { Enemy, EnemyKind, GameEvent, GameState, Vec } from '../core/index';
+import { computeLight, creatureStates, isInverted } from '../core/index';
+import { FLAME_AT, type View } from './art/bearers';
+import { approach, clamp01, inOut, lerp, outCubic, thrust, turn } from './easing';
+import { hash2 } from './noise';
+import { PALETTES } from './palette';
+import { Particles } from './particles';
+import { FX } from './shaders';
+import { type Cue, endOf, schedule } from './timeline';
+
+/** Where feet stand inside a tile. */
+export const FOOT = 0.8;
+const STONE_CHIP = [0.62, 0.6, 0.56] as const;
+const EMBER = [1.6, 0.62, 0.16] as const;
+const ASH = [0.42, 0.4, 0.46] as const;
+
+export interface Actor {
+  id: number;
+  kind: EnemyKind;
+  /** Tile-space position of the tile's corner, fractional while moving. */
+  x: number; y: number;
+  fromX: number; fromY: number; toX: number; toY: number;
+  moveAt: number; moveDur: number; hop: number;
+  stone: number; stoneTo: number;
+  held: boolean;
+  lit: number; litTo: number;
+  wind: boolean; windAt: number;
+  windTiles: Vec[];
+  flip: number;
+  lungeAt: number; lungeX: number; lungeY: number;
+  hitAt: number; spawnAt: number; sinkAt: number;
+  hp: number; maxHp: number;
+  data: Record<string, number>;
+  seed: number;
+}
+
+export interface Ghost { kind: EnemyKind; x: number; y: number; flip: number; stone: boolean; at: number; dur: number; pit: boolean; seed: number; wind: boolean; lit: number }
+
+export interface Bearer {
+  x: number; y: number; fromX: number; fromY: number; toX: number; toY: number;
+  moveAt: number; moveDur: number; blink: boolean;
+  angle: number; angleTo: number;
+  view: View; flip: number;
+  open: boolean;
+  /** 0 dark .. 1 burning, eased. */
+  flame: number;
+  hurtAt: number; lungeAt: number; lungeX: number; lungeY: number; deadAt: number;
+}
+
+const NEVER = -1e9;
+const angleOf = (dir: number): number => (dir - 1) * Math.PI * 0.5;
+
+export class Scene {
+  state: GameState | null = null;
+  readonly actors = new Map<number, Actor>();
+  readonly ghosts: Ghost[] = [];
+  readonly fx: Particles;
+  readonly player: Bearer = {
+    x: 0, y: 0, fromX: 0, fromY: 0, toX: 0, toY: 0, moveAt: NEVER, moveDur: 1, blink: false, angle: 0, angleTo: 0,
+    view: 'front', flip: 1, open: true, flame: 1, hurtAt: NEVER, lungeAt: NEVER, lungeX: 0, lungeY: 0, deadAt: NEVER,
+  };
+  /** Scene clock in ms. Hit-stop halts it. */
+  now = 0;
+  /** Seconds of the last step, for eased values. */
+  dt = 0;
+  /** RGBA per tile: lit, lantern, predicted, darkness. */
+  mask = new Uint8Array(4);
+  maskDirty = true;
+  boardDirty = true;
+  /** Farthest lantern-lit tile from the player, in tiles. */
+  lanternReach = 4;
+  inverted = 0;
+  reveal = 1;
+  shake = 0;
+  flash = 0;
+  flashColor: readonly [number, number, number] = [1, 0, 0];
+  reducedMotion = false;
+  /** Lit braziers by id with the time they caught, for the flare-up. */
+  readonly brazierAt = new Map<number, number>();
+  slashAt = NEVER;
+  readonly slash = { x: 0, y: 0, a: 0 };
+  readonly rings: { x: number; y: number; at: number; dur: number; r: number; color: readonly [number, number, number] }[] = [];
+
+  private cues: Cue[] = [];
+  private cueAt = 0;
+  private cueStart = 0;
+  private cueEnd = 0;
+  private stop = 0;
+  private maskNow = new Float32Array(4);
+  private maskTo = new Float32Array(4);
+  private predictKey: unknown = null;
+  private pendingLight = false;
+  private emberClock = 0;
+
+  constructor(particles: number) { this.fx = new Particles(particles); }
+
+  /* ---------- state in ---------- */
+
+  reset(state: GameState): void {
+    const sameFloor = this.state && this.state.floor.index === state.floor.index && this.state.seed === state.seed
+      && this.state.floor.width === state.floor.width && this.state.floor.height === state.floor.height;
+    this.cues = [];
+    this.cueAt = 0;
+    this.cueEnd = 0;
+    this.stop = 0;
+    this.state = state;
+    this.actors.clear();
+    this.ghosts.length = 0;
+    this.rings.length = 0;
+    this.fx.clear();
+    this.brazierAt.clear();
+    this.shake = this.flash = 0;
+    this.slashAt = NEVER;
+    const n = state.floor.width * state.floor.height * 4;
+    this.mask = new Uint8Array(n);
+    this.maskNow = new Float32Array(n);
+    this.maskTo = new Float32Array(n);
+    this.boardDirty = true;
+    if (!sameFloor) this.reveal = 0;
+    const p = this.player;
+    p.moveAt = p.hurtAt = p.lungeAt = p.deadAt = NEVER;
+    this.sync(true);
+    p.flame = this.flameTarget();
+  }
+
+  apply(state: GameState, events: readonly GameEvent[]): void {
+    let enter = -1;
+    events.forEach((e, i) => { if (e.type === 'floorEnter') enter = i; });
+    const old = this.state;
+    if (!old || enter >= 0 || old.floor.width !== state.floor.width || old.floor.height !== state.floor.height || old.seed !== state.seed) {
+      this.reset(state);
+      this.reveal = 0;
+      return;
+    }
+    this.finish();
+    this.state = state;
+    this.cues = schedule(events);
+    this.cueAt = 0;
+    this.cueStart = this.now;
+    this.cueEnd = this.now + endOf(this.cues);
+    // Creatures leave the state before their death is shown; keep them until their cue.
+    this.pendingLight = true;
+    if (!this.cues.length) this.sync(false);
+  }
+
+  busy(): boolean { return this.cueAt < this.cues.length || this.now < this.cueEnd; }
+
+  /** Play whatever is left at once, so that the next turn starts from the truth. */
+  private finish(): void {
+    if (!this.cues.length) return;
+    while (this.cueAt < this.cues.length) this.handle(this.cues[this.cueAt++]!.ev, 1);
+    this.cues = [];
+    this.cueAt = 0;
+    this.stop = 0;
+    this.sync(false);
+  }
+
+  private flameTarget(): number {
+    const s = this.state!;
+    if (s.phase === 'dead') return 0;
+    return s.player.shutterOpen && s.player.oil > 0 ? 1 : 0;
+  }
+
+  /** With the bearer dead the lantern is out, whatever the last turn's rules said, and the stones wake. */
+  private seen(s: GameState): GameState {
+    return s.phase === 'dead' ? { ...s, player: { ...s.player, shutterOpen: false } } : s;
+  }
+
+  /** Make every target equal to the state. hard also skips the easing. */
+  private sync(hard: boolean): void {
+    const s = this.state!;
+    const p = this.player;
+    this.lightTargets(hard);
+    const who = creatureStates(this.seen(s));
+    for (const e of s.enemies) {
+      let a = this.actors.get(e.id);
+      if (!a) this.actors.set(e.id, a = this.makeActor(e));
+      const st = who[e.id];
+      if (a.toX !== e.x || a.toY !== e.y || hard) this.glide(a, e.x, e.y, hard ? 0 : 90, 0);
+      a.stoneTo = st?.stone ? 1 : 0;
+      a.held = st?.held ?? false;
+      a.litTo = this.litAt(e.x, e.y);
+      if (hard) { a.stone = a.stoneTo; a.lit = a.litTo; a.spawnAt = NEVER; }
+      this.setWind(a, e);
+      a.hp = e.hp;
+      a.maxHp = e.maxHp;
+      a.data = e.data;
+    }
+    for (const id of this.actors.keys()) if (!s.enemies.some((e) => e.id === id)) this.actors.delete(id);
+    if (p.toX !== s.player.x || p.toY !== s.player.y || hard) {
+      p.fromX = hard ? s.player.x : p.x;
+      p.fromY = hard ? s.player.y : p.y;
+      p.toX = s.player.x;
+      p.toY = s.player.y;
+      p.moveAt = this.now;
+      p.moveDur = hard ? 0 : 90;
+      if (hard) { p.x = p.toX; p.y = p.toY; }
+    }
+    this.faceTo(s.player.dir);
+    if (hard) p.angle = p.angleTo;
+    p.open = s.player.shutterOpen && s.player.oil > 0;
+    if (s.phase === 'dead' && p.deadAt === NEVER) p.deadAt = hard ? this.now - 5000 : this.now;
+    if (s.phase !== 'dead') p.deadAt = NEVER;
+    for (const b of s.floor.braziers) {
+      if (b.lit && !this.brazierAt.has(b.id)) this.brazierAt.set(b.id, hard ? NEVER : this.now);
+      else if (!b.lit) this.brazierAt.delete(b.id);
+    }
+  }
+
+  private makeActor(e: Enemy): Actor {
+    return {
+      id: e.id, kind: e.kind, x: e.x, y: e.y, fromX: e.x, fromY: e.y, toX: e.x, toY: e.y, moveAt: NEVER, moveDur: 1, hop: 0,
+      stone: 0, stoneTo: 0, held: false, lit: 0, litTo: 0, wind: e.windup !== null, windAt: NEVER, windTiles: e.windup?.tiles ?? [],
+      flip: e.dir === 3 ? -1 : e.dir === 1 ? 1 : hash2(e.id, 3) < 0.5 ? -1 : 1,
+      lungeAt: NEVER, lungeX: 0, lungeY: 0, hitAt: NEVER, spawnAt: this.now, sinkAt: NEVER, hp: e.hp, maxHp: e.maxHp,
+      data: e.data, seed: hash2(e.id, 17) * 50,
+    };
+  }
+
+  private setWind(a: Actor, e: Enemy): void {
+    const on = e.windup !== null;
+    if (on !== a.wind) { a.wind = on; a.windAt = this.now; }
+    a.windTiles = e.windup?.tiles ?? [];
+    if (e.dir === 1) a.flip = 1;
+    else if (e.dir === 3) a.flip = -1;
+  }
+
+  private glide(a: Actor, x: number, y: number, dur: number, hop: number): void {
+    a.fromX = dur ? a.x : x;
+    a.fromY = dur ? a.y : y;
+    a.toX = x;
+    a.toY = y;
+    if (!dur) { a.x = x; a.y = y; }
+    if (dur && Math.abs(a.toX - a.fromX) > 0.3) a.flip = Math.sign(a.toX - a.fromX);
+    a.moveAt = this.now;
+    a.moveDur = dur;
+    a.hop = hop;
+  }
+
+  private faceTo(dir: number): void {
+    const p = this.player;
+    p.angleTo = angleOf(dir);
+    p.view = dir === 0 ? 'back' : dir === 2 ? 'front' : 'side';
+    p.flip = dir === 3 ? -1 : 1;
+  }
+
+  private lightTargets(hard: boolean): void {
+    const s = this.state!;
+    const { width: w, height: h, tiles } = s.floor;
+    const map = computeLight(this.seen(s));
+    const to = this.maskTo;
+    let reach = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        let lit = map.lit[i] ? 1 : 0;
+        let lan = map.fromLantern[i] ? 1 : 0;
+        if (lan) reach = Math.max(reach, Math.hypot(x - s.player.x, y - s.player.y));
+        if (tiles[i] === 'wall') {
+          // Walls borrow the light of the floor they face, so the edge never stops half-way up a wall.
+          for (let k = 0; k < 4 && !lit; k++) {
+            const nx = x + (k === 0 ? 1 : k === 1 ? -1 : 0);
+            const ny = y + (k === 2 ? 1 : k === 3 ? -1 : 0);
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const j = ny * w + nx;
+            if (tiles[j] !== 'wall' && map.lit[j]) { lit = 0.45; if (map.fromLantern[j]) lan = 0.45; }
+          }
+        }
+        to[i * 4] = lit;
+        to[i * 4 + 1] = lan;
+      }
+    }
+    if (reach) this.lanternReach = reach;
+    for (const a of this.actors.values()) a.litTo = this.litAt(a.toX, a.toY);
+    if (hard) this.maskNow.set(to);
+    this.maskDirty = true;
+    this.pendingLight = false;
+  }
+
+  litAt(x: number, y: number): number {
+    const f = this.state!.floor;
+    return this.maskTo[(Math.round(y) * f.width + Math.round(x)) * 4] ?? 0;
+  }
+
+  /** Predicted light goes into the third mask channel. */
+  predict(lit: readonly boolean[] | null): void {
+    if (lit === this.predictKey) return;
+    this.predictKey = lit;
+    if (lit && this.state && lit.length * 4 === this.maskTo.length) {
+      const { tiles } = this.state.floor;
+      for (let i = 0; i < lit.length; i++) {
+        const v = lit[i] && tiles[i] !== 'wall' ? 1 : 0;
+        this.maskTo[i * 4 + 2] = v;
+        this.maskNow[i * 4 + 2] = v;
+      }
+    }
+    this.maskDirty = true;
+  }
+
+  /* ---------- events ---------- */
+
+  private hitStop(ms: number): void { if (!this.reducedMotion) this.stop = Math.max(this.stop, ms); }
+  private jolt(v: number): void { if (!this.reducedMotion) this.shake = Math.max(this.shake, v); }
+  ring(x: number, y: number, r: number, dur: number, color: readonly [number, number, number]): void {
+    if (this.rings.length > 16) this.rings.shift();
+    this.rings.push({ x, y, at: this.now, dur, r, color });
+  }
+
+  private chips(x: number, y: number, n: number, angle = 0, spread = 6.283, speed = 2.4): void {
+    this.fx.emit(x, y, { mode: FX.chip, count: n, life: 0.55, size: 0.05, speed, angle, spread, lift: 2, gravity: 9, drag: 1.5, color: STONE_CHIP, z: 0.35, jitter: 0.15 });
+    this.fx.emit(x, y, { count: n * 0.6, life: 0.6, size: 0.17, speed: 0.7, lift: 0.3, color: [0.16, 0.15, 0.14], alpha: 0.5, jitter: 0.25, grow: 0.15 });
+  }
+
+  /** late > 0: the turn was cut short, so skip anything that would hold up the next one. */
+  private handle(ev: GameEvent, late: number): void {
+    const s = this.state!;
+    const p = this.player;
+    const fx = this.fx;
+    const mid = (v: Vec): [number, number] => [v.x + 0.5, v.y + 0.5];
+    switch (ev.type) {
+      case 'playerMove': {
+        p.fromX = p.x; p.fromY = p.y; p.toX = ev.to.x; p.toY = ev.to.y;
+        p.moveAt = this.now; p.moveDur = 120;
+        p.blink = Math.abs(ev.to.x - ev.from.x) + Math.abs(ev.to.y - ev.from.y) > 1;
+        this.faceTo(s.player.dir);
+        const [x, y] = mid(ev.from);
+        if (p.blink) {
+          const [tx, ty] = mid(ev.to);
+          fx.emit(x, y, { count: 26, life: 0.6, size: 0.09, speed: 1.4, lift: 1.4, color: EMBER, jitter: 0.25, z: 0.3 });
+          fx.emit(tx, ty, { count: 26, life: 0.5, size: 0.09, speed: 1.6, lift: 1, color: EMBER, jitter: 0.2, z: 0.3 });
+          this.ring(tx, ty, 0.8, 320, [1.2, 0.7, 0.3]);
+        } else if (s.floor.stratum === 'cistern') {
+          fx.emit(x, y + 0.28, { count: 5, life: 0.35, size: 0.045, speed: 0.9, lift: 1.4, gravity: 7, color: [0.35, 0.75, 0.75], alpha: 0.7 });
+          this.ring(ev.to.x + 0.5, ev.to.y + 0.8, 0.42, 480, [0.12, 0.3, 0.3]);
+        } else {
+          fx.emit(x, y + 0.28, { count: 3, life: 0.45, size: 0.12, speed: 0.4, lift: 0.25, color: [0.16, 0.14, 0.12], alpha: 0.4, grow: 0.12 });
+        }
+        break;
+      }
+      case 'playerFace':
+        this.faceTo(ev.dir);
+        break;
+      case 'shutter':
+        p.open = ev.open;
+        if (ev.open) fx.emit(p.x + 0.5, p.y + 0.45, { count: 12, life: 0.5, size: 0.06, speed: 1.6, angle: p.angleTo, spread: 1.4, lift: 0.8, color: EMBER });
+        else fx.emit(p.x + 0.5, p.y + 0.3, { count: 7, life: 0.9, size: 0.12, speed: 0.2, lift: 0.7, color: [0.2, 0.2, 0.24], alpha: 0.45, grow: 0.15 });
+        break;
+      case 'strike': {
+        const dx = ev.at.x - p.toX;
+        const dy = ev.at.y - p.toY;
+        this.lungePlayer(dx, dy);
+        this.slashAt = this.now + 30;
+        this.slash.x = ev.at.x + 0.5;
+        this.slash.y = ev.at.y + 0.35;
+        this.slash.a = Math.atan2(dy, dx);
+        break;
+      }
+      case 'shove': {
+        const dx = Math.sign(ev.to.x - ev.from.x) || Math.sign(ev.from.x - p.toX);
+        const dy = Math.sign(ev.to.y - ev.from.y) || Math.sign(ev.from.y - p.toY);
+        this.lungePlayer(dx, dy);
+        const a = this.actors.get(ev.target);
+        const [x, y] = mid(ev.from);
+        const ang = Math.atan2(dy, dx);
+        if (ev.result === 'moved' || ev.result === 'pit') {
+          if (a) this.glide(a, ev.to.x, ev.to.y, 120, 0);
+          if (a) a.flip = a.flip || 1;
+          fx.emit(x, y + 0.3, { count: 12, life: 0.7, size: 0.16, speed: 1.1, angle: ang + Math.PI, spread: 1.8, lift: 0.5, color: [0.2, 0.18, 0.16], alpha: 0.55, grow: 0.22 });
+          this.chips(x, y + 0.2, 5, ang + Math.PI, 1.6, 1.6);
+        } else {
+          if (a) { a.lungeAt = this.now; a.lungeX = dx * 0.18; a.lungeY = dy * 0.18; }
+          this.chips(x + dx * 0.4, y + dy * 0.4, ev.result === 'collide' ? 16 : 7, ang + Math.PI, 2.4);
+          this.jolt(ev.result === 'collide' ? 0.6 : 0.25);
+          if (!late && ev.result === 'collide') this.hitStop(30);
+        }
+        break;
+      }
+      case 'enemyMove': {
+        const a = this.actors.get(ev.id);
+        if (!a) break;
+        const far = Math.abs(ev.to.x - ev.from.x) + Math.abs(ev.to.y - ev.from.y) > 1;
+        const floats = a.kind === 'moth' || a.kind === 'eclipse' || a.kind === 'wraith' || a.kind === 'drownedSun';
+        if (far && a.sinkAt > this.now - 400) { this.glide(a, ev.to.x, ev.to.y, 0, 0); a.spawnAt = this.now; }
+        else this.glide(a, ev.to.x, ev.to.y, a.kind === 'lurcher' ? 90 : 130, floats ? 0 : a.kind === 'brute' ? 0.05 : 0.13);
+        if (a.kind === 'brute' || a.kind === 'sexton') { fx.emit(ev.to.x + 0.5, ev.to.y + 0.8, { count: 5, life: 0.5, size: 0.13, speed: 0.8, lift: 0.3, color: [0.2, 0.18, 0.16], alpha: 0.5, grow: 0.2 }); this.jolt(0.12); }
+        break;
+      }
+      case 'enemyWindup': {
+        const a = this.actors.get(ev.id);
+        if (a) { a.wind = true; a.windAt = this.now; a.windTiles = ev.tiles; const t = ev.tiles[0]; if (t && t.x !== a.toX) a.flip = Math.sign(t.x - a.toX); }
+        break;
+      }
+      case 'enemyStrike': {
+        const a = this.actors.get(ev.id);
+        const t = ev.tiles[0];
+        if (a && t) {
+          const d = Math.hypot(t.x - a.toX, t.y - a.toY) || 1;
+          a.lungeAt = this.now;
+          a.lungeX = ((t.x - a.toX) / d) * 0.5;
+          a.lungeY = ((t.y - a.toY) / d) * 0.5;
+          a.wind = false;
+          a.windAt = this.now;
+          a.windTiles = [];
+        }
+        for (const v of ev.tiles) {
+          const [x, y] = mid(v);
+          if (a?.kind === 'cantor') fx.emit(x, y, { count: 6, life: 0.4, size: 0.12, speed: 0.6, lift: 0.8, color: [1.5, 0.8, 0.3], jitter: 0.3 });
+          else if (a?.kind === 'saintB') fx.emit(x, y, { mode: FX.chip, count: 7, life: 0.45, size: 0.06, speed: 1.8, lift: 1.6, gravity: 8, color: [0.9, 1.2, 1.9], jitter: 0.2 });
+          else fx.emit(x, y + 0.15, { count: 6, life: 0.4, size: 0.12, speed: 1.2, lift: 0.4, color: [0.7, 0.16, 0.08], alpha: 0.8, jitter: 0.2 });
+          this.ring(x, y, 0.6, 260, [1.1, 0.22, 0.12]);
+        }
+        if (a && (a.kind === 'brute' || a.kind === 'sexton' || a.kind === 'drownedSun')) this.jolt(0.55);
+        break;
+      }
+      case 'enemyFrozen': {
+        const a = this.actors.get(ev.id);
+        if (!a || a.stoneTo === 1) break;
+        const st = creatureStates(s)[ev.id];
+        a.held = true;
+        if (st && !st.stone) break;
+        a.stoneTo = 1;
+        this.chips(a.x + 0.5, a.y + 0.6, 5, 0, 6.283, 1);
+        break;
+      }
+      case 'enemyFreed': {
+        const a = this.actors.get(ev.id);
+        if (!a) break;
+        a.held = false;
+        const st = creatureStates(s)[ev.id];
+        if (a.stoneTo === 0 || st?.stone) break;
+        a.stoneTo = 0;
+        this.chips(a.x + 0.5, a.y + 0.35, 11, 0, 6.283, 1.9);
+        break;
+      }
+      case 'enemyHurt': {
+        const a = this.actors.get(ev.id);
+        if (!a) break;
+        a.hitAt = this.now;
+        a.hp = ev.hp;
+        const [x, y] = mid(ev.at);
+        if (a.stone > 0.5) this.chips(x, y, 14);
+        else fx.emit(x, y - 0.1, { count: 16, life: 0.5, size: 0.075, speed: 2.8, angle: Math.atan2(ev.at.y - p.toY, ev.at.x - p.toX), spread: 1.9, lift: 1.2, gravity: 5, color: EMBER, z: 0.3 });
+        this.jolt(0.35);
+        if (!late) this.hitStop(ev.hp === 0 ? 45 : 28);
+        break;
+      }
+      case 'enemyDeath': {
+        const a = this.actors.get(ev.id);
+        const [x, y] = mid(ev.at);
+        const boss = ev.kind === 'sexton' || ev.kind === 'saintA' || ev.kind === 'saintB' || ev.kind === 'drownedSun';
+        const stone = a ? a.stone > 0.5 : false;
+        if (a) {
+          if (this.ghosts.length > 24) this.ghosts.shift();
+          this.ghosts.push({ kind: a.kind, x: a.toX, y: a.toY, flip: a.flip, stone, at: this.now, dur: boss ? 1700 : ev.cause === 'pit' ? 420 : 480, pit: ev.cause === 'pit', seed: a.seed, wind: a.wind, lit: a.lit });
+          this.actors.delete(ev.id);
+        }
+        if (ev.cause === 'pit') {
+          fx.emit(x, y + 0.2, { count: 14, life: 0.9, size: 0.18, speed: 0.6, lift: 1.1, color: PALETTES[s.floor.stratum].rim, alpha: 0.18, jitter: 0.3, grow: 0.2 });
+        } else if (stone) this.chips(x, y, boss ? 60 : 26, 0, 6.283, 3);
+        else {
+          fx.emit(x, y, { count: boss ? 90 : 22, life: boss ? 1.7 : 0.9, size: 0.07, speed: 1.1, lift: 1.7, gravity: -0.7, color: EMBER, jitter: boss ? 0.6 : 0.3, z: 0.3 });
+          fx.emit(x, y, { mode: FX.leaf, count: boss ? 60 : 14, life: 1.3, size: 0.06, speed: 0.7, lift: 1, gravity: 0.6, color: ASH, jitter: 0.3, z: 0.4 });
+        }
+        if (boss) { this.jolt(1.3); this.ring(x, y, 4, 900, [1.4, 0.8, 0.35]); }
+        break;
+      }
+      case 'enemySpawn': {
+        const e = s.enemies.find((q) => q.id === ev.id);
+        if (e && !this.actors.has(ev.id)) {
+          const a = this.makeActor({ ...e, x: ev.at.x, y: ev.at.y });
+          a.litTo = a.lit = this.litAt(ev.at.x, ev.at.y);
+          this.actors.set(ev.id, a);
+        }
+        const [x, y] = mid(ev.at);
+        fx.emit(x, y + 0.25, { count: 18, life: 0.9, size: 0.2, speed: 0.6, lift: 0.8, color: [0.07, 0.05, 0.1], alpha: 0.85, jitter: 0.35, grow: 0.2, mode: FX.shadow });
+        this.ring(x, y + 0.2, 0.7, 500, [0.45, 0.2, 0.6]);
+        break;
+      }
+      case 'enemySpecial': this.special(ev, late); break;
+      case 'playerHurt':
+        p.hurtAt = this.now;
+        this.jolt(0.9);
+        if (!late) this.hitStop(50);
+        this.flash = 1;
+        this.flashColor = [0.2, 0.012, 0.008];
+        fx.emit(p.toX + 0.5, p.toY + 0.45, { count: 20, life: 0.6, size: 0.06, speed: 2.6, lift: 1.6, gravity: 6, color: [1.3, 0.16, 0.08], z: 0.3 });
+        break;
+      case 'playerHeal':
+        fx.emit(p.toX + 0.5, p.toY + 0.7, { count: 16, life: 1, size: 0.07, speed: 0.4, lift: 1.5, color: [1.5, 0.4, 0.25], jitter: 0.35 });
+        this.ring(p.toX + 0.5, p.toY + 0.7, 0.7, 520, [1.3, 0.4, 0.2]);
+        break;
+      case 'oil':
+        if (ev.delta > 1) fx.emit(p.toX + 0.5, p.toY + 0.6, { count: 8, life: 0.7, size: 0.06, speed: 0.4, lift: 1.4, color: [1.6, 0.95, 0.3], jitter: 0.3 });
+        break;
+      case 'lampOut':
+        p.open = false;
+        fx.emit(p.toX + 0.5, p.toY + 0.35, { count: 16, life: 1.3, size: 0.16, speed: 0.25, lift: 0.8, color: [0.24, 0.24, 0.28], alpha: 0.5, grow: 0.2 });
+        break;
+      case 'ash':
+        if (ev.delta > 0) fx.emit(p.toX + 0.5, p.toY + 0.5, { count: 6, life: 0.7, size: 0.05, speed: 0.5, lift: 1.1, color: [0.75, 0.62, 1.1], jitter: 0.35 });
+        break;
+      case 'brazier': {
+        const [x, y] = mid(ev.at);
+        if (ev.lit) {
+          this.brazierAt.set(ev.id, this.now);
+          fx.emit(x, y - 0.05, { count: 36, life: 1, size: 0.08, speed: 1.3, lift: 2.2, gravity: 0.6, color: EMBER, jitter: 0.25, z: 0.3 });
+          this.ring(x, y, 2.3, 520, [1.3, 0.62, 0.2]);
+        } else {
+          this.brazierAt.delete(ev.id);
+          fx.emit(x, y - 0.1, { count: 18, life: 1.4, size: 0.2, speed: 0.3, lift: 0.9, color: [0.2, 0.2, 0.25], alpha: 0.6, jitter: 0.2, grow: 0.25 });
+        }
+        break;
+      }
+      case 'stairsOpen': {
+        const [x, y] = mid(ev.at);
+        this.ring(x, y, 1.8, 800, [1.3, 0.95, 0.45]);
+        this.chips(x, y, 16, 0, 6.283, 2.2);
+        fx.emit(x, y, { count: 30, life: 1.4, size: 0.06, speed: 0.4, lift: 1.7, color: [1.6, 1.1, 0.5], jitter: 0.4 });
+        this.jolt(0.4);
+        break;
+      }
+      case 'pickup': {
+        const [x, y] = mid(ev.at);
+        const c = ev.kind === 'heart' ? [1.6, 0.3, 0.2] as const : ev.kind === 'ash' ? [0.8, 0.65, 1.2] as const : ev.kind === 'tool' ? [0.5, 1, 1.4] as const : [1.6, 0.95, 0.3] as const;
+        fx.emit(x, y + 0.2, { count: 16, life: 0.7, size: 0.065, speed: 0.9, lift: 1.7, color: c, jitter: 0.2 });
+        this.ring(x, y + 0.2, 0.6, 360, c);
+        break;
+      }
+      case 'tool': {
+        const [x, y] = mid(ev.target ?? ev.from);
+        this.ring(x, y, ev.target ? 0.9 : 1.6, 420, [0.75, 1, 1.3]);
+        fx.emit(x, y, { count: 14, life: 0.6, size: 0.07, speed: 1.6, lift: 1, color: [0.8, 1.1, 1.4], jitter: 0.15 });
+        if (ev.target) this.lungePlayer(Math.sign(ev.target.x - ev.from.x) * 0.4, Math.sign(ev.target.y - ev.from.y) * 0.4);
+        break;
+      }
+      case 'lightAdded': {
+        const [x, y] = mid(ev.at);
+        fx.emit(x, y, { count: 22, life: 0.7, size: 0.07, speed: 2, lift: 1.4, gravity: 2, color: [1.7, 1.2, 0.6] });
+        this.ring(x, y, ev.radius + 0.5, 420, [1.2, 0.8, 0.4]);
+        break;
+      }
+      case 'lightExpired': {
+        const [x, y] = mid(ev.at);
+        fx.emit(x, y, { count: 8, life: 1, size: 0.16, speed: 0.2, lift: 0.7, color: [0.2, 0.2, 0.24], alpha: 0.5, grow: 0.2 });
+        break;
+      }
+      case 'gathering':
+        this.jolt(0.35);
+        this.flash = Math.max(this.flash, 0.5);
+        this.flashColor = [0.09, 0.02, 0.16];
+        break;
+      case 'relicTrigger':
+        this.ring(p.toX + 0.5, p.toY + 0.6, 0.75, 460, [1.2, 0.95, 0.5]);
+        break;
+      case 'phase':
+        if (ev.phase === 'dead') {
+          p.deadAt = this.now;
+          fx.emit(p.toX + 0.5, p.toY + 0.3, { count: 34, life: 2.2, size: 0.18, speed: 0.35, lift: 0.8, color: [0.22, 0.22, 0.27], alpha: 0.55, jitter: 0.15, grow: 0.25 });
+          fx.emit(p.toX + 0.5, p.toY + 0.4, { count: 22, life: 1.6, size: 0.05, speed: 0.9, lift: 1, gravity: 0.8, color: EMBER });
+        }
+        break;
+      case 'floorEnter': case 'invalid': break;
+    }
+  }
+
+  private special(ev: Extract<GameEvent, { type: 'enemySpecial' }>, late: number): void {
+    const a = this.actors.get(ev.id);
+    const x = ev.at.x + 0.5;
+    const y = ev.at.y + 0.5;
+    switch (ev.name) {
+      case 'sink':
+        if (a) a.sinkAt = this.now;
+        this.fx.emit(x, y + 0.3, { mode: FX.chip, count: 24, life: 0.7, size: 0.06, speed: 1.8, lift: 2.4, gravity: 8, color: [0.3, 0.22, 0.16], jitter: 0.4 });
+        break;
+      case 'toll':
+        for (let i = 0; i < 3; i++) this.ring(x, y - 0.4, 1.4 + i * 1.2, 520 + i * 160, [1.1, 0.8, 0.35]);
+        this.jolt(0.5);
+        break;
+      case 'raise':
+        this.fx.emit(x, y + 0.3, { mode: FX.chip, count: 18, life: 0.7, size: 0.05, speed: 1.4, lift: 2, gravity: 7, color: [0.3, 0.22, 0.16], jitter: 0.3 });
+        this.ring(x, y + 0.2, 0.8, 500, [0.4, 0.75, 0.3]);
+        break;
+      case 'wrath':
+        this.ring(x, y - 0.6, 1.8, 600, [1.4, 0.5, 0.2]);
+        this.fx.emit(x, y, { count: 40, life: 1, size: 0.08, speed: 1.6, lift: 2, color: [1.7, 0.6, 0.2], jitter: 0.4 });
+        this.jolt(0.7);
+        break;
+      case 'highTide': case 'lowTide':
+        this.ring(x, y - 0.6, 9, 1000, ev.name === 'highTide' ? [0.4, 1.2, 1.1] : [1.4, 0.8, 0.3]);
+        this.ring(x, y - 0.6, 6, 800, ev.name === 'highTide' ? [0.4, 1.2, 1.1] : [1.4, 0.8, 0.3]);
+        this.flash = 1;
+        this.flashColor = ev.name === 'highTide' ? [0.03, 0.2, 0.2] : [0.25, 0.12, 0.03];
+        this.jolt(1.1);
+        if (!late) this.hitStop(50);
+        break;
+      default:
+        this.ring(x, y - 0.4, 1.6, 600, [1.2, 0.55, 0.3]);
+    }
+    if (a && ev.name !== 'sink') a.hitAt = this.now - 60;
+  }
+
+  private lungePlayer(dx: number, dy: number): void {
+    const p = this.player;
+    p.lungeAt = this.now;
+    p.lungeX = dx * 0.42;
+    p.lungeY = dy * 0.42;
+    if (Math.abs(dx) + Math.abs(dy) > 0.9) this.faceTo(dx > 0 ? 1 : dx < 0 ? 3 : dy > 0 ? 2 : 0);
+  }
+
+  /* ---------- time ---------- */
+
+  update(dtMs: number): void {
+    const s = this.state;
+    if (!s) return;
+    if (this.stop > 0) {
+      const used = Math.min(this.stop, dtMs);
+      this.stop -= used;
+      dtMs -= used;
+    }
+    this.now += dtMs;
+    const dt = this.dt = dtMs / 1000;
+    const t = this.now - this.cueStart;
+    if (this.pendingLight && t >= 30) this.lightTargets(false);
+    while (this.cueAt < this.cues.length && this.cues[this.cueAt]!.at <= t && this.stop <= 0) this.handle(this.cues[this.cueAt++]!.ev, 0);
+    if (this.cues.length && this.cueAt >= this.cues.length && this.now >= this.cueEnd) {
+      this.cues = [];
+      this.cueAt = 0;
+      this.sync(false);
+    }
+    const p = this.player;
+    const mt = p.moveDur > 0 ? clamp01((this.now - p.moveAt) / p.moveDur) : 1;
+    const k = p.blink ? (mt < 0.5 ? 0 : 1) : outCubic(mt);
+    p.x = lerp(p.fromX, p.toX, k);
+    p.y = lerp(p.fromY, p.toY, k);
+    if (mt >= 1) p.blink = false;
+    p.angle += turn(p.angle, p.angleTo) * approach(26, dt);
+    p.flame += ((p.deadAt > NEVER ? 0 : p.open ? 1 : 0) - p.flame) * approach(p.deadAt > NEVER ? 4 : 18, dt);
+    for (const a of this.actors.values()) {
+      const m = a.moveDur > 0 ? clamp01((this.now - a.moveAt) / a.moveDur) : 1;
+      a.x = lerp(a.fromX, a.toX, inOut(m));
+      a.y = lerp(a.fromY, a.toY, inOut(m));
+      const step = dt * 4.6;
+      a.stone = a.stoneTo > a.stone ? Math.min(1, a.stone + step) : Math.max(0, a.stone - step * 1.2);
+      a.lit += (a.litTo - a.lit) * approach(16, dt);
+    }
+    for (let i = this.ghosts.length - 1; i >= 0; i--) if (this.now - this.ghosts[i]!.at > this.ghosts[i]!.dur) this.ghosts.splice(i, 1);
+    for (let i = this.rings.length - 1; i >= 0; i--) if (this.now - this.rings[i]!.at > this.rings[i]!.dur) this.rings.splice(i, 1);
+    const inv = isInverted(s) ? 1 : 0;
+    this.inverted += (inv - this.inverted) * approach(5, dt);
+    this.reveal = this.reducedMotion ? Math.min(1, this.reveal + dt * 5) : Math.min(1, this.reveal + dt * (0.25 + this.reveal * 1.5));
+    this.shake *= Math.exp(-dt * 11);
+    this.flash *= Math.exp(-dt * 7);
+    this.easeMask(dt);
+    this.ambientFx(dt, s);
+    this.fx.update(dt);
+  }
+
+  private easeMask(dt: number): void {
+    const { maskNow: a, maskTo: b, mask } = this;
+    const k = approach(20, dt);
+    let moving = this.maskDirty;
+    for (let i = 0; i < a.length; i++) {
+      const d = b[i]! - a[i]!;
+      if (d === 0) continue;
+      a[i] = Math.abs(d) < 0.004 ? b[i]! : a[i]! + d * k;
+      moving = true;
+    }
+    if (!moving) return;
+    for (let i = 0; i < a.length; i++) mask[i] = Math.round(a[i]! * 255);
+    this.maskDirty = true;
+  }
+
+  private ambientFx(dt: number, s: GameState): void {
+    if (this.reducedMotion) return;
+    this.emberClock += dt;
+    if (this.emberClock < 0.12) return;
+    this.emberClock = 0;
+    const { fx, player: p } = this;
+    for (const b of s.floor.braziers) {
+      if (b.lit && Math.random() < 0.4) fx.emit(b.x + 0.5, b.y + 0.4, { count: 1, life: 1.4, size: 0.032, speed: 0.25, lift: 0.9, gravity: -0.25, drag: 0.4, color: EMBER, jitter: 0.2, z: 0.2 });
+    }
+    if (p.flame > 0.5 && Math.random() < 0.18) {
+      const spots = FLAME_AT[s.player.lantern][p.view];
+      const f = spots[Math.floor(Math.random() * spots.length)];
+      if (f) fx.emit(p.x + 0.5 + f[0] * p.flip, p.y + FOOT + f[1], { count: 1, life: 0.8, size: 0.022, speed: 0.15, lift: 0.6, gravity: -0.2, drag: 0.4, color: EMBER });
+    }
+    const rx = Math.random() * s.floor.width;
+    const ry = Math.random() * s.floor.height;
+    const roll = Math.random();
+    if (s.floor.stratum === 'cloister') {
+      if (roll < 0.1) fx.emit(rx, ry, { mode: FX.leaf, count: 1, life: 3.6, size: 0.05, speed: 0.35, lift: -0.2, gravity: 0.02, drag: 0.1, color: [0.13, 0.16, 0.09], alpha: 0.8, z: 1 });
+      else if (roll < 0.35) fx.emit(rx, ry, { count: 1, life: 4, size: 0.02, speed: 0.12, drag: 0, color: [0.3, 0.36, 0.5], alpha: 0.7, z: 0.4 });
+    } else if (s.floor.stratum === 'cistern') {
+      const i = Math.floor(ry) * s.floor.width + Math.floor(rx);
+      if (roll < 0.25 && s.floor.tiles[i] === 'floor') this.ring(rx, ry, 0.3, 900, [0.07, 0.17, 0.17]);
+    } else if (roll < 0.6) fx.emit(rx, ry, { count: 1, life: 3, size: 0.026, speed: 0.2, lift: 0.5, gravity: -0.1, drag: 0.1, color: [1.1, 0.28, 0.1], alpha: 0.9 });
+    // A heart under threat of the dark: the last wick smokes.
+    if (p.deadAt > NEVER && this.now - p.deadAt < 6000 && Math.random() < 0.5) fx.emit(p.x + 0.5, p.y + 0.35, { count: 1, life: 2, size: 0.13, speed: 0.08, lift: 0.5, color: [0.2, 0.2, 0.25], alpha: 0.4, grow: 0.1 });
+  }
+
+  /** Attack and recoil offset for a creature, in tiles. */
+  lungeOf(at: number, dur: number): number { return thrust((this.now - at) / dur); }
+}

@@ -1,0 +1,390 @@
+import type { Action, GameEvent, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
+import * as K from './config.ts';
+import { TOOLS, TUTORIAL } from './data.ts';
+import { act, raise, redraw } from './ai.ts';
+import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, killEnemy, type Ctx } from './engine.ts';
+import { ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
+import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
+import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
+import { boonOffers, declineBoon, giveTool, pathOffers, shrineOffers, takeOffer } from './offers.ts';
+import { applyTool, targetsFor, usable } from './tools.ts';
+import { hash } from './rng.ts';
+import { makeTutorialFloor } from './tutorial.ts';
+
+type Verb = Preview['verb'];
+interface Turn { state: GameState; events: GameEvent[]; ok: boolean; verb: Verb; snap: Uint8Array; held: number[]; freed: number[] }
+
+export function newRun(o: NewRunOptions): StepResult {
+  const vigil = Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
+  const maxOil = K.LANTERN_OIL[o.lantern] - (vigil >= 1 ? 15 : 0), hp = K.START_HP - (vigil >= 7 ? 1 : 0);
+  const c: Ctx = {
+    ev: [], bits: new Uint8Array(0),
+    s: {
+      version: 1, seed: o.seed, rng: hash(`${o.seed}/play`), nextId: 1, phase: 'play', vigil: o.tutorial ? 0 : vigil,
+      player: { x: 1, y: 1, dir: 1, hp, maxHp: hp, oil: maxOil, maxOil, ash: 0, shutterOpen: true, lantern: o.lantern, relics: [], tools: [], flags: {} },
+      enemies: [], floor: null as unknown as GameState['floor'], offers: [],
+      stats: { turns: 0, kills: 0, shoved: 0, pitKills: 0, braziersLit: 0, damageTaken: 0, ashEarned: 0, killedBy: null },
+      tutorial: o.tutorial ?? false, locked: [...(o.locked ?? [])],
+    },
+  };
+  enterFloor(c, 1, null);
+  return { state: c.s, events: c.ev, ok: true };
+}
+
+function enterFloor(c: Ctx, index: number, omen: string | null): void {
+  const { s } = c, p = s.player;
+  const made = s.tutorial ? makeTutorialFloor(index, s.nextId) : makeFloor({
+    seed: s.seed, index, omen, vigil: s.vigil, lantern: p.lantern, relics: p.relics, locked: s.locked, nextId: s.nextId,
+  });
+  s.floor = made.floor;
+  s.enemies = made.enemies;
+  s.nextId = made.nextId;
+  s.phase = 'play';
+  s.offers = [];
+  p.x = made.start.x; p.y = made.start.y;
+  p.flags = {};
+  // Look into the room: along whichever axis is longer from here to the middle.
+  p.dir = dirTo(p, { x: (s.floor.width - 1) / 2, y: (s.floor.height - 1) / 2 });
+  if (s.floor.tiles.includes('shrine')) s.floor.shrineStock = shrineOffers(s);
+  if (s.tutorial) {
+    p.maxHp = p.hp = index === TUTORIAL.length ? 3 : 1;
+    p.oil = p.maxOil;
+    p.shutterOpen = true;
+  }
+  c.ev.push({ type: 'floorEnter', index, stratum: stratumOf(index), boss: s.floor.boss });
+  if (index > 1 && !s.tutorial) {
+    gainOil(c, omen === 'longwick' ? p.maxOil : K.DESCEND_OIL);
+    for (const t of p.tools) t.charges = Math.min(t.maxCharges, t.charges + 1);
+  }
+}
+
+function setPhase(c: Ctx, phase: GameState['phase']): void {
+  c.s.phase = phase;
+  c.ev.push({ type: 'phase', phase });
+}
+
+const refuse = (s: GameState, reason: string): Turn =>
+  ({ state: s, events: [{ type: 'invalid', reason }], ok: false, verb: 'none', snap: lightBits(s), held: [], freed: [] });
+
+const done = (c: Ctx, verb: Verb): Turn => ({ state: c.s, events: c.ev, ok: true, verb, snap: lightBits(c.s), held: [], freed: [] });
+
+function choose(s0: GameState, index: number): Turn {
+  const s = clone(s0), c: Ctx = { s, ev: [], bits: lightBits(s) }, offer = s.offers[index];
+  if (index !== -1 && !offer) return refuse(s0, 'There is nothing there to choose.');
+  if (s.phase === 'shrine') {
+    if (!offer) { s.offers = []; setPhase(c, 'play'); return done(c, 'none'); }
+    if (offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
+    gainAsh(c, -offer.cost);
+    takeOffer(c, offer);
+    s.floor.shrineStock.splice(index, 1);
+    s.offers.splice(index, 1);
+    return done(c, 'none');
+  }
+  if (s.phase === 'boon') {
+    if (offer) takeOffer(c, offer); else declineBoon(c);
+    if (isBossFloor(s.floor.index + 1)) enterFloor(c, s.floor.index + 1, null);
+    else { s.offers = pathOffers(s); setPhase(c, 'path'); }
+    return done(c, 'none');
+  }
+  if (!offer) return refuse(s0, 'One of the ways must be taken.');
+  enterFloor(c, s.floor.index + 1, offer.id);
+  return done(c, 'none');
+}
+
+/** Things lying where the player now stands. A heart is left alone at full health. */
+function collect(c: Ctx): void {
+  const { s } = c, p = s.player, f = s.floor;
+  for (const k of f.pickups.filter((o) => same(o, p))) {
+    if (k.kind === 'heart' && p.hp >= p.maxHp) continue;
+    f.pickups = f.pickups.filter((o) => o !== k);
+    c.ev.push({ type: 'pickup', kind: k.kind, at: at(k) });
+    if (k.kind === 'heart') heal(c, k.amount);
+    else if (k.kind === 'oil') gainOil(c, k.amount * K.FLASK_OIL);
+    else if (k.kind === 'ash') gainAsh(c, k.amount);
+    else if (k.toolId) giveTool(s, k.toolId);
+  }
+}
+
+function arrive(c: Ctx, to: Vec): void {
+  const p = c.s.player, from = at(p);
+  p.x = to.x; p.y = to.y;
+  c.ev.push({ type: 'playerMove', from, to: at(to) });
+  collect(c);
+}
+
+function strike(c: Ctx, main: Vec): void {
+  const { s } = c, p = s.player, target = enemyAt(s, main.x, main.y)!;
+  const damage = 1 + (has(s, 'glass_heart') ? 1 : 0) + (has(s, 'knife_dark') && !p.shutterOpen ? 1 : 0) + flag(s, 'breath') + brittle(s);
+  const cuts = cutsStone(c), tiles = [main];
+  if (has(s, 'pike')) tiles.push(ahead(main, p.dir));
+  if (has(s, 'reapers_arc')) tiles.push(ahead(main, turn(p.dir, 1)), ahead(main, turn(p.dir, 3)));
+  // Decide every target before anything is hurt: a death must not change who is stone.
+  const victims = tiles.map((v) => enemyAt(s, v.x, v.y)).filter((e) => e !== undefined).filter((e) => cuts || !isStoneIn(s, c.bits, e));
+  c.ev.push({ type: 'strike', target: target.id, at: at(main) });
+  for (const e of victims) hurtEnemy(c, e, damage, 'strike');
+  if (target.hp <= 0 && s.phase === 'play' && has(s, 'follow_through') && tileAt(s.floor, main.x, main.y) === 'floor' && !enemyAt(s, main.x, main.y)) {
+    trigger(c, 'follow_through');
+    arrive(c, main);
+  }
+}
+
+const cutsStone = (c: Ctx): boolean => has(c.s, 'sacristans_key') && (c.bits[c.s.player.y * c.s.floor.width + c.s.player.x]! & HEARTH) !== 0;
+
+/** What walking into a tile would do, or why it cannot be done. */
+function intent(c: Ctx, to: Vec): Verb | string {
+  const { s } = c, f = s.floor, e = enemyAt(s, to.x, to.y), t = tileAt(f, to.x, to.y);
+  if (e) return !isStoneIn(s, c.bits, e) || cutsStone(c) ? 'strike' : 'shove';
+  if (t === 'floor') return 'move';
+  if (t === 'brazier') return f.braziers.find((b) => same(b, to))?.lit ? 'The brazier already burns.' : 'light';
+  if (t === 'stairs') return f.stairsOpen ? 'descend' : f.boss ? 'The stair is sealed while its keeper stands.' : 'The stair is sealed. Light every brazier.';
+  if (t === 'shrine') return f.shrineStock.length ? 'shrine' : 'The shrine has nothing left to give.';
+  return t === 'pit' ? 'A pit.' : 'The way is blocked.';
+}
+const VERBS = new Set(['move', 'strike', 'shove', 'light', 'descend', 'shrine']);
+
+/** The whole turn. Everything public goes through here, so a preview is the outcome. */
+export function runTurn(s0: GameState, a: Action): Turn {
+  if (a.type === 'choose') {
+    return s0.phase === 'boon' || s0.phase === 'path' || s0.phase === 'shrine' ? choose(s0, a.index) : refuse(s0, 'There is nothing to choose.');
+  }
+  if (s0.phase !== 'play') return refuse(s0, 'Not now.');
+  const s = clone(s0), p = s.player, shown = lightBits(s), c: Ctx = { s, ev: [], bits: shown };
+  const heldBefore = new Map(s.enemies.map((e) => [e.id, isHeldIn(s, shown, e)]));
+  let verb: Verb = a.type === 'move' ? 'none' : a.type, echo: Uint8Array | null = null, spent = true;
+
+  if (a.type === 'move') {
+    if (!DIRS.includes(a.dir)) return refuse(s0, 'Unknown direction.');
+    const to = ahead(p, a.dir), what = intent(c, to);
+    if (!VERBS.has(what)) return refuse(s0, what);
+    verb = what as Verb;
+    if (p.dir !== a.dir) { p.dir = a.dir; c.ev.push({ type: 'playerFace', dir: a.dir }); }
+    if (verb === 'move') { arrive(c, to); p.flags.vane = 1; }
+    else if (verb === 'strike') { strike(c, to); p.flags.breath = 0; }
+    else if (verb === 'light') lightBrazier(c, to);
+    else if (verb === 'shove') {
+      const e = enemyAt(s, to.x, to.y)!;
+      if (!canShove(s, e)) c.ev.push({ type: 'shove', target: e.id, from: at(e), to: at(e), result: 'blocked' });
+      else if (shove(c, e, a.dir) && has(s, 'procession') && s.phase === 'play' && tileAt(s.floor, to.x, to.y) === 'floor' && !enemyAt(s, to.x, to.y)) {
+        trigger(c, 'procession');
+        arrive(c, to);
+      }
+    } else if (verb === 'descend') { descend(c, to); return done(c, verb); }
+  } else if (a.type === 'face') {
+    if (!DIRS.includes(a.dir) || a.dir === p.dir) return refuse(s0, 'You already face that way.');
+    p.dir = a.dir;
+    c.ev.push({ type: 'playerFace', dir: a.dir });
+    if (has(s, 'afterglow')) { echo = shown; trigger(c, 'afterglow'); }
+    if (has(s, 'weathervane') && flag(s, 'vane')) { p.flags.vane = 0; spent = false; trigger(c, 'weathervane'); }
+  } else if (a.type === 'shutter') {
+    if (p.shutterOpen && has(s, 'blind_saint')) return refuse(s0, 'The Lidless Saint will not look away.');
+    p.shutterOpen = !p.shutterOpen;
+    c.ev.push({ type: 'shutter', open: p.shutterOpen });
+    if (!p.shutterOpen && has(s, 'afterglow')) { echo = shown; trigger(c, 'afterglow'); }
+    if (p.shutterOpen && has(s, 'backdraft')) {
+      let used = false;
+      for (const d of DIRS) {
+        const v = ahead(p, d), e = enemyAt(s, v.x, v.y);
+        if (e && canShove(s, e)) { if (!used) trigger(c, 'backdraft'); used = true; shove(c, e, d); }
+      }
+    }
+  } else if (a.type === 'wait') {
+    if (has(s, 'held_breath')) p.flags.breath = 1;
+    if (has(s, 'dripping_candle') && !s.floor.lights.some((l) => l.kind === 'candle' && same(l, p))) { trigger(c, 'dripping_candle'); addLight(c, 'candle', p, 1, 5); }
+  } else {
+    const slot = p.tools[a.slot], info = slot && TOOLS[slot.id];
+    if (!slot || !info) return refuse(s0, 'You carry nothing there.');
+    if (slot.charges <= 0) return refuse(s0, `The ${info.name} is spent until the next floor.`);
+    const target = a.target && at(a.target);
+    if (info.targeting !== 'none' && !(target && targetsFor(c, slot.id).some((v) => same(v, target)))) return refuse(s0, 'That is not a place for it.');
+    if (!usable(c, slot.id)) return refuse(s0, 'Your lantern is lighting no one.');
+    slot.charges--;
+    c.ev.push(target ? { type: 'tool', id: slot.id, from: at(p), target } : { type: 'tool', id: slot.id, from: at(p) });
+    applyTool(c, slot.id, target, (to) => arrive(c, to));
+  }
+
+  if (s.phase !== 'play' || !spent) { redraw(s); return done(c, verb); }
+
+  // The snapshot. Nothing creatures do changes it, or who it holds.
+  const snap = lightBits(s, echo);
+  c.bits = snap;
+  const held: number[] = [], freed: number[] = [];
+  for (const e of s.enemies) (isHeldIn(s, snap, e) ? held : freed).push(e.id);
+  const heldSet = new Set(held);
+  tellChanges(c, heldBefore, (id) => heldSet.has(id));
+  stirWrath(c, heldSet);
+
+  // Ids only ever grow and creatures are appended, so list order is id order.
+  for (const e of [...s.enemies]) {
+    if (e.hp > 0 && !heldSet.has(e.id) && s.phase === 'play') act(c, e);
+  }
+  if (s.phase === 'play') endOfTurn(c, snap);
+  if (s.tutorial && isDead(s)) {
+    // A lesson can be failed but not lost: the floor starts again.
+    c.ev = c.ev.filter((e) => e.type !== 'phase');
+    s.stats.killedBy = null;
+    enterFloor(c, s.floor.index, null);
+    return { state: s, events: c.ev, ok: true, verb, snap, held, freed };
+  }
+  redraw(s);
+  if (verb === 'shrine' && s.phase === 'play') {
+    s.offers = s.floor.shrineStock.map((o) => ({ ...o }));
+    setPhase(c, 'shrine');
+  }
+  const after = lightBits(s);
+  tellChanges(c, new Map(s.enemies.map((e) => [e.id, heldSet.has(e.id)])), (id) => isHeldIn(s, after, s.enemies.find((e) => e.id === id)!));
+  return { state: s, events: c.ev, ok: true, verb, snap, held, freed };
+}
+
+const isDead = (s: GameState): boolean => s.phase === 'dead';
+
+function tellChanges(c: Ctx, before: Map<number, boolean>, now: (id: number) => boolean): void {
+  for (const e of c.s.enemies) {
+    const was = before.get(e.id), is = now(e.id);
+    if (was !== undefined && was !== is) c.ev.push({ type: is ? 'enemyFrozen' : 'enemyFreed', id: e.id });
+  }
+}
+
+/** A saint left free while its twin is held grows wrathful; being held calms it. The last saint never calms. */
+function stirWrath(c: Ctx, held: Set<number>): void {
+  const saints = c.s.enemies.filter((e) => e.kind === 'saintA' || e.kind === 'saintB');
+  for (const e of saints) {
+    const twin = saints.find((o) => o !== e);
+    if (!twin) { e.data.wrath = 2; continue; }
+    if (held.has(e.id)) e.data.wrath = 0;
+    else if (held.has(twin.id)) {
+      e.data.wrath = Math.min(3, (e.data.wrath ?? 0) + 1);
+      if (e.data.wrath === 2) c.ev.push({ type: 'enemySpecial', id: e.id, name: 'wrath', at: at(e) });
+    }
+  }
+}
+
+function endOfTurn(c: Ctx, snap: Uint8Array): void {
+  const { s } = c, f = s.floor, p = s.player;
+  for (const l of f.lights) if (l.ttl !== null && --l.ttl <= 0) c.ev.push({ type: 'lightExpired', at: at(l) });
+  f.lights = f.lights.filter((l) => l.ttl === null || l.ttl > 0);
+  for (const d of f.darks) d.ttl--;
+  f.darks = f.darks.filter((d) => d.ttl > 0);
+  for (const m of f.marks) if (m.ttl !== null) m.ttl--;
+  f.marks = f.marks.filter((m) => m.ttl === null || m.ttl > 0);
+  if (p.flags.mirror) p.flags.mirror--;
+
+  if (p.shutterOpen && p.oil > 0 && !s.tutorial) {
+    const useful = s.enemies.some((e) => snap[e.y * f.width + e.x]! & LANTERN);
+    if (!has(s, 'slow_burn') || useful) gainOil(c, f.omen === 'longwick' ? -2 : -1);
+  }
+  baskInFire(c, snap);
+  f.turn++;
+  s.stats.turns++;
+
+  const sun = s.enemies.find((e) => e.kind === 'drownedSun');
+  if (sun?.data.tideIn) {
+    sun.data.tideIn--;
+    if (sun.data.tideIn === 1) c.ev.push({ type: 'enemySpecial', id: sun.id, name: 'tideTurning', at: at(sun) });
+    if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 6; }
+  }
+  if (!s.tutorial && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40) && --f.gatherIn <= 0) gather(c);
+}
+
+/**
+ * Fixed light never becomes a prison or a wall. Stone that stays in it for CRUMBLE turns falls to dust and pays
+ * nothing; and a fire whose light falls on a boss goes out, one each turn.
+ */
+function baskInFire(c: Ctx, snap: Uint8Array): void {
+  const { s } = c, f = s.floor;
+  if (s.tutorial) return;
+  for (const e of [...s.enemies]) {
+    const here = snap[e.y * f.width + e.x]!;
+    if (isBoss(e.kind)) {
+      const fire = here & HEARTH && f.braziers.find((b) => b.lit && distSq(b, e) <= reachSq(K.BRAZIER_RADIUS + 1));
+      if (!fire) continue;
+      fire.lit = false;
+      c.ev.push({ type: 'enemySpecial', id: e.id, name: 'gutter', at: at(e) }, { type: 'brazier', id: fire.id, lit: false, at: at(fire) });
+    } else if (here & (HEARTH | GLOW) && isStoneIn(s, snap, e)) {
+      e.data.bask = (e.data.bask ?? 0) + 1;
+      if (e.data.bask < K.CRUMBLE) continue;
+      e.data.hollow = 1;
+      c.ev.push({ type: 'enemySpecial', id: e.id, name: 'crumble', at: at(e) });
+      killEnemy(c, e, 'other');
+    }
+  }
+}
+
+function gather(c: Ctx): void {
+  const { s } = c, f = s.floor, count = ++f.gatherings;
+  c.ev.push({ type: 'gathering' });
+  c.bits = lightBits(s);
+  const spots = gatherSpots(s, c.bits).slice(0, 4);
+  if (spots.length && s.enemies.length < 16) {
+    const roll = hash(`${s.rng}/${count}`);
+    s.rng = roll;
+    raise(c, count === 4 && !f.boss ? 'eclipse' : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!);
+  }
+  if (count >= K.GATHER_BITE) hurtPlayer(c, 1, 'other', true);
+  f.gatherIn = Math.max(K.GATHER_MIN, K.GATHER_NEXT - count);
+}
+
+function descend(c: Ctx, to: Vec): void {
+  const { s } = c, p = s.player, from = at(p);
+  p.x = to.x; p.y = to.y;
+  c.ev.push({ type: 'playerMove', from, to: at(to) });
+  if (s.tutorial) {
+    if (s.floor.index >= TUTORIAL.length) setPhase(c, 'won'); else enterFloor(c, s.floor.index + 1, null);
+    return;
+  }
+  if (s.floor.boss) heal(c, K.BOSS_HEAL);
+  s.offers = boonOffers(s);
+  setPhase(c, 'boon');
+}
+
+export function step(state: GameState, action: Action): StepResult {
+  const { state: next, events, ok } = runTurn(state, action);
+  return { state: next, events, ok };
+}
+
+export function legalActions(s: GameState): Action[] {
+  if (s.phase === 'dead' || s.phase === 'won') return [];
+  if (s.phase !== 'play') {
+    const out: Action[] = s.offers.flatMap((o, index): Action[] => (o.cost <= s.player.ash ? [{ type: 'choose', index }] : []));
+    if (s.phase !== 'path') out.push({ type: 'choose', index: -1 });
+    return out;
+  }
+  const c: Ctx = { s, ev: [], bits: lightBits(s) }, out: Action[] = [];
+  for (const dir of DIRS) if (VERBS.has(intent(c, ahead(s.player, dir)))) out.push({ type: 'move', dir });
+  for (const dir of DIRS) if (dir !== s.player.dir) out.push({ type: 'face', dir });
+  if (!(s.player.shutterOpen && has(s, 'blind_saint'))) out.push({ type: 'shutter' });
+  out.push({ type: 'wait' });
+  s.player.tools.forEach((t, slot) => {
+    if (t.charges <= 0 || !usable(c, t.id)) return;
+    if (TOOLS[t.id]!.targeting === 'none') out.push({ type: 'tool', slot });
+    else for (const target of targetsFor(c, t.id)) out.push({ type: 'tool', slot, target });
+  });
+  return out;
+}
+
+export function toolTargets(s: GameState, slot: number): Vec[] {
+  const t = s.player.tools[slot];
+  return t && t.charges > 0 ? targetsFor({ s, ev: [], bits: lightBits(s) }, t.id) : [];
+}
+
+export function threatenedTiles(s: GameState): Vec[] {
+  const seen = new Set<number>(), out: Vec[] = [];
+  for (const e of s.enemies) {
+    if (!e.windup || e.kind === 'snuffer') continue;
+    for (const v of e.windup.tiles) {
+      const i = v.y * s.floor.width + v.x;
+      if (!seen.has(i)) { seen.add(i); out.push(at(v)); }
+    }
+  }
+  return out;
+}
+
+export function previewAction(s: GameState, a: Action): Preview {
+  const t = runTurn(s, a);
+  let damage = 0;
+  const kills: number[] = [];
+  for (const e of t.events) {
+    if (e.type === 'playerHurt') damage += e.amount;
+    if (e.type === 'enemyDeath') kills.push(e.id);
+  }
+  return { ok: t.ok, verb: t.verb, light: toLightMap(t.snap), damage, kills, frozen: t.held, freed: t.freed, threatened: threatenedTiles(t.state) };
+}

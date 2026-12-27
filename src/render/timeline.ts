@@ -1,0 +1,89 @@
+import type { GameEvent } from '../core/index';
+
+/** One event placed in time. `at` is when it starts, `dur` how long its main motion takes, both in ms. */
+export interface Cue { at: number; dur: number; ev: GameEvent }
+
+/** Hard ceiling for a turn. */
+export const TURN_MS = 340;
+const IMPACT = 60;
+const ENEMY_START = 110;
+
+/**
+ * Lay a turn's events out in time. The player's deed leads, creatures answer together,
+ * and consequences land on the blow that caused them.
+ */
+export function schedule(events: readonly GameEvent[]): Cue[] {
+  const cues: Cue[] = [];
+  const freeAt = new Map<number, number>();
+  let effect = 0; // when the latest blow lands
+  let enemies = false;
+  let started = 0;
+  const steps = new Map<number, number>();
+  for (const ev of events) if (ev.type === 'enemyMove') steps.set(ev.id, (steps.get(ev.id) ?? 0) + 1);
+  const put = (at: number, dur: number, ev: GameEvent): void => {
+    const start = Math.min(at, TURN_MS - 40);
+    cues.push({ at: start, dur: Math.min(dur, TURN_MS - start), ev });
+  };
+  /** Creatures act together, with a hair of stagger so that a crowd does not move as one block. */
+  const actor = (id: number): number => {
+    enemies = true;
+    let t = freeAt.get(id);
+    if (t === undefined) {
+      t = ENEMY_START + Math.min(36, started * 6);
+      started++;
+    }
+    return t;
+  };
+  for (const ev of events) {
+    switch (ev.type) {
+      case 'playerMove': case 'playerFace': case 'shutter': case 'tool':
+        put(0, 110, ev);
+        effect = ev.type === 'tool' ? IMPACT : 40;
+        break;
+      case 'strike':
+        put(0, 150, ev);
+        effect = IMPACT;
+        break;
+      case 'shove':
+        put(20, 110, ev);
+        effect = ev.result === 'moved' || ev.result === 'pit' ? 110 : 75;
+        break;
+      case 'enemyFrozen': case 'enemyFreed':
+        put(enemies ? 230 : 70, 200, ev);
+        break;
+      case 'enemyMove': {
+        const t = actor(ev.id);
+        const dur = (steps.get(ev.id) ?? 1) > 1 ? 85 : 130;
+        put(t, dur, ev);
+        freeAt.set(ev.id, t + dur);
+        effect = t + dur;
+        break;
+      }
+      case 'enemyWindup': {
+        const t = actor(ev.id);
+        put(t + 20, 140, ev);
+        freeAt.set(ev.id, t + 60);
+        break;
+      }
+      case 'enemyStrike': {
+        const t = actor(ev.id);
+        put(t, 170, ev);
+        effect = t + 75;
+        freeAt.set(ev.id, t + 120);
+        break;
+      }
+      case 'enemySpawn': case 'gathering':
+        put(170, 160, ev);
+        break;
+      case 'enemySpecial':
+        put(enemies ? actor(ev.id) : effect, 180, ev);
+        break;
+      default:
+        put(effect, 120, ev);
+    }
+  }
+  // Stable: simultaneous cues keep the order in which the rules reported them.
+  return cues.map((c, i) => ({ c, i })).sort((a, b) => a.c.at - b.c.at || a.i - b.i).map((x) => x.c);
+}
+
+export const endOf = (cues: readonly Cue[]): number => cues.reduce((m, c) => Math.max(m, c.at + c.dur), 0);

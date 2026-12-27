@@ -1,25 +1,22 @@
 /** Public API of the simulation. Other folders import only from here. */
-import type {
-  Action, EnemyInfo, EnemyKind, GameState, LanternId, LanternInfo, LightMap, NewRunOptions, OmenInfo, Preview,
-  RelicInfo, StepResult, ToolInfo, Vec,
-} from './types';
+import type { GameState, LightMap } from './types.ts';
+import { isHeldIn, isStoneIn, lightBits, toLightMap } from './light.ts';
 
-export type * from './types';
+export type * from './types.ts';
+export { newRun, step, legalActions, previewAction, threatenedTiles, toolTargets } from './step.ts';
+export { ENEMIES, RELICS, TOOLS, OMENS, LANTERNS, VIGILS, TUTORIAL } from './data.ts';
+export { BRAZIER_RADIUS, CRUMBLE, ECLIPSE_REACH_SQ, GATHER_BITE, LAST_FLOOR } from './config.ts';
+/** True while the Drowned Sun's high tide turns the rule over: light frees, darkness holds. */
+export { isInverted } from './light.ts';
 
-const todo = (name: string): never => { throw new Error(`core: ${name} is not implemented yet`); };
+export const computeLight = (state: GameState): LightMap => toLightMap(lightBits(state));
 
-export const newRun = (_options: NewRunOptions): StepResult => todo('newRun');
-export const step = (_state: GameState, _action: Action): StepResult => todo('step');
-export const legalActions = (_state: GameState): Action[] => todo('legalActions');
-export const previewAction = (_state: GameState, _action: Action): Preview => todo('previewAction');
-export const computeLight = (_state: GameState): LightMap => todo('computeLight');
-/** Every tile that a wind-up in progress will strike. */
-export const threatenedTiles = (_state: GameState): Vec[] => todo('threatenedTiles');
-/** Valid target tiles for a tool slot. */
-export const toolTargets = (_state: GameState, _slot: number): Vec[] => todo('toolTargets');
-
-export const ENEMIES = {} as Record<EnemyKind, EnemyInfo>;
-export const RELICS = {} as Record<string, RelicInfo>;
-export const TOOLS = {} as Record<string, ToolInfo>;
-export const OMENS = {} as Record<string, OmenInfo>;
-export const LANTERNS = {} as Record<LanternId, LanternInfo>;
+/**
+ * Who is stone (blade-proof, shovable) and who is held (will not act) in the light as displayed.
+ * They are the same set except for moths, and tile light alone does not decide it: snuffers ignore braziers,
+ * light holds only the nearer saint, and high tide inverts everything.
+ */
+export function creatureStates(state: GameState): Record<number, { stone: boolean; held: boolean }> {
+  const bits = lightBits(state);
+  return Object.fromEntries(state.enemies.map((e) => [e.id, { stone: isStoneIn(state, bits, e), held: isHeldIn(state, bits, e) }]));
+}
