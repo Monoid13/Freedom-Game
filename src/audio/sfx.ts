@@ -1,5 +1,5 @@
 import type { EnemyKind, GameEvent, GameState } from '../core/index';
-import { BOSS, schedule } from '../render/timeline';
+import { BOSS, schedule, slideMs, tilesBetween } from '../render/timeline';
 import { type Kit, bell, choir, crackle, drop, hiss, thump, tone } from './synth';
 import type { UiSound } from './types';
 import { hz } from './theory';
@@ -52,7 +52,14 @@ export function collect(events: readonly GameEvent[], state: GameState): Hit[] {
       case 'playerFace': add('turn', at, state.player.x); break;
       case 'shutter': add(ev.open ? 'open' : 'close', at); break;
       case 'strike': add('slash', at, ev.at.x); break;
-      case 'shove': add(ev.result === 'blocked' ? 'bump' : ev.result === 'collide' ? 'crash' : 'grind', at, ev.to.x); break;
+      case 'shove': {
+        const tiles = tilesBetween(ev.from, ev.to);
+        const stop = at + slideMs(tiles);
+        if (tiles) add('grind', at, ev.from.x);
+        if (ev.result === 'collide') add('crash', tiles ? stop : at, ev.to.x);
+        else if (ev.result !== 'pit') add('bump', tiles ? stop : at, ev.to.x);
+        break;
+      }
       case 'enemyMove': {
         const k = kinds.get(ev.id);
         add(k === 'moth' ? 'flutter' : k === 'brute' || k === 'sexton' ? 'heavy' : k === 'wraith' || k === 'eclipse' || k === 'drownedSun' ? null : 'scuttle', at, ev.to.x);

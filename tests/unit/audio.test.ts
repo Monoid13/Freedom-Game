@@ -92,6 +92,21 @@ describe('ceiling', () => {
   });
 });
 
+describe('slides', () => {
+  const state = newRun({ seed: 'slide', lantern: 'hooded' }).state;
+  it('grind along and crash where they stop', () => {
+    const shove = (x: number, result: 'moved' | 'collide' | 'blocked' | 'pit'): GameEvent => ({ type: 'shove', target: 1, from: { x: 2, y: 2 }, to: { x, y: 2 }, result });
+    const ids = (e: GameEvent): string[] => collect([e], state).map((h) => h.id);
+    expect(ids(shove(8, 'collide'))).toEqual(['grind', 'crash']);
+    expect(ids(shove(2, 'collide'))).toEqual(['crash']);
+    expect(ids(shove(5, 'moved'))).toEqual(['grind', 'bump']);
+    expect(ids(shove(5, 'pit'))).toEqual(['grind']);
+    expect(ids(shove(2, 'blocked'))).toEqual(['bump']);
+    const [a, b] = collect([shove(8, 'collide')], state);
+    expect(b!.at).toBeGreaterThan(a!.at + 0.15);
+  });
+});
+
 describe('bosses', () => {
   const state = newRun({ seed: 'boss', lantern: 'hooded' }).state;
   const at = { x: 3, y: 3 };
