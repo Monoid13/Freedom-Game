@@ -102,6 +102,8 @@ const STATUES: readonly Statue[] = [
 ];
 const TILE = 0.42;
 const FLOOR = 0.46;
+/** Height that stays put when the view zooms. */
+const ANCHOR = 0.62;
 
 interface Fig { a: WebGLTexture; b: WebGLTexture; e: WebGLTexture; w: number; foot: number }
 interface Gpu {
@@ -196,10 +198,11 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
   function draw(g: Gpu, dt: number): void {
     const aspect = css.w / css.h;
     const wide = clamp01((aspect - 0.7) / 0.7);
-    // Landscape puts the figure on the right third and leaves the left for the menu; portrait centres them.
+    // Landscape moves the whole nave into the right 60% and leaves the left to the menu. In portrait the menu covers
+    // the lower half, so the figure grows until head and lantern clear it.
     const hd = 1.28 + (1 - wide) * 0.75;
-    const hx = 0.36 * wide * Math.min(1, aspect / 1.78) + 0.0 * (1 - wide);
-    const hs = (TILE * 0.93) / hd;
+    const hx = 0.31 * wide * Math.min(1, aspect / 1.78);
+    const hs = (TILE * (0.93 + 0.21 * (1 - wide))) / hd;
     const hy = HORIZON + FLOOR / hd;
     const sway = Math.sin(time * 0.9) * 0.006 * calm;
     // Now and then the draught takes the flame, and for a breath the stones remember.
@@ -209,14 +212,16 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     const lx = hx + (HERO.flameX + sway) * hs;
     const ly = hy + HERO.flameY * hs;
     const cam = Math.sin(time * 0.11) * 0.02 * calm;
-    const zoom = 1.02;
+    // Wide windows zoom in, because the painted layers end at SPAN.
+    const zoom = Math.max(1.02, 0.575 * aspect);
+    const pan = (0.2 * aspect * wide) / zoom;
     const sx = (2 * zoom) / aspect;
     const sy = -2 * zoom;
     const setView = (p: Program, d: number): void => {
       view[0] = sx;
       view[1] = sy;
-      view[2] = (cam / d) * sx;
-      view[3] = 1 * zoom;
+      view[2] = (cam / d + pan) * sx;
+      view[3] = 1 + 2 * ANCHOR * (zoom - 1);
       gl.uniform4fv(p.u('uView'), view);
     };
     into(g.main);
@@ -305,7 +310,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     g.batch.flush();
     gl.disable(gl.BLEND);
     if (Math.random() < dt * 5 * calm) motes.emit(lx, ly - hs * 0.05, { count: 1, life: 2.2, size: 0.0035, speed: 0.02, lift: 0.07, gravity: -0.02, drag: 0.2, color: [1.6, 0.62, 0.18] });
-    if (Math.random() < dt * 9 * calm) motes.emit((Math.random() - 0.5) * aspect, Math.random(), { count: 1, life: 6, size: 0.0022, speed: 0.012, drag: 0, color: [0.32, 0.4, 0.62], alpha: 0.8 });
+    if (Math.random() < dt * 9 * calm) motes.emit((Math.random() - 0.5) * (aspect / zoom) - pan, Math.random(), { count: 1, life: 6, size: 0.0022, speed: 0.012, drag: 0, color: [0.32, 0.4, 0.62], alpha: 0.8 });
 
     let src = g.main!;
     gl.useProgram(g.down.id);
