@@ -72,11 +72,12 @@ export function hurtPlayer(c: Ctx, amount: number, by: EnemyKind | 'pit' | 'othe
     trigger(c, 'vesper_ward');
     return;
   }
-  if (!absolute && has(s, 'paper_shroud') && p.ash >= 5) {
+  if (!absolute && has(s, 'paper_shroud') && p.ash >= 10) {
     trigger(c, 'paper_shroud');
-    gainAsh(c, -5);
+    gainAsh(c, -p.ash);
     return;
   }
+  if (!absolute && has(s, 'glass_heart')) amount++;
   p.hp = Math.max(0, p.hp - amount);
   s.stats.damageTaken += amount;
   c.ev.push({ type: 'playerHurt', amount, hp: p.hp, by });

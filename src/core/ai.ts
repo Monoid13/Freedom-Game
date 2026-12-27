@@ -159,9 +159,11 @@ export function act(c: Ctx, e: Enemy): void {
     return;
   }
   switch (e.kind) {
-    case 'husk': case 'wraith':
-      if (!melee(c, e) && stepToward(c, e, [p]) && unseen(c)) melee(c, e);
+    case 'husk': case 'wraith': {
+      const damage = e.kind === 'wraith' ? 2 : 1;
+      if (!melee(c, e, damage) && stepToward(c, e, [p]) && unseen(c)) melee(c, e, damage);
       return;
+    }
     case 'moth':
       if (!melee(c, e, 0)) stepToward(c, e, [p]);
       return;

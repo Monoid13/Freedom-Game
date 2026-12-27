@@ -165,7 +165,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   const fresh = SPAWN.find((k) => k.from === index);
   if (fresh && budget) { cast.push(fresh.kind); budget -= fresh.cost; }
   while (budget >= 1) {
-    const kinds = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 9 : k.kind === 'eclipse' || k.kind === 'snuffer' ? 1 : 3));
+    const kinds = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 9 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : 4));
     const k = weighted(ro, kinds.map((x) => [x, x.weight] as const));
     cast.push(k.kind);
     budget -= k.cost;
@@ -245,7 +245,7 @@ export function gatherSpots(s: GameState, bits: Uint8Array): Vec[] {
   return list.sort((a, b) => b.d - a.d).map((o) => o.v);
 }
 
-export const SHRINE_PRICES: Record<Exclude<Offer['type'], 'omen'>, number> = { heal: 4, oil: 2, tool: 4, relic: 7, maxhp: 9 };
+export const SHRINE_PRICES: Record<Exclude<Offer['type'], 'omen'>, number> = { heal: 5, oil: 3, tool: 8, relic: 14, maxhp: 18 };
 export const ashFor = (kind: EnemyKind): number => ASH[kind];
 export const wraithCanEnter = (f: Floor, x: number, y: number): boolean => {
   if (onRim(f, x, y)) return false;
