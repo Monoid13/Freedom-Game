@@ -20,7 +20,8 @@ export interface Hud {
   root: HTMLElement;
   board: HTMLElement;
   update(state: GameState): void;
-  forecast(f: Saying | null, hint: string | null): void;
+  /** `pressing`: the player is choosing something right now, so on small screens this goes before a hint. */
+  forecast(f: Saying | null, hint: string | null, pressing?: boolean): void;
   /** Detail of whatever is pointed at. `floating` pins it over the board on small screens. */
   card(card: Card | null, floating: boolean, low?: boolean): void;
   log(lines: readonly string[]): void;
@@ -127,13 +128,13 @@ export function createHud(command: (c: HudCommand) => void): Hud {
 
   const board = h('div', { class: 'board', tabindex: 0, role: 'application', 'aria-roledescription': 'game board', 'aria-label': 'Board' });
   const bannerEl = h('div', { class: 'banner', hidden: true });
-  const tipEl = h('button', { type: 'button', class: 'tip', hidden: true, title: 'Click to put this away', onclick: () => { tipEl.hidden = true; board.focus({ preventScroll: true }); } });
+  const tipEl = h('button', { type: 'button', class: 'tip', hidden: true, title: 'Click to put this away', onclick: () => { api.hint(null); board.focus({ preventScroll: true }); } });
   const root = h('div', { class: 'hud' }, board,
     h('div', { class: 'rail left' },
       h('div', { class: 'place' }, floorNo, floorName, omen),
       h('div', { class: 'vitals' }, hearts, oil, h('div', { class: 'stats' }, count, fires, bell, ash), lampText),
       boss, relics, tutor),
-    h('div', { class: 'rail right' }, fc, cardEl, logEl, dock), tipEl, bannerEl, live);
+    h('div', { class: 'rail right' }, h('div', { class: 'say' }, fc, tipEl), cardEl, logEl, dock), bannerEl, live);
 
   let relicKey = '';
   let omenKey = '';
@@ -277,8 +278,9 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       }
       board.setAttribute('aria-label', `${s.floor.name}. ${plural(s.enemies.length, 'creature')}. Press ${keyFor(choice, 'look').label} to look around with the arrow keys.`);
     },
-    forecast(f, hint) {
+    forecast(f, hint, pressing = false) {
       fc.classList.toggle('fatal', !!f?.fatal);
+      fc.parentElement!.classList.toggle('pressing', !!f?.fatal || pressing);
       setText(fTitle, f?.title ?? '');
       const key = f ? f.phrases.map((x) => x.tone + x.text).join('|') : '';
       if (fList.dataset.key !== key) {
@@ -331,6 +333,7 @@ export function createHud(command: (c: HudCommand) => void): Hud {
     hideBanner() { bannerEl.hidden = true; },
     hint(it) {
       tipEl.hidden = !it;
+      fc.parentElement!.classList.toggle('hinting', !!it);
       if (it) fill(tipEl, icon(it.icon), h('span', {}, it.text));
     },
   };

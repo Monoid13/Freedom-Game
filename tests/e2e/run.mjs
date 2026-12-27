@@ -706,6 +706,39 @@ test('tools: aim with keys, use, cancel', 20, async () => {
   await t.done();
 });
 
+for (const view of VIEWPORTS.slice(0, 3)) {
+  test(`hints at ${view.name}: every one can be read and none covers the board`, 12, async () => {
+    const t = await visit(view, { init: () => { localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, settings: { quality: 'low', motion: 'reduced' } }); } });
+    await descend(t, 'e2e hints');
+    await edit(t, "s.player.oil = 15; s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }];");
+    await reload(t);
+    await resume(t);
+    const tip = t.page.locator('.tip');
+    await t.press('f');
+    await tip.waitFor();
+    const texts = [...readFileSync(join(root, 'src/app/hints.ts'), 'utf8').matchAll(/text: [`'](.+?)[`'] ?}/g)].map((m) => m[1]);
+    assert(texts.length >= 17, 'the hints are found in the source');
+    for (const text of texts) {
+      equal(await t.page.evaluate((said) => {
+        const el = document.querySelector('.tip');
+        el.lastElementChild.textContent = said;
+        const a = el.getBoundingClientRect(), b = document.querySelector('.board').getBoundingClientRect();
+        const box = el.parentElement.getBoundingClientRect();
+        return { over: a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1, cut: el.scrollHeight > el.clientHeight + 1 || (box.height > 0 && a.bottom > box.bottom + 1) };
+      }, text), { over: false, cut: false }, `"${text}"`);
+    }
+    await t.shot('hint');
+    // Where it stands in for the forecast, it gives way as soon as the player is choosing something.
+    await t.press('1');
+    assert(await t.page.locator('.fc-title').isVisible(), 'aiming shows what will happen');
+    if (view.touch) assert(!(await tip.isVisible()), 'and the hint steps aside');
+    await t.press('Escape');
+    if (view.touch) await tip.tap(); else await tip.click();
+    assert(!(await tip.isVisible()) && await t.page.locator('.fc-title').isVisible(), 'a touch puts it away');
+    await t.done();
+  });
+}
+
 /** Someone who has played before, so that every page has something on it. */
 const veteran = () => {
   if (localStorage['vesperstone.profile']) return;

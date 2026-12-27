@@ -107,6 +107,8 @@ export class Stage {
     return quality === 'auto' ? this.levels[this.governor.level]! : { quality, dpr: this.levels[0]!.dpr };
   }
 
+  /** A phone, either way up: the instruments share what little room there is. */
+  get small(): boolean { return document.documentElement.dataset.layout !== 'wide'; }
   get touched(): boolean { return this.touch; }
   /** Returns true when the kind of pointer changed. */
   setTouch(on: boolean): boolean {

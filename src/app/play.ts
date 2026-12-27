@@ -16,7 +16,9 @@ import { interrupted, planWalk, safeStep } from './walk';
 /** How long the last blow of a descent is left on the screen. Any input cuts it short. */
 const LAST_LOOK = { won: 2100, dead: 700 } as const;
 
-const HINT_ACTIONS = 6;
+/** How long a hint stays: so many actions, and never less than the time to read it. Where it stands in for the forecast it leaves sooner. */
+const HINT_ACTIONS = { wide: 6, small: 2 } as const;
+const HINT_MS = 5000;
 /** A keeper's death, as the renderer plays it. */
 const DEATH_MS = 2400;
 
@@ -51,6 +53,7 @@ export class Play {
   private lookUntil = 0;
   /** Actions left before the hint on screen goes away by itself. */
   private hintLeft = 0;
+  private hintUntil = 0;
   /** When to say that a shade follows: after the keeper's death has been seen. Acting meanwhile does not lose it. */
   private shadeAt: number | null = null;
 
@@ -81,14 +84,16 @@ export class Play {
   private dropHint(): void { this.hintLeft = 0; this.hud.hint(null); }
   /** After an action: let the present hint run out, then see whether there is something new to say. */
   private hint(newFloor: boolean): void {
-    if (this.hintLeft && (newFloor || !--this.hintLeft)) this.dropHint();
+    if (this.hintLeft) this.hintLeft = Math.max(1, this.hintLeft - 1);
+    if (this.hintLeft && (newFloor || (this.hintLeft === 1 && performance.now() >= this.hintUntil))) this.dropHint();
     const { profile } = this.session;
     // The floor's own banner comes first.
     if (this.hintLeft || newFloor || !profile.settings.hints) return;
     const h = nextHint(this.state, profile.hinted);
     if (!h) return;
     this.session.save({ hinted: [...profile.hinted, h.id] });
-    this.hintLeft = HINT_ACTIONS;
+    this.hintLeft = 1 + HINT_ACTIONS[this.stage.small ? 'small' : 'wide'];
+    this.hintUntil = performance.now() + HINT_MS;
     this.hud.hint(h);
     this.hud.announce(h.text);
   }
@@ -121,7 +126,7 @@ export class Play {
       const said = why?.type === 'invalid' ? why.reason : 'Nothing to do there.';
       this.audio.ui('deny');
       this.armed = null;
-      this.hud.forecast({ ...f, title: said }, null);
+      this.hud.forecast({ ...f, title: said }, null, true);
       this.hud.announce(said);
       return;
     }
@@ -132,7 +137,7 @@ export class Play {
     if (ask && this.armed !== key) {
       this.armed = key;
       const hint = f.fatal ? 'This costs your last heart. Press again to do it anyway.' : 'Press again to do it.';
-      this.hud.forecast(f, hint);
+      this.hud.forecast(f, hint, true);
       this.hud.announce(`${f.title}. ${f.phrases.map((p) => p.text).join(' ')} ${hint}`);
       this.stage.overlay({ preview: f.preview });
       this.audio.ui(f.fatal ? 'deny' : 'hover');
@@ -285,7 +290,7 @@ export class Play {
     const targets = toolTargets(s, slot);
     if (!targets.length) {
       this.audio.ui('deny');
-      this.hud.forecast(null, `${info.name}: nothing here to use it on.`);
+      this.hud.forecast(null, `${info.name}: nothing here to use it on.`, true);
       this.hud.announce('Nothing here to use it on.');
       return;
     }
@@ -438,7 +443,7 @@ export class Play {
       const at = hover && targets.some((t) => same(t, hover)) ? hover : this.aim.at;
       this.aim = { ...this.aim, at };
       const f = forecast(s, toolAction(s, this.aim));
-      hud.forecast(f, 'Choose where, then press again to use it.');
+      hud.forecast(f, 'Choose where, then press again to use it.', true);
       stage.overlay({ preview: f.preview, targets, hover: at });
       return;
     }
@@ -447,12 +452,12 @@ export class Play {
       const m = meaning(s, pointed, this.turning);
       const near = !!this.lookAt || !!enemyAt(s, pointed) || distance(pointed, s.player) > 1 || tileAt(s, pointed) !== 'floor' || !!s.floor.pickups.find((p) => same(p, pointed));
       hud.card(near ? describe(s, pointed) : null, !!this.lookAt, this.inUpperHalf(pointed));
-      hud.forecast(m.say, m.hint);
+      hud.forecast(m.say, m.hint, true);
       stage.overlay(m.overlay);
       return;
     }
     hud.card(null, false);
-    if (this.turning) hud.forecast({ title: 'Turn which way?', phrases: [] }, 'Press a direction, or choose a tile. Turning takes a turn.');
+    if (this.turning) hud.forecast({ title: 'Turn which way?', phrases: [] }, 'Press a direction, or choose a tile. Turning takes a turn.', true);
     else hud.forecast(ifYouWait(s), aroundYou(s));
     stage.overlay(null);
   }
