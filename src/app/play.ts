@@ -1,0 +1,405 @@
+/** The board while it is being played: asking for actions, taking turns, walking, aiming, looking, and saying what will happen. */
+import type { GameAudio } from '../audio/index';
+import { ENEMIES, previewAction, step, TOOLS, toolTargets } from '../core/index';
+import type { Action, Dir, GameEvent, GameState, Vec } from '../core/index';
+import type { Hud } from '../ui/hud';
+import { BOSS_LINES, SHADE, STRATA } from '../ui/story';
+import { tally } from './deeds';
+import type { Intent } from './input';
+import { actionFor, describe, moveAim, toolAction, towards, WAIT, type Aim } from './point';
+import type { Session } from './session';
+import type { Stage } from './stage';
+import { ahead, bearing, distance, enemyAt, forecast, narrate, same, tileAt } from './telling';
+import { interrupted, pathTiles, route, safeStep } from './walk';
+
+/** How long the last blow of a descent is left on the screen. Any input cuts it short. */
+const LAST_LOOK = { won: 2100, dead: 700 } as const;
+
+/** What the board needs from the app around it. */
+export interface PlayHost {
+  /** The board is on top and takes input. */
+  playing(): boolean;
+  /** The board, or a choice that belongs to the descent, is at the bottom of the screen stack. */
+  inRun(): boolean;
+  pause(): void;
+  /** The phase changed and has been seen: show the screen that belongs to it. */
+  enterPhase(): void;
+  /** Something was chosen and the choice stays open. */
+  chooseAgain(): void;
+  music(): void;
+}
+
+export class Play {
+  /** One press may wait for the current animation. A second one hurries the first along, so none is lost. */
+  private queued: Action | null = null;
+  /** An action that was shown and now needs a second press. */
+  private armed: string | null = null;
+  private walk: { goal: Vec; dirs: Dir[] } | null = null;
+  private aim: Aim | null = null;
+  private lookAt: Vec | null = null;
+  private turning = false;
+  private hover: Vec | null = null;
+  private pendingPhase = false;
+  /** The board stays up until then, though the phase has already changed. */
+  private lookUntil = 0;
+
+  constructor(private session: Session, private hud: Hud, private stage: Stage, private audio: GameAudio, private host: PlayHost) {}
+
+  private get state(): GameState { return this.session.run!.state; }
+  get waiting(): boolean { return this.pendingPhase; }
+  get settled(): boolean { return !this.queued && !this.walk && !this.pendingPhase && !this.stage.busy; }
+
+  /** Forget everything that was half done. */
+  clear(): void {
+    this.queued = null;
+    this.armed = null;
+    this.walk = null;
+    this.aim = null;
+    this.lookAt = null;
+    this.turning = false;
+    this.pendingPhase = false;
+    this.hover = null;
+    this.hud.hideBanner();
+    this.hud.card(null, false);
+  }
+
+  // ------------------------------------------------------------ turns
+
+  /** Ask for an action. It may need a second press, or wait for the animation in progress. */
+  private act(action: Action): void {
+    if (!this.session.run || !this.host.playing() || this.pendingPhase) return;
+    this.hud.hideBanner();
+    if (this.stage.busy) {
+      const waiting = this.queued;
+      this.queued = action;
+      if (waiting) {
+        this.queued = null;
+        this.perform(waiting);
+        if (!this.pendingPhase && this.host.playing()) this.queued = action;
+      }
+      return;
+    }
+    this.perform(action);
+  }
+
+  private perform(action: Action): void {
+    const s = this.state;
+    const f = forecast(s, action);
+    if (!f.ok) {
+      // Walking into a wall costs nothing and turns nothing: say so instead of silently ignoring the key.
+      const why = step(s, action).events.find((e) => e.type === 'invalid');
+      const said = why?.type === 'invalid' ? why.reason : 'Nothing to do there.';
+      this.audio.ui('deny');
+      this.armed = null;
+      this.hud.forecast({ ...f, title: said }, null);
+      this.hud.announce(said);
+      return;
+    }
+    const key = JSON.stringify(action);
+    const { settings } = this.session.profile;
+    const ask = (settings.confirmLast && f.fatal) || settings.previewFirst;
+    if (ask && this.armed !== key) {
+      this.armed = key;
+      const hint = f.fatal ? 'This costs your last heart. Press again to do it anyway.' : 'Press again to do it.';
+      this.hud.forecast(f, hint);
+      this.hud.announce(`${f.title}. ${f.phrases.map((p) => p.text).join(' ')} ${hint}`);
+      this.stage.overlay({ preview: f.preview });
+      this.audio.ui(f.fatal ? 'deny' : 'hover');
+      return;
+    }
+    this.commit(action);
+  }
+
+  /** Take the turn. Returns false when the simulation refused it. */
+  commit(action: Action): boolean {
+    const { session, hud } = this;
+    const run = session.run!;
+    const before = run.state;
+    const { ok, state, events } = step(before, action);
+    if (!ok) return false;
+    this.armed = null;
+    this.aim = null;
+    const lost = events.reduce((n, e) => n + (e.type === 'playerHurt' ? e.amount : 0), 0);
+    session.profile = tally(session.profile, before, events, run.floorDamage + lost);
+    const newFloor = events.some((e) => e.type === 'floorEnter');
+    const again = newFloor && state.floor.index === before.floor.index;
+    const lines = narrate(before, events, state);
+    const fall = events.find((e) => e.type === 'enemyDeath' && BOSS_LINES[e.kind]?.fall);
+    if (fall?.type === 'enemyDeath' && !state.enemies.length) lines.push(BOSS_LINES[fall.kind]!.fall);
+    if (again) lines.push('The lesson begins again.');
+    const log = newFloor && !again ? [] : [...run.log, ...lines].slice(-40);
+    session.run = { ...run, state, floorDamage: newFloor ? 0 : run.floorDamage + lost, log };
+    session.persist();
+    session.meet(state);
+    session.save();
+    this.audio.onEvents(events, state);
+    if (newFloor) {
+      this.stage.enter(state);
+      this.lookAt = null;
+      this.hover = null;
+      this.walk = null;
+    }
+    this.stage.apply(state, events);
+    hud.log(log);
+    hud.announce(lines.join(' '));
+    this.host.music();
+    if (state.phase !== before.phase) this.changePhase(before);
+    else if (['boon', 'path', 'shrine'].includes(state.phase)) this.host.chooseAgain();
+    this.refresh();
+    if (state.player.tools.length !== before.player.tools.length || state.player.relics.length !== before.player.relics.length || newFloor) this.stage.layout();
+    if (newFloor && state.phase === 'play') this.floorBanner();
+    else if (state.shades > before.shades && state.phase === 'play') hud.banner(SHADE.title, SHADE.text, `${state.shades} of 3`);
+    return true;
+  }
+
+  private changePhase(before: GameState): void {
+    this.walk = null;
+    this.queued = null;
+    if (before.phase !== 'play') { this.leaveBoard(); return; }
+    // Leaving the board: let the last turn be seen first. Coming from a menu: at once.
+    this.pendingPhase = true;
+    const { phase, tutorial } = this.state;
+    const look = tutorial || (phase !== 'won' && phase !== 'dead') ? 0 : LAST_LOOK[phase];
+    this.lookUntil = performance.now() + (this.stage.reduced ? look / 3 : look);
+  }
+  private leaveBoard(): void { this.pendingPhase = false; this.host.enterPhase(); }
+
+  /** Called after every drawn frame: things that wait for the animation to end. */
+  tick(now: number): void {
+    if (this.stage.busy) return;
+    if (this.pendingPhase) { if (now >= this.lookUntil) this.leaveBoard(); return; }
+    if (this.queued) { const a = this.queued; this.queued = null; this.perform(a); } else if (this.walk) this.stride();
+  }
+
+  floorBanner(): void {
+    const s = this.state;
+    if (s.tutorial) return;
+    const boss = s.floor.boss ? s.enemies.find((e) => e.kind in BOSS_LINES) : undefined;
+    const first = (s.floor.index - 1) % 4 === 0;
+    const st = STRATA[s.floor.stratum];
+    if (boss) this.hud.banner(boss.kind === 'saintA' || boss.kind === 'saintB' ? 'The Twin Saints' : ENEMIES[boss.kind].name, (BOSS_LINES[boss.kind] ?? BOSS_LINES.saintA!).arrive, `Floor ${s.floor.index}`);
+    else this.hud.banner(first ? st.name : s.floor.name, first ? st.epigraph : '', first ? `Floor ${s.floor.index}` : `${st.name}, floor ${s.floor.index}`);
+  }
+
+  // ------------------------------------------------------------ intents
+
+  intent(i: Intent): void {
+    if (i.type === 'menu') { this.stopWalk(); this.host.pause(); return; }
+    if (this.pendingPhase) { this.lookUntil = 0; return; }
+    if (!this.session.run) return;
+    const { player } = this.state;
+    if (this.walk && i.type !== 'back') this.stopWalk();
+    else if (this.walk) { this.stopWalk(); this.refresh(); return; }
+    this.hud.card(null, false);
+    switch (i.type) {
+      case 'dir': this.direction(i.dir, i.turn || this.turning); break;
+      case 'shutter': this.act({ type: 'shutter' }); break;
+      case 'wait': this.act(WAIT); break;
+      case 'turnMode': this.turning = !this.turning; this.refresh(); break;
+      case 'look': this.aim = null; this.lookAt = this.lookAt ? null : { x: player.x, y: player.y }; this.refresh(); break;
+      case 'tool': this.useTool(i.slot); break;
+      case 'nextTool': {
+        const usable = player.tools.flatMap((t, n) => (t.charges > 0 ? [n] : []));
+        const next = usable[(this.aim ? usable.indexOf(this.aim.slot) : -1) + 1];
+        if (next === undefined) { this.aim = null; this.refresh(); } else this.useTool(next, true);
+        break;
+      }
+      case 'confirm':
+        if (this.aim) this.fire(this.aim.at);
+        else if (this.lookAt) { const v = this.lookAt; this.lookAt = null; this.actOn(v); this.refresh(); }
+        else this.act(WAIT);
+        break;
+      case 'back':
+        if (this.armed || this.aim || this.lookAt || this.turning) { this.armed = null; this.aim = null; this.lookAt = null; this.turning = false; this.refresh(); }
+        else this.host.pause();
+        break;
+    }
+  }
+
+  private direction(dir: Dir, turn: boolean): void {
+    const s = this.state;
+    if (this.aim) { this.aim = moveAim(s, this.aim, dir); this.refresh(); return; }
+    if (this.lookAt) {
+      const next = ahead(this.lookAt, dir);
+      if (next.x >= 0 && next.y >= 0 && next.x < s.floor.width && next.y < s.floor.height) this.lookAt = next;
+      this.refresh();
+      const r = describe(s, this.lookAt);
+      this.hud.announce(`${bearing(s.player, this.lookAt)}. ${r.title}. ${r.lines.join(' ')}`);
+      return;
+    }
+    this.turning = false;
+    this.act(turn ? { type: 'face', dir } : { type: 'move', dir });
+  }
+
+  private useTool(slot: number, aimOnly = false): void {
+    const s = this.state;
+    const own = s.player.tools[slot];
+    const info = own ? TOOLS[own.id] : undefined;
+    if (!own || !info || own.charges <= 0) { this.audio.ui('deny'); return; }
+    if (this.aim?.slot === slot && !aimOnly) { this.fire(this.aim.at); return; }
+    this.lookAt = null;
+    if (info.targeting === 'none') {
+      if (aimOnly) { this.aim = { slot, targets: [s.player], at: s.player }; this.refresh(); } else this.act({ type: 'tool', slot });
+      return;
+    }
+    const targets = toolTargets(s, slot);
+    if (!targets.length) {
+      this.audio.ui('deny');
+      this.hud.forecast(null, `${info.name}: nothing here to use it on.`);
+      this.hud.announce('Nothing here to use it on.');
+      return;
+    }
+    const front = ahead(s.player, s.player.dir);
+    this.aim = { slot, targets, at: [...targets].sort((a, b) => distance(a, front) - distance(b, front))[0]! };
+    this.refresh();
+    this.hud.announce(`${info.name}. Choose a target with the arrow keys, then press Enter.`);
+  }
+
+  private fire(at: Vec): void {
+    const { aim } = this;
+    if (!aim) return;
+    if (!aim.targets.some((t) => same(t, at))) { this.aim = null; this.refresh(); return; }
+    this.act(toolAction(this.state, aim, at));
+  }
+
+  private actOn(v: Vec): void {
+    if (this.aim) { this.fire(v); return; }
+    const a = actionFor(this.state, v, this.turning);
+    if (!a) { this.audio.ui('deny'); return; }
+    this.turning = false;
+    if (a.type !== 'walk') { this.act(a); return; }
+    this.hud.hideBanner();
+    this.walk = { goal: v, dirs: a.dirs };
+    this.stride();
+  }
+
+  /** One step of an auto-walk, taken only when nothing is animating. */
+  private stride(): void {
+    const { walk } = this;
+    if (!walk || !this.session.run || !this.host.playing() || this.pendingPhase || this.stage.busy) return;
+    const before = this.state;
+    const dirs = route(before, walk.goal);
+    const dir = dirs?.[0];
+    if (!dirs || dir === undefined) { this.stopWalk(); this.refresh(); return; }
+    // The last step onto a brazier, a stair or a creature is a decision of its own: it is only taken for things that cannot go wrong.
+    const action: Action = { type: 'move', dir };
+    const last = dirs.length === 1;
+    const p = previewAction(before, action);
+    const useful = last && p.ok && p.damage === 0 && (p.verb === 'light' || p.verb === 'descend' || p.verb === 'shrine');
+    if (!safeStep(before, dir) && !useful) { this.stopWalk('You stop: that step is not safe.'); this.refresh(); return; }
+    const events: readonly GameEvent[] = step(before, action).events;
+    this.walk = last || tileAt(before, ahead(before.player, dir)) !== 'floor' ? null : { goal: walk.goal, dirs: dirs.slice(1) };
+    this.commit(action);
+    if (this.walk && this.session.run) {
+      const why = interrupted(before, events, this.state);
+      if (why) { this.stopWalk(`You stop. ${why}`); this.refresh(); }
+    }
+  }
+
+  private stopWalk(why?: string): void {
+    this.walk = null;
+    const { run } = this.session;
+    if (!why || !run) return;
+    this.session.run = { ...run, log: [...run.log, why].slice(-40) };
+    this.hud.log(this.session.run.log);
+    this.hud.announce(why);
+  }
+
+  // ------------------------------------------------------------ pointer, already translated to tiles
+
+  private get live(): boolean { return !!this.session.run && this.host.playing(); }
+
+  /** A press that only ends an auto-walk. */
+  private halted(): boolean {
+    if (!this.walk) return false;
+    this.stopWalk();
+    this.refresh();
+    return true;
+  }
+
+  click(v: Vec, turn: boolean): void {
+    if (!this.live || this.halted()) return;
+    this.lookAt = null;
+    if (turn) { if (!same(v, this.state.player)) this.act({ type: 'face', dir: towards(this.state.player, v) }); return; }
+    this.actOn(v);
+    this.hover = v;
+  }
+
+  tap(v: Vec | null, swiped: Dir | null): void {
+    if (!this.live || this.halted()) return;
+    this.hud.card(null, false);
+    if (swiped !== null) { this.intent({ type: 'dir', dir: swiped, turn: false }); return; }
+    if (!v) return;
+    if (this.aim && this.aim.targets.some((t) => same(t, v)) && !same(this.aim.at, v)) { this.aim = { ...this.aim, at: v }; this.refresh(); return; }
+    this.lookAt = null;
+    this.actOn(v);
+  }
+
+  hold(v: Vec): void {
+    if (!this.live) return;
+    this.hud.card(describe(this.state, v), true, this.inUpperHalf(v));
+    this.stage.overlay({ hover: v });
+  }
+
+  pointAt(v: Vec | null): void {
+    if (v?.x === this.hover?.x && v?.y === this.hover?.y) return;
+    this.hover = v;
+    if (v) this.lookAt = null;
+    if (this.walk || !this.host.playing() || this.pendingPhase) return;
+    if (v) this.armed = null;
+    if (!this.armed) this.refresh();
+  }
+
+  /** The keyboard takes over from a resting mouse until the mouse moves again. */
+  forgetPointer(): void { this.hover = null; }
+
+  /** True while a held key should not act again. */
+  get holding(): boolean { return !!this.queued || this.stage.busy; }
+
+  // ------------------------------------------------------------ what is shown about the next action
+
+  /** A card over the board goes to the half that the tile is not in. */
+  private inUpperHalf(v: Vec): boolean { return v.y < this.state.floor.height / 2; }
+
+  /** Bring HUD, forecast, card and board overlay in line with the state and whatever is pointed at. */
+  refresh(): void {
+    if (!this.session.run || !this.host.inRun()) return;
+    const { hud, stage } = this;
+    const s = this.state;
+    const hover = stage.touched ? null : this.hover;
+    hud.update(s);
+    hud.mode({ turn: this.turning, look: !!this.lookAt, tool: this.aim?.slot ?? null });
+    if (s.phase !== 'play') { stage.overlay(null); return; }
+
+    if (this.aim) {
+      const { targets } = this.aim;
+      const at = hover && targets.some((t) => same(t, hover)) ? hover : this.aim.at;
+      this.aim = { ...this.aim, at };
+      const f = forecast(s, toolAction(s, this.aim));
+      hud.forecast(f, 'Choose where, then press again to use it.');
+      stage.overlay({ preview: f.preview, targets, hover: at });
+      return;
+    }
+    const pointed = this.lookAt ?? hover;
+    if (pointed) {
+      const a = actionFor(s, pointed, this.turning);
+      const near = !!this.lookAt || !!enemyAt(s, pointed) || distance(pointed, s.player) > 1 || tileAt(s, pointed) !== 'floor' || !!s.floor.pickups.find((p) => same(p, pointed));
+      hud.card(near ? describe(s, pointed) : null, !!this.lookAt, this.inUpperHalf(pointed));
+      if (a?.type === 'walk') {
+        hud.forecast(forecast(s, WAIT), `Walk there: ${a.dirs.length} steps, stopping if anything changes.`);
+        stage.overlay({ path: pathTiles(s.player, a.dirs), hover: pointed });
+      } else if (a) {
+        const f = forecast(s, a);
+        hud.forecast(f, null);
+        stage.overlay({ preview: f.preview, hover: pointed });
+      } else {
+        hud.forecast(forecast(s, WAIT), null);
+        stage.overlay({ hover: pointed });
+      }
+      return;
+    }
+    hud.card(null, false);
+    hud.forecast(forecast(s, WAIT), this.turning ? 'Choose a direction to turn to.' : null);
+    stage.overlay(null);
+  }
+}
