@@ -59,7 +59,10 @@ async function visit(view, options = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   page.on('pageerror', (e) => problems.push(`page error: ${e.stack}`));
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text()}`); });
+  page.on('console', (m) => {
+    if (/GL Driver Message.*ReadPixels/.test(m.text())) return; // the headless compositor copying the canvas, not the game
+    if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text()}`);
+  });
   page.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) problems.push(`outside request: ${r.url()}`); });
   const t = {
     page, view, context,
@@ -179,25 +182,31 @@ async function pressAction(t, a, turn) {
   else await t.press('Space');
 }
 
-/** Breadth-first search for the end of a lesson. */
+/** Best-first search for the end of a lesson. */
 function solve(state) {
   const key = (s) => JSON.stringify([s.player.x, s.player.y, s.player.dir, s.player.hp, s.player.shutterOpen, s.enemies.map((e) => [e.x, e.y, e.hp, e.dir, e.windup, e.data]), s.floor.braziers.map((b) => b.lit)]);
+  const cost = (s, turns) => {
+    const cold = s.floor.braziers.filter((b) => !b.lit);
+    const goals = cold.length ? cold : [s.floor.stairs];
+    return turns + cold.length * 12 + 2 * Math.min(...goals.map((g) => Math.abs(g.x - s.player.x) + Math.abs(g.y - s.player.y)));
+  };
   const seen = new Set([key(state)]);
-  let front = [{ s: state, path: [] }];
-  for (let depth = 0; depth < 40 && front.length; depth++) {
-    const next = [];
-    for (const { s, path } of front) {
-      for (const a of legalActions(s)) {
-        const r = step(s, a);
+  const buckets = [[{ s: state, path: [] }]];
+  for (let c = 0; c < buckets.length; c++) {
+    for (let node = buckets[c]?.pop(); node; node = buckets[c].pop()) {
+      for (const a of legalActions(node.s)) {
+        const r = step(node.s, a);
         if (r.events.some((e) => e.type === 'playerHurt')) continue;
-        if (r.state.phase === 'won' || r.state.floor.index > state.floor.index) return [...path, a];
+        const path = [...node.path, a];
+        if (r.state.phase === 'won' || r.state.floor.index > state.floor.index) return path;
         const k = key(r.state);
-        if (!seen.has(k)) { seen.add(k); next.push({ s: r.state, path: [...path, a] }); }
+        if (seen.has(k)) continue;
+        seen.add(k);
+        (buckets[Math.max(c, cost(r.state, path.length))] ??= []).push({ s: r.state, path });
       }
     }
-    front = next;
   }
-  throw new Error(`lesson ${state.floor.index} has no solution within 40 turns`);
+  throw new Error(`lesson ${state.floor.index} has no solution`);
 }
 
 const edit = (t, change) => t.page.evaluate((src) => {

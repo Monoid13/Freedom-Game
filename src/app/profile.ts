@@ -13,6 +13,8 @@ export interface Settings {
   master: number; music: number; sfx: number;
   motion: 'system' | 'reduced' | 'full';
   contrast: boolean;
+  /** auto starts high and steps down once if the device cannot keep up. */
+  quality: 'auto' | 'high' | 'low';
   textScale: number;
   /** First press shows what an action will do, the second does it. */
   previewFirst: boolean;
@@ -73,7 +75,7 @@ export interface Profile {
 }
 
 export const defaultSettings = (): Settings => ({
-  master: 0.8, music: 0.6, sfx: 0.8, motion: 'system', contrast: false, textScale: 1,
+  master: 0.8, music: 0.6, sfx: 0.8, motion: 'system', contrast: false, quality: 'auto', textScale: 1,
   previewFirst: false, confirmLast: true, pad: 'auto',
 });
 
@@ -93,6 +95,7 @@ function readSettings(v: unknown): Settings {
     master: num(v.master, d.master, 0, 1), music: num(v.music, d.music, 0, 1), sfx: num(v.sfx, d.sfx, 0, 1),
     motion: oneOf(v.motion, ['system', 'reduced', 'full'] as const, d.motion),
     contrast: bool(v.contrast, d.contrast),
+    quality: oneOf(v.quality, ['auto', 'high', 'low'] as const, d.quality),
     textScale: num(v.textScale, d.textScale, 0.9, 1.5),
     previewFirst: bool(v.previewFirst, d.previewFirst),
     confirmLast: bool(v.confirmLast, d.confirmLast),

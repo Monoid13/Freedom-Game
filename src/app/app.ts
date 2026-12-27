@@ -55,6 +55,9 @@ export class App {
   private touch = matchMedia('(pointer: coarse)').matches;
   private motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
   private dead = false;
+  /** Set once this device has shown it cannot draw at full detail. */
+  private slow = false;
+  private pace = { last: 0, frames: 0, late: 0 };
 
   constructor(private root: HTMLElement) {
     this.store = openStore(() => window.localStorage);
@@ -817,6 +820,25 @@ export class App {
     return motion === 'reduced' || (motion === 'system' && this.motionQuery.matches);
   }
 
+  private get quality(): 'high' | 'low' {
+    const { quality } = this.profile.settings;
+    return quality === 'auto' ? (this.slow ? 'low' : 'high') : quality;
+  }
+
+  /** Step down once if most of forty consecutive frames missed 30 per second. Pauses and hidden tabs do not count. */
+  private watchPace(now: number): void {
+    const p = this.pace;
+    const gap = now - p.last;
+    p.last = now;
+    if (this.slow || this.profile.settings.quality !== 'auto' || gap > 1000) return;
+    p.frames++;
+    if (gap > 34) p.late++;
+    if (p.frames < 40) return;
+    if (p.late > 28) { this.slow = true; this.applySettings(); }
+    p.frames = 0;
+    p.late = 0;
+  }
+
   private openBoard(): void {
     this.title?.dispose();
     this.title = null;
@@ -825,7 +847,7 @@ export class App {
     if (!this.renderer) {
       this.canvas = makeCanvas();
       this.root.prepend(this.canvas);
-      this.renderer = this.guard(() => createRenderer(this.canvas!, { reducedMotion: this.reduced }));
+      this.renderer = this.guard(() => createRenderer(this.canvas!, { reducedMotion: this.reduced, quality: this.quality }));
       this.applySettings();
       const s = this.run?.state;
       if (s) this.renderer?.reset(s);
@@ -841,7 +863,7 @@ export class App {
     if (!this.title) {
       this.titleCanvas = makeCanvas();
       this.root.prepend(this.titleCanvas);
-      this.title = this.guard(() => createTitleScene(this.titleCanvas!, { reducedMotion: this.reduced }));
+      this.title = this.guard(() => createTitleScene(this.titleCanvas!, { reducedMotion: this.reduced, quality: this.quality }));
     }
     this.layout();
   }
@@ -860,7 +882,7 @@ export class App {
     el.classList.toggle('contrast', s.contrast);
     el.classList.toggle('still', this.reduced);
     el.style.setProperty('--scale', String(s.textScale));
-    this.renderer?.setOptions({ reducedMotion: this.reduced, highContrast: s.contrast });
+    this.renderer?.setOptions({ reducedMotion: this.reduced, highContrast: s.contrast, quality: this.quality });
     this.audio.setVolumes({ master: s.master, music: s.music, sfx: s.sfx });
     this.layout();
   }
@@ -901,6 +923,7 @@ export class App {
       for (const i of this.pad.read(pad, now)) { this.audio.unlock(); this.intent(i); }
       break;
     }
+    this.watchPace(now);
     this.title?.frame(now);
     if (!this.renderer) return;
     this.renderer.frame(now);
