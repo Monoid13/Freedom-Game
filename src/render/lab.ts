@@ -5,8 +5,11 @@ import { Mixer } from '../audio/engine';
 import { SOUNDS, type SoundId } from '../audio/sfx';
 import { SCORES } from '../audio/theory';
 import type { MusicScene } from '../audio/index';
-import { buildAtlas } from './art/atlas';
+import { paintCell, planSheet } from './art/atlas';
 import { createRenderer, createTitleScene } from './index';
+import { hash2 } from './noise';
+import { BEARER_SEED } from './renderer';
+import { SPRITE_STRIDE } from './shaders';
 
 const q = new URLSearchParams(location.search);
 const page = q.get('page') ?? 'board';
@@ -64,11 +67,51 @@ function gallery(stratum: Stratum, lantern: LanternId, lit: boolean, wind: boole
   return s;
 }
 
+/** An empty walled room, for boards built by hand. */
+export function room(stratum: Stratum, lantern: LanternId, w: number, h: number): GameState {
+  const s = fixture(stratum, lantern, 'room');
+  s.floor = {
+    ...s.floor, width: w, height: h, braziers: [], pickups: [], marks: [], lights: [], darks: [], boss: false, stairs: { x: w - 2, y: h - 2 },
+    tiles: Array.from({ length: w * h }, (_, i) => (i % w === 0 || i % w === w - 1 || i < w || i >= w * (h - 1) ? 'wall' : 'floor')),
+  };
+  s.floor.tiles[(h - 2) * w + w - 2] = 'stairs';
+  s.enemies = [];
+  s.player.x = s.player.y = 1;
+  s.player.dir = 2;
+  s.player.shutterOpen = false;
+  return s;
+}
+
+/**
+ * How much of one figure can be seen. Its sprite is drawn once in white and once in black, by rewriting its instance
+ * on the way to the GPU: whatever changes on screen is that figure, whatever does not is covered.
+ */
+const PLAYER = 0;
+/** Out of 255: half of what a fully uncovered figure swings. */
+const SHOWS = 90;
+let probe: { seed: number; v: number } | null = null;
+const upload = WebGL2RenderingContext.prototype.bufferData as unknown as (...a: unknown[]) => void;
+WebGL2RenderingContext.prototype.bufferData = function (this: WebGL2RenderingContext, ...a: unknown[]): void {
+  const [, data, , , n] = a;
+  if (probe && data instanceof Float32Array && typeof n === 'number' && data.length % SPRITE_STRIDE === 0) {
+    for (let o = 0; o < n; o += SPRITE_STRIDE) if (Math.abs(data[o + 30]! - probe.seed) < 1e-4) { data[o + 16] = data[o + 17] = data[o + 18] = probe.v; data[o + 19] = 1; data[o + 21] = 0; }
+  }
+  upload.apply(this, a);
+} as typeof WebGL2RenderingContext.prototype.bufferData;
+
 if (page === 'atlas') {
   const t = performance.now();
-  const atlas = buildAtlas(1);
-  document.title = `atlas ${(performance.now() - t).toFixed(0)}ms ${atlas.albedo.width}x${atlas.albedo.height}`;
-  const c = q.get('emissive') ? atlas.emissive : atlas.albedo;
+  const plan = planSheet(1);
+  const c = document.createElement('canvas');
+  c.width = plan.w;
+  c.height = plan.h;
+  const g = c.getContext('2d')!;
+  for (const slot of plan.slots.values()) {
+    const art = paintCell(slot);
+    const src = q.get('emissive') ? art.emissive : art.albedo;
+    if (src) g.drawImage(src, slot.x, slot.y);
+  }
+  document.title = `atlas ${(performance.now() - t).toFixed(0)}ms ${c.width}x${c.height}`;
   c.style.background = q.get('bg') ?? '#4a4a55';
   document.body.append(c);
   document.body.style.overflow = 'auto';
@@ -113,7 +156,42 @@ if (page === 'atlas') {
     for (let i = 1; i <= frames; i++) { r.frame(1e6 + i * 16); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
     return (performance.now() - t0) / frames;
   };
-  Object.assign(lab, { r, bench, act, step, legalActions, previewAction, computeLight, setState(x: GameState) { s = x; r.reset(s); } });
+  let clock = 0;
+  const settle = (state: GameState): void => { s = state; r.reset(s); for (let i = 0; i < 4; i++) r.frame(clock += 100); };
+  const pixels = (): Uint8Array => {
+    const gl = canvas.getContext('webgl2')!;
+    const px = new Uint8Array(canvas.width * canvas.height * 4);
+    r.frame(clock);
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return px;
+  };
+  /** Brightness swing of one figure at every pixel. id 0 is the bearer. */
+  const swing = (state: GameState, id: number): Int16Array => {
+    settle(state);
+    const seed = id === PLAYER ? BEARER_SEED : hash2(id, 17) * 50;
+    probe = { seed, v: 1 };
+    const a = pixels();
+    probe = { seed, v: 0 };
+    const b = pixels();
+    probe = null;
+    const out = new Int16Array(a.length / 4);
+    for (let i = 0; i < out.length; i++) out[i] = a[i * 4 + 1]! - b[i * 4 + 1]!;
+    return out;
+  };
+  let known: { key: string; whole: Int16Array } | null = null;
+  /** Share of a figure's silhouette that stays visible in `crowded` compared with `alone`. */
+  const visible = (crowded: GameState, alone: GameState, id: number): number => {
+    const key = JSON.stringify(alone);
+    const whole = known?.key === key ? known.whole : swing(alone, id);
+    known = { key, whole };
+    const seen = swing(crowded, id);
+    // Areas, not pixel pairs: figures breathe between the two pictures.
+    let n = 0;
+    let k = 0;
+    for (let i = 0; i < whole.length; i++) { if (whole[i]! > SHOWS) n++; if (seen[i]! > SHOWS) k++; }
+    return n ? k / n : -1;
+  };
+  Object.assign(lab, { room, settle, visible, r, bench, act, step, legalActions, previewAction, computeLight, setState(x: GameState) { s = x; r.reset(s); } });
   Object.defineProperty(lab, 's', { get: () => s });
   addEventListener('keydown', (e) => {
     const d = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[e.key];
@@ -168,13 +246,14 @@ async function measure(seconds: number, fill: (m: Mixer) => void, volumes = { ma
   const db = (x: number): number => Math.round(20 * Math.log10(Math.max(1e-6, x)) * 10) / 10;
   return { peak: db(peak), rms: db(Math.sqrt(sum / n)), loudest: db(Math.sqrt(Math.max(0, loud))), dc: Math.abs(dc / n), jump, bad, clipped, tail: db(tail) };
 }
+lab.fix = fixture;
 lab.audio = {
   sounds: Object.keys(SOUNDS), scenes: Object.keys(SCORES),
-  sound: (id: SoundId, count = 1) => measure(id === 'bossDeath' || id === 'death' || id === 'victory' || id === 'toll' ? 10 : 6, (m) => m.play(id, 0.05, 0, count)),
+  sound: (id: SoundId, count = 1) => measure(/(Rise|Descend|Death|mourn)/.test(id) || id === 'death' || id === 'victory' || id === 'toll' ? 10 : 6, (m) => m.play(id, 0.05, 0, count)),
   music: (scene: MusicScene, level: number, seconds = 40) => measure(seconds, (m) => m.piece(scene, 0, level).run(seconds, 0)),
   storm: () => measure(8, (m) => {
     m.piece('boss', 0, 1).run(8, 0);
-    ['hurt', 'crash', 'bossDeath', 'toll', 'wrath', 'swing', 'ignite', 'stairs', 'crumble'].forEach((id) => m.play(id as SoundId, 3, 0, 3));
+    ['hurt', 'crash', 'sunDeath', 'toll', 'wrath', 'swing', 'ignite', 'stairs', 'crumble'].forEach((id) => m.play(id as SoundId, 3, 0, 3));
   }, { master: 1, music: 1, sfx: 1 }),
 };
 lab.labReady = true;

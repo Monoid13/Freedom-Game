@@ -14,7 +14,7 @@ export const FX_STRIDE = 12;
 export const FX = {
   dot: 0, flame: 1, strike: 2, held: 3, ring: 4, pip: 5, pipEmpty: 6, chip: 7, slash: 8, bracket: 9, step: 10,
   eyeOpen: 11, eyeShut: 12, skull: 13, tileGlow: 14, shadow: 15, leaf: 16, gloom: 17, warn: 18, pool: 19, streak: 20,
-  target: 21, plinth: 22, want: 23, smoke: 24,
+  target: 21, plinth: 22, want: 23, smoke: 24, rim: 25,
 } as const;
 
 const NOISE = `
@@ -224,7 +224,6 @@ void main(){
       col = mix(col, vec3(1.25,1.05,.72), contour(edge.b, 3.4)*dash*uPredict*.95);
     }
   }
-  if (!isTop && mask.a > .01) col *= 1. - mask.a*.55;
   // Floor entry: the board condenses out of the dark, outwards from the player.
   if (uReveal < 1.) {
     float dr = distance(vW, uFill.xy) + vnoise(vW*2.)*2.2;
@@ -247,7 +246,7 @@ layout(location=6) in vec4 aGate;  // gate (-1 = read the mask), glow, dissolve,
 layout(location=7) in vec4 aRim;   // rgb, lift
 layout(location=8) in vec4 aMisc;  // foot offset, flat, seed, height scale
 ${VIEW} uniform float uMirror;
-out vec2 vUvA, vUvB, vLocal, vGp, vCorner; flat out vec4 vForm, vTint, vGate, vRim, vMisc; flat out vec3 vCell;
+out vec2 vUvA, vUvB, vLocal, vGp, vWorld; flat out vec2 vFoot; flat out vec4 vForm, vTint, vGate, vRim, vMisc; flat out vec3 vCell;
 void main(){
   float sy = aForm.w*aMisc.w, sx = 2. - aForm.w;
   float x = (aCorner.x-.5)*aPos.z*sx, y = (aCorner.y*aPos.w - aMisc.x)*sy;
@@ -255,17 +254,31 @@ void main(){
   vec2 p = vec2(aPos.x + x, uMirror > .5 ? aPos.y - (y - aRim.w)*.82 : aPos.y + y - aRim.w);
   float cx = aForm.y < 0. ? 1.-aCorner.x : aCorner.x;
   vUvA = aUvA.xy + vec2(cx, aCorner.y)*aUvA.zw; vUvB = aUvB.xy + vec2(cx, aCorner.y)*aUvB.zw;
-  vLocal = vec2(x, y); vCorner = aCorner;
-  vGp = aMisc.y > .5 ? p : aPos.xy + vec2(x*.3, -.3);
+  vLocal = vec2(x, y); vWorld = p; vFoot = aPos.xy;
+  vGp = aMisc.y > .5 && aMisc.y < 1.5 ? p : aPos.xy + vec2(x*.3, -.3);
   vForm = aForm; vTint = aTint; vGate = aGate; vRim = aRim; vMisc = aMisc; vCell = vec3(aUvA.zw, aPos.z);
   gl_Position = toClip(p);
 }`;
 
 export const SPRITE_FS = `
-in vec2 vUvA, vUvB, vLocal, vGp, vCorner; flat in vec4 vForm, vTint, vGate, vRim, vMisc; flat in vec3 vCell;
+in vec2 vUvA, vUvB, vLocal, vGp, vWorld; flat in vec2 vFoot; flat in vec4 vForm, vTint, vGate, vRim, vMisc; flat in vec3 vCell;
 out vec4 o;
-uniform sampler2D uSprites, uGlow, uMask; uniform vec2 uBoard; uniform float uTime, uHdr, uReveal, uContrast;
+uniform sampler2D uSprites, uGlow, uMask; uniform vec2 uBoard; uniform float uTime, uHdr, uReveal, uContrast, uMirror;
 ${NOISE}${LIGHT}
+/** 1 where this sprite would hide someone standing behind it, beside it or (furniture) inside it. */
+float hiding(){
+  ivec2 own = ivec2(floor(vFoot)); bool prop = vMisc.y < 2.5; float k = 0.;
+  int c = int(floor(vWorld.x)); int side = fract(vWorld.x) < .5 ? -1 : 1;
+  for (int j=0; j<(prop ? 3 : 6); j++) {
+    ivec2 t = ivec2(j > 2 ? c+side : c, own.y-j%3);
+    if (t.x < 0 || t.y < 0 || t.x >= int(uBoard.x) || (t == own && !prop)) continue;
+    float here = texelFetch(uMask, t, 0).a;
+    if (here < .01) continue;
+    vec2 q = (vWorld - vec2(t) - vec2(.5,.13))/vec2(prop ? .56 : .74,.78);
+    k = max(k, here*smoothstep(1.05, .8, max(length(q), max(abs(q.x), abs(q.y))*.96)));
+  }
+  return k;
+}
 void main(){
   float up = -vLocal.y/ max(.6, vMisc.x);
   // Only figures in the middle of a change pay for noise.
@@ -279,11 +292,13 @@ void main(){
   vec3 glow = texture(uGlow, vUvA).rgb*(1.-st)*vGate.y;
   float alpha = c.a;
   if (alpha < .004) discard;
+  // Coming out of the ground or going into it: nothing shows below the feet.
+  if (vMisc.y > 3.5 && vWorld.y > vFoot.y + .05 + .04*sin(vWorld.x*19.)) discard;
   vec2 e = vCell.xy*.036/vCell.z;
   float lod = 2.4;
   float l = textureLod(uSprites, vUvA-vec2(e.x,0.), lod).a, r = textureLod(uSprites, vUvA+vec2(e.x,0.), lod).a;
   float t = textureLod(uSprites, vUvA-vec2(0.,e.y), lod).a, d = textureLod(uSprites, vUvA+vec2(0.,e.y), lod).a;
-  bool flatOne = vMisc.y > .5;
+  bool flatOne = vMisc.y > .5 && vMisc.y < 1.5;
   vec3 n = flatOne ? vec3(0.,0.,1.) : normalize(vec3((r-l)*-1.1*sign(vForm.y), (d-t)*-1.1 + .16, .8));
   vec2 gp = vGp;
   vec4 mask = texture(uMask, gp/uBoard);
@@ -306,6 +321,8 @@ void main(){
   }
   float dr = distance(gp, uFill.xy) + 1.; float seen = smoothstep(uReveal*26., uReveal*26.-2.4, dr);
   float m = seen*vGate.w;
+  // Thin to a line drawing: the shape is still there, and so is whoever it stood in front of.
+  if (vMisc.y > 1.5 && uMirror < .5) { float h = hiding(); if (h > .003) { float line = smoothstep(.75, .35, min(min(l,r),min(t,d))); m *= mix(1., mix(.1, .5, line), h); } }
   o = vec4(col*uHdr*m, alpha*m);
 }`;
 
@@ -408,6 +425,12 @@ void main(){
   else if (m == 23) { // a flame that is not there yet
     float h = (1.-p.y)*.5; float w = .62*sqrt(max(h,0.)+.02)*pow(max(1.-h,0.), .72)*1.55; float d = abs(p.x)-w;
     a = aa(abs(d)-.09)*step(.02,h)*step(.35, fract(h*4.5-uTime*.4)); }
+  else if (m == 25) { // corners and teeth of a strike, over whatever stands on it. a: 1 = held
+    vec2 q = abs(p); float ap = max(q.x,q.y), lo = min(q.x,q.y);
+    float corner = max(ap-.97, max(.80-ap, .60-lo));
+    float tooth = max(ap-.97, (.97-ap)*.62 + lo - .15);
+    float s = vArg.z > .5 ? max(corner, .68-lo) : min(corner, tooth);
+    a = max(aa(s), aa(s-.05)*.85); c = mix(ink, c*(vArg.z > .5 ? 1. : .85+.25*sin(uTime*5.5)), aa(s)); }
   a *= A;
   o = vec4(c*a*uHdr, a*(1.-add));
 }`;
