@@ -246,7 +246,7 @@ export function gatherSpots(s: GameState, bits: Uint8Array): Vec[] {
   return list.sort((a, b) => b.d - a.d).map((o) => o.v);
 }
 
-export const SHRINE_PRICES: Record<Exclude<Offer['type'], 'omen'>, number> = { heal: 5, oil: 3, tool: 8, relic: 14, maxhp: 18 };
+export const SHRINE_PRICES: Record<Exclude<Offer['type'], 'omen'>, number> = { heal: 8, oil: 4, tool: 12, relic: 20, maxhp: 26 };
 export const ashFor = (kind: EnemyKind): number => ASH[kind];
 export const wraithCanEnter = (f: Floor, x: number, y: number): boolean => {
   if (onRim(f, x, y)) return false;
