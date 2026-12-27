@@ -7,8 +7,8 @@ import { SHRINE_PRICES } from './gen.ts';
 
 /** Things that would do nothing, or trap you, with a given lantern. */
 const USELESS: Partial<Record<LanternId, string[]>> = {
-  votive: ['blind_saint', 'mirror_shard', 'mirror', 'weathervane'],
-  janus: ['mirror_shard', 'mirror'],
+  votive: ['blind_saint', 'mirror', 'weathervane'],
+  janus: ['mirror'],
 };
 const available = (s: GameState, id: string): boolean => !s.locked.includes(id) && !(USELESS[s.player.lantern] ?? []).includes(id);
 
