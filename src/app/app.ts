@@ -906,6 +906,7 @@ export class App {
     el.classList.toggle('with-pad', pad === 'show' || (pad === 'auto' && this.touch));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.title?.resize(w, h, dpr);
+    this.ticks = -1; // the resized canvas is blank: draw on the very next frame
     if (!this.renderer) return;
     const box = this.hud.board.getBoundingClientRect();
     this.renderer.resize(w, h, dpr, { left: box.left, top: box.top, right: Math.max(0, w - box.right), bottom: Math.max(0, h - box.bottom) });
@@ -934,11 +935,12 @@ export class App {
       break;
     }
     this.watchPace(now);
-    // Behind an open dialog the scene is only a backdrop: draw it at a quarter of the rate.
+    // Behind an open dialog the scene is only a backdrop: draw it now and then.
     this.ticks++;
     const covered = this.layers.lastElementChild?.classList.contains('title') === false && !this.pendingPhase && !this.renderer?.busy();
-    if (covered && this.ticks % 4) return;
-    this.title?.frame(now);
+    if (covered && this.ticks % (this.title ? 20 : 4)) return;
+    // The title is a picture that moves a little. It need not cost a small device its battery.
+    if (this.title && this.ticks % (this.reduced ? 20 : this.quality === 'low' ? 2 : 1) === 0) this.title.frame(now);
     if (!this.renderer) return;
     this.renderer.frame(now);
     if (this.renderer.busy()) return;
