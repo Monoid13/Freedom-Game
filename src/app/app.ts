@@ -353,6 +353,8 @@ export class App {
     const { play } = this;
     window.addEventListener('keydown', (e) => this.key(e));
     window.addEventListener('pointerdown', (e) => { this.audio.unlock(); if (this.stage.setTouch(e.pointerType === 'touch')) play.forgetPointer(); }, { capture: true });
+    // A finger wakes the sound when it is lifted: before that, most browsers do not count it as a wish of the player's.
+    window.addEventListener('pointerup', () => this.audio.unlock(), { capture: true });
     document.addEventListener('visibilitychange', () => (document.hidden ? this.audio.suspend() : this.audio.resume()));
     listenToPointer(this.hud.board, {
       tileAt: (x, y): Vec | null => this.stage.tileAt(x, y),
