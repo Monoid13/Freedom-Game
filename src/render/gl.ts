@@ -18,7 +18,7 @@ export interface Program {
    * finishing the first: drivers compile side by side.
    */
   finish(): void;
-  /** Uniform location by name, null when the shader does not use it. Arrays are looked up without the [0]. */
+  /** Uniform location by name, once finished; null when the shader does not use it. Arrays are looked up without the [0]. */
   u(name: string): WebGLUniformLocation | null;
 }
 
@@ -37,7 +37,9 @@ export function program(gl: GL, vs: string, fs: string, attribs: string[] = []):
   attribs.forEach((name, i) => gl.bindAttribLocation(id, i, name));
   gl.linkProgram(id);
   const cache = new Map<string, WebGLUniformLocation | null>();
+  let finished = false;
   const finish = (): void => {
+    finished = true;
     if (!gl.getProgramParameter(id, gl.LINK_STATUS) && !gl.isContextLost()) {
       const log = `${gl.getShaderInfoLog(v) ?? ''}\n${gl.getShaderInfoLog(f) ?? ''}\n${gl.getProgramInfoLog(id) ?? ''}`;
       throw new Error(`render: shader failed to link\n${log.trim()}`);
@@ -53,7 +55,11 @@ export function program(gl: GL, vs: string, fs: string, attribs: string[] = []):
   };
   return {
     id, finish,
-    u: (name) => cache.get(name) ?? null,
+    u: (name) => {
+      // Null would make every uniform call do nothing, without a word.
+      if (!finished) throw new Error(`render: ${name} was asked for before the program was finished`);
+      return cache.get(name) ?? null;
+    },
   };
 }
 

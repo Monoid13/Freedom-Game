@@ -1,5 +1,5 @@
 import type { EnemyKind, GameEvent, GameState } from '../core/index';
-import { BOSS, schedule, slideMs, tilesBetween } from '../render/timeline';
+import { BOSS, schedule, slideMs, tilesBetween, TWIN } from '../render/timeline';
 import { type Kit, bell, choir, crackle, drop, hiss, thump, tone } from './synth';
 import type { UiSound } from './types';
 import { hz } from './theory';
@@ -76,7 +76,7 @@ export function collect(events: readonly GameEvent[], state: GameState): Hit[] {
       case 'enemyHurt': if (ev.hp > 0) add('cut', at, ev.at.x); break;
       case 'enemyDeath': {
         add(ENDING[ev.kind] ?? (ev.cause === 'pit' ? 'fall' : ev.cause === 'collide' ? 'crumble' : 'dissolve'), at, ev.at.x);
-        const twin = ENDING[ev.kind] && state.enemies.find((o) => ENDING[o.kind]);
+        const twin = TWIN[ev.kind] && state.enemies.find((o) => o.kind === TWIN[ev.kind]);
         if (twin) add('mourn', at + 250, twin.x);
         break;
       }

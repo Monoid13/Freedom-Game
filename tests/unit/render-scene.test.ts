@@ -1,0 +1,132 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { EnemyKind, GameEvent, GameState } from '../../src/core/index';
+import { newRun } from '../../src/core/index';
+import { collect } from '../../src/audio/sfx';
+import type { Plan } from '../../src/render/art/atlas';
+import { type GL, program } from '../../src/render/gl';
+import { seedOf } from '../../src/render/noise';
+import { Scene } from '../../src/render/scene';
+import { Sheet } from '../../src/render/sheet';
+
+const painted = vi.hoisted(() => [] as string[]);
+vi.mock('../../src/render/art/atlas', () => ({
+  planSheet: (scale: number): Plan => ({
+    scale, w: 64, h: 64,
+    slots: new Map(['a', 'b', 'c', 'd'].map((key) => [key, { cell: { key }, x: 0, y: 0, px: 8, frame: { key } }])) as unknown as Plan['slots'],
+  }),
+  paintCell: (slot: { cell: { key: string } }) => { painted.push(slot.cell.key); return { albedo: { width: 8, height: 8 }, emissive: null }; },
+}));
+
+/** Answers every call and counts it. */
+function fakeGl(answers: Record<string, unknown> = {}): { gl: GL; calls: Record<string, number> } {
+  const calls: Record<string, number> = {};
+  const gl = new Proxy({}, { get: (_, name: string) => (/^[A-Z]/.test(name) ? name : () => { calls[name] = (calls[name] ?? 0) + 1; return answers[name] ?? {}; }) });
+  return { gl: gl as GL, calls };
+}
+
+afterEach(() => { vi.restoreAllMocks(); painted.length = 0; });
+
+describe('sprite sheet', () => {
+  it('makes the smaller levels once for all the sprites nobody foresaw', () => {
+    const { gl, calls } = fakeGl();
+    const sheet = new Sheet(gl, 1);
+    for (const k of ['a', 'b', 'c']) sheet.frame(k);
+    sheet.settle();
+    sheet.settle();
+    expect(calls.generateMipmap).toBe(2);
+  });
+
+  it('makes them for a sprite painted ahead but not finished', () => {
+    const { gl, calls } = fakeGl();
+    let t = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => t++);
+    const sheet = new Sheet(gl, 1);
+    sheet.idle(2);
+    expect(painted.length).toBeGreaterThan(0);
+    expect(sheet.complete).toBe(false);
+    expect(calls.generateMipmap ?? 0).toBe(0);
+    sheet.frame(painted[0]!);
+    sheet.settle();
+    expect(calls.generateMipmap).toBe(2);
+  });
+});
+
+describe('shader programs', () => {
+  it('refuse to look up uniforms before they are finished', () => {
+    const { gl } = fakeGl({ getProgramParameter: 1, getActiveUniform: { name: 'uL0[0]' }, isContextLost: false });
+    const p = program(gl, '', '');
+    expect(() => p.u('uL0')).toThrow(/before the program was finished/);
+    p.finish();
+    expect(p.u('uL0')).not.toBeNull();
+    expect(p.u('uOther')).toBeNull();
+  });
+});
+
+const run = (): GameState => structuredClone(newRun({ seed: 'scene', lantern: 'hooded' }).state);
+const foe = (id: number, kind: EnemyKind, x: number, y: number): GameState['enemies'][number] => ({ id, kind, x, y, hp: 3, maxHp: 3, dir: 1, data: {}, windup: null });
+const death = (id: number, kind: EnemyKind, x: number, y: number): GameEvent => ({ type: 'enemyDeath', id, kind, at: { x, y }, cause: 'strike' });
+
+describe('mourning', () => {
+  const pair = (a: EnemyKind, b: EnemyKind): GameState => { const s = run(); s.enemies = [foe(1, a, 2, 2), foe(2, b, 6, 5)]; return s; };
+  const without = (s: GameState, id: number): GameState => ({ ...s, enemies: s.enemies.filter((e) => e.id !== id) });
+
+  it('is for the twin alone, in the picture and in the sound', () => {
+    for (const [a, b, mourns] of [['saintA', 'saintB', true], ['saintB', 'saintA', true], ['drownedSun', 'sexton', false], ['husk', 'saintA', false]] as const) {
+      const before = pair(a, b);
+      const after = without(before, 1);
+      const scene = new Scene(50);
+      scene.reset(before);
+      scene.apply(after, [death(1, a, 2, 2)]);
+      for (let i = 0; i < 30; i++) scene.update(16);
+      expect(scene.shows.some((w) => w.what === 'mourn'), `${a} ${b}`).toBe(mourns);
+      expect(collect([death(1, a, 2, 2)], after).some((h) => h.id === 'mourn'), `${a} ${b}`).toBe(mourns);
+    }
+  });
+
+  it('keeps the place its light comes from, and ends with the mourner', () => {
+    const before = pair('saintA', 'saintB');
+    const after = without(before, 1);
+    const scene = new Scene(50);
+    scene.reset(before);
+    scene.apply(after, [death(1, 'saintA', 2, 2)]);
+    for (let i = 0; i < 30; i++) scene.update(16);
+    expect(scene.shows.find((w) => w.what === 'mourn')!.from).toEqual({ x: 2, y: 2 });
+    scene.apply(without(after, 2), [death(2, 'saintB', 6, 5)]);
+    for (let i = 0; i < 30; i++) scene.update(16);
+    expect(scene.shows.map((w) => w.what)).not.toContain('mourn');
+  });
+});
+
+describe('scene', () => {
+  it('sprays from a flare by itself, however often it is drawn', () => {
+    const s = run();
+    s.enemies = [];
+    s.floor.braziers = [];
+    s.floor.lights = [{ id: 1, x: 3, y: 3, kind: 'flare', radius: 2, ttl: 4 }];
+    const scene = new Scene(50);
+    scene.reset(s);
+    const emit = vi.spyOn(scene.fx, 'emit');
+    for (let i = 0; i < 60; i++) scene.update(16);
+    const sparks = emit.mock.calls.filter(([x, y]) => Math.hypot(x - 3.7, y - 3.52) < 0.01);
+    expect(sparks.length).toBeGreaterThan(5);
+    expect(sparks.length).toBeLessThan(10);
+  });
+
+  it('shows the same forecast again after a new start', () => {
+    const s = run();
+    const scene = new Scene(50);
+    const lit = s.floor.tiles.map(() => true);
+    const marked = (): boolean => { scene.update(16); return scene.mask.some((v, i) => i % 4 === 2 && v > 0); };
+    scene.reset(s);
+    scene.predict(lit);
+    expect(marked()).toBe(true);
+    scene.reset(s);
+    expect(marked()).toBe(false);
+    scene.predict(lit);
+    expect(marked()).toBe(true);
+  });
+
+  it('gives every part of the descent its own seed', () => {
+    expect(new Set(['cloister', 'cistern', 'undersun'].map(seedOf)).size).toBe(3);
+  });
+});

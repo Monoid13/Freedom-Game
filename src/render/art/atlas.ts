@@ -1,6 +1,6 @@
 /** Packs every sprite into one albedo and one emissive sheet, and turns flesh into stone. */
 import type { EnemyKind, LanternId, Stratum } from '../../core/index';
-import { hash2, noise2, rng } from '../noise';
+import { hash2, noise2, rng, seedOf } from '../noise';
 import { BEARERS, type View, VIEWS } from './bearers';
 import { CREATURES, isBoss, type Pose } from './creatures';
 import { type Ctx, Ink, crack, makeCanvas } from './ink';
@@ -27,7 +27,12 @@ export function paintCreature(kind: EnemyKind, pose: Pose, px: number): { albedo
   CREATURES[kind](new Ink(a.ctx, e.ctx), pose === 'windup');
   return {
     albedo: a.canvas, emissive: e.canvas, w: spec.units / 100, foot: spec.foot / 100,
-    harden: () => petrify(a.ctx, px, k, spec.foot, kind.length * 7 + 3),
+    harden: () => {
+      petrify(a.ctx, px, k, spec.foot, seedOf(kind) % 997);
+      // Stone gives off nothing.
+      e.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      e.ctx.clearRect(0, 0, px, px);
+    },
   };
 }
 
