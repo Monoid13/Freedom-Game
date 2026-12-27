@@ -57,6 +57,7 @@ export class App {
   private dead = false;
   /** Set once this device has shown it cannot draw at full detail. */
   private slow = false;
+  private ticks = 0;
   private pace = { last: 0, frames: 0, late: 0 };
 
   constructor(private root: HTMLElement) {
@@ -644,7 +645,7 @@ export class App {
     const s = this.run!.state;
     const e = enemyAt(s, v);
     if (e) return readingCard(readEnemy(s, e), e.kind);
-    if (same(v, s.player)) return { title: 'You', kicker: LANTERNS[s.player.lantern].name, icon: s.player.lantern, lines: [LANTERNS[s.player.lantern].text] };
+    if (same(v, s.player)) return { title: 'You', kicker: LANTERNS[s.player.lantern].name, icon: s.player.lantern, lines: [LANTERNS[s.player.lantern].text, readTile(s, v).lit ? '' : 'You stand in darkness: a creature beside you strikes without warning.'] };
     const t = readTile(s, v);
     const marked = threatenedTiles(s).some((x) => same(x, v));
     return { title: t.name, kicker: t.lit ? 'In light' : 'In darkness', lines: [t.text, marked ? 'An attack will fall here.' : ''] };
@@ -750,7 +751,7 @@ export class App {
       this.lookAt = null;
       if (!this.walk && this.screen === 'play' && !this.pendingPhase) { this.armed = null; this.refresh(); }
     });
-    board.addEventListener('pointerleave', () => { this.hover = null; if (this.screen === 'play' && !this.armed) this.refresh(); });
+    board.addEventListener('pointerleave', (e) => { if (e.pointerType === 'touch') return; this.hover = null; if (this.screen === 'play' && !this.armed) this.refresh(); });
   }
   private turnTo(v: Vec): void {
     const s = this.run!.state;
@@ -767,6 +768,8 @@ export class App {
     const intent = keyIntent(e);
     if (!intent) return;
     this.audio.unlock();
+    // The keyboard takes over from a resting mouse until the mouse moves again.
+    this.hover = null;
     const el = document.activeElement;
     const typing = el instanceof HTMLInputElement && el.type === 'text' || el instanceof HTMLTextAreaElement;
     if (this.screen === 'play') {
@@ -925,6 +928,10 @@ export class App {
       break;
     }
     this.watchPace(now);
+    // Behind an open dialog the scene is only a backdrop: draw it at a quarter of the rate.
+    this.ticks++;
+    const covered = this.layers.lastElementChild?.classList.contains('title') === false && !this.pendingPhase && !this.renderer?.busy();
+    if (covered && this.ticks % 4) return;
     this.title?.frame(now);
     if (!this.renderer) return;
     this.renderer.frame(now);

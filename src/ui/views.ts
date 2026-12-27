@@ -7,7 +7,7 @@ import { LANTERN_IDS, type Profile, type RunKind, type RunRecord, type Settings 
 import { cap, nameOf, plural } from '../app/telling';
 import { fill, h, setText } from './dom';
 import { hasIcon, icon, rule } from './icons';
-import { ENDINGS, INSCRIPTIONS, PREMISE, STRATA, type Inscription } from './story';
+import { ENDINGS, INSCRIPTIONS, PREMISE, RULES, STRATA, type Inscription } from './story';
 
 const button = (label: string, onclick: () => void, cls = '', sub?: string): HTMLButtonElement =>
   h('button', { type: 'button', class: `btn ${cls}`.trim(), onclick }, h('span', {}, label), sub ? h('small', {}, sub) : null);
@@ -234,6 +234,7 @@ export function codexView(profile: Profile, back: () => void): HTMLElement {
   };
   const kinds = Object.keys(ENEMIES) as EnemyKind[];
   const pages: [string, () => HTMLElement][] = [
+    ['Rules', () => h('dl', { class: 'rules' }, RULES.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))],
     ['Creatures', () => h('ul', { class: 'entries' }, kinds.map((k) => {
       const e = ENEMIES[k];
       if (!profile.seenEnemies.includes(k)) return hidden('Something further down.');

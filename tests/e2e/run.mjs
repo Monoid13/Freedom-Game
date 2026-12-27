@@ -2,7 +2,7 @@
  * End to end: build, serve, and play the real page in Chromium with real keys, clicks, touches and a gamepad.
  * The simulation is imported here as well, so every input is checked against the exact state it must lead to:
  * an input that is lost, doubled or misread fails at once. Waits are on conditions, never on time.
- *   node tests/e2e/run.mjs [filter]
+ *   node tests/e2e/run.mjs [filter]      DETAIL=high photographs the screens at full detail (slow in software)
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -19,8 +19,9 @@ const load = () => {
 };
 const { chromium } = load();
 const root = resolve(import.meta.dirname, '../..');
-const dist = join(root, 'dist');
 const shots = join(root, 'artifacts');
+/** Its own copy of the build, so that other work in the folder cannot change it mid-run. */
+const dist = join(shots, 'site');
 const filter = process.argv[2] ?? '';
 
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
@@ -56,10 +57,14 @@ async function visit(view, options = {}) {
   });
   const problems = [];
   // Drawing in software is slow, so tests about rules run with little detail. Screens are photographed in full.
-  if (!options.detail) await context.addInitScript(() => {
-    try { localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, settings: { quality: 'low', motion: 'reduced' } }); } catch { /* storage is blocked on purpose */ }
-  });
   if (options.init) await context.addInitScript(options.init);
+  if (!options.detail) await context.addInitScript(() => {
+    try {
+      const profile = JSON.parse(localStorage['vesperstone.profile'] ?? '{"version":2}');
+      if (profile.settings) return;
+      localStorage['vesperstone.profile'] = JSON.stringify({ ...profile, settings: { quality: 'low', motion: 'reduced' } });
+    } catch { /* storage is blocked or damaged on purpose */ }
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   page.on('pageerror', (e) => problems.push(`page error: ${e.stack}`));
@@ -367,6 +372,7 @@ test('touch: buttons, taps and swipes match the simulation', async () => {
     await t.page.locator('.card.floating').waitFor();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await t.shot('touch-inspect');
+    assert(await t.page.locator('.card.floating').isVisible(), 'the card stays until the next touch');
     equal(await t.state(), s, 'inspecting costs nothing');
     await t.done();
   }
@@ -458,7 +464,7 @@ test('tools: aim with keys, use, cancel', async () => {
 
 for (const view of VIEWPORTS) {
   test(`screens at ${view.name}: all open, fit and close`, async () => {
-    const t = await visit(view, { detail: true, init: () => {
+    const t = await visit(view, { detail: process.env.DETAIL === 'high', init: () => {
       if (localStorage['vesperstone.profile']) return;
       const names = ['husk', 'lurcher', 'moth', 'cantor', 'brute'];
       localStorage['vesperstone.profile'] = JSON.stringify({
@@ -555,7 +561,7 @@ for (const view of VIEWPORTS) {
 
 test('later floors and bosses at every size', async () => {
   for (const view of VIEWPORTS) {
-    const t = await visit(view, { detail: true });
+    const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await descend(t, 'e2e deep');
     for (const floor of [4, 5, 8, 9, 12]) {
       // Reach the floor through the game's own door: a boon declined on the floor above.
@@ -574,7 +580,7 @@ test('later floors and bosses at every size', async () => {
 
 test('lessons at every size', async () => {
   for (const view of VIEWPORTS) {
-    const t = await visit(view, { detail: true });
+    const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await t.click('Lessons');
     await t.on('play');
     for (let floor = 1; floor <= TUTORIAL.length; floor++) {
@@ -681,7 +687,7 @@ test('offline: plays without a network, and an update is never hidden', async ()
 
 rmSync(shots, { recursive: true, force: true });
 mkdirSync(shots, { recursive: true });
-await build({ root, logLevel: 'warn' });
+await build({ root, logLevel: 'warn', build: { outDir: dist } });
 await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
 url = `http://localhost:${server.address().port}/`;
 browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

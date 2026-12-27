@@ -86,6 +86,19 @@ export const ENDINGS = {
   },
 } as const;
 
+/** The whole rulebook, for looking things up. */
+export const RULES: readonly [string, string][] = [
+  ['Light', 'A creature in light is stone. It cannot act, and your blade cannot hurt it, but you can shove it. A creature in darkness is flesh. It moves, strikes, and can be killed.'],
+  ['Your lantern', 'It shines the way you face, and you face the way you move. Turning in place and working the shutter each take a turn. Open, it burns 1 oil a turn. Shut, it burns none.'],
+  ['Shadows', 'Walls, pillars and most stone creatures stop light. Whatever stands behind them is free.'],
+  ['A turn', 'You act. The light falls anew. Every creature it does not hold then acts, all by that same light.'],
+  ['Attacks', 'A creature marks the tiles it will strike, and strikes them a turn later. Light holds a raised attack; it does not cancel it. If you yourself stand in darkness, a creature beside you strikes without warning.'],
+  ['Shoving', 'Into a pit: gone. Into another creature: both are hurt, stone or not. Into a wall: nothing.'],
+  ['Braziers', 'Light them all to open the stair. Their light never goes out by itself, and nothing in it can be killed by your blade.'],
+  ['The Gathering', 'The bell counts down. When it runs out something new crawls from the dark, and it comes sooner each time.'],
+  ['Ash and oil', 'Kills give both. Shrines take ash. Oil also comes with each descent and from flasks.'],
+];
+
 /** How to do what each lesson asks, for keys and mouse, and for touch. Index = lesson - 1. */
 export const LESSON_KEYS: readonly { keys: string; touch: string }[] = [
   { keys: 'Arrow keys or WASD to step, or click a tile. Space waits.', touch: 'Tap a tile beside you, swipe, or use the arrows.' },

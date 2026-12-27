@@ -174,7 +174,13 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 /* codex, ledger */
 .codex .sheet, .records .sheet { width: min(100%, 58rem); height: 100%; max-height: 52rem; }
 .codex .sheet-body, .records .sheet-body { background: none; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-.tabs { display: flex; flex: none; border-bottom: 1px solid var(--line); margin-bottom: 0.7rem; }
+.rules { display: grid; grid-template-columns: 8rem 1fr; }
+.rules dt { color: var(--flame); font-size: 1.1rem; }
+.rules dt, .rules dd { padding: 0.65rem 0; border-bottom: 1px solid var(--line-2); }
+[data-layout='tall'] .rules { grid-template-columns: 1fr; }
+[data-layout='tall'] .rules dt { border: 0; padding-bottom: 0; }
+[data-layout='tall'] .rules dd { padding-top: 0.1rem; }
+.tabs { display: flex; flex-wrap: wrap; flex: none; border-bottom: 1px solid var(--line); margin-bottom: 0.7rem; }
 .tabs button { flex: 1; min-height: max(44px, 2.7rem); padding: 0 0.3rem; color: var(--dim); border-bottom: 2px solid transparent; }
 .tabs [aria-selected='true'] { color: var(--flame-2); border-bottom-color: var(--flame); }
 .panel { flex: 1; padding: 2px 0.5rem 1rem 2px; }
@@ -238,7 +244,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .omen { display: inline-flex; gap: 0.35rem; align-items: center; color: var(--cold); font-size: 0.9rem; min-height: 1.9rem; }
 .hearts { display: flex; flex-wrap: wrap; gap: 0.1rem 0.15rem; font-size: 1.12rem; }
 .hearts .full { color: var(--blood); }
-.hearts .empty { color: var(--faint); }
+.hearts .spent { color: var(--faint); }
 .vitals { display: grid; gap: 0.55rem; }
 .oil { display: grid; grid-template-columns: auto 1fr 2.2rem; align-items: center; gap: 0.45rem; }
 .oil > .icon { color: var(--flame); }

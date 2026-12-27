@@ -127,7 +127,7 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       if (hearts.dataset.key !== hpKey) {
         hearts.dataset.key = hpKey;
         hearts.setAttribute('aria-label', `${p.hp} of ${p.maxHp} hearts`);
-        fill(hearts, Array.from({ length: p.maxHp }, (_, i) => icon(i < p.hp ? 'heart' : 'heartEmpty', i < p.hp ? 'full' : 'empty')));
+        fill(hearts, Array.from({ length: p.maxHp }, (_, i) => icon(i < p.hp ? 'heart' : 'heartEmpty', i < p.hp ? 'full' : 'spent')));
         if (was && p.hp < was.player.hp) flash(hearts);
       }
       root.classList.toggle('last-heart', p.hp === 1);
