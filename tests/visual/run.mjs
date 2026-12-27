@@ -266,6 +266,31 @@ const tests = {
       assert(v.mean < 60, 'the board shader reads too much');
     }
   },
+
+  /** After the GPU is taken away and given back, the same picture returns. */
+  async recovery() {
+    const { page, problems } = await bench('still=1', { width: 480, height: 400 });
+    const off = await page.evaluate(async () => {
+      const gl = document.querySelector('canvas').getContext('webgl2');
+      window.settle(window.s);
+      const a = window.pixels();
+      const ext = gl.getExtension('WEBGL_lose_context');
+      ext.loseContext();
+      await new Promise((k) => setTimeout(k, 50));
+      window.r.frame(5e6);
+      ext.restoreContext();
+      await new Promise((k) => setTimeout(k, 200));
+      window.settle(window.s);
+      const b = window.pixels();
+      let sum = 0;
+      for (let k = 0; k < a.length; k++) sum += Math.abs(a[k] - b[k]);
+      return { diff: sum / a.length, light: a.reduce((n, v) => n + v, 0) / a.length };
+    });
+    await page.close();
+    console.log(`    mean difference ${off.diff.toFixed(2)} of 255 at mean level ${off.light.toFixed(0)}`);
+    assert(problems.every((p) => /context/i.test(p)), problems.join('\n'));
+    assert(off.diff < 3 && off.light > 60, 'the picture did not come back');
+  },
 };
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1' } });

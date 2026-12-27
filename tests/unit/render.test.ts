@@ -31,6 +31,12 @@ describe('layout', () => {
     expect(pickTile(l, 5000, 10)).toBeNull();
   });
 
+  it('trades outer wall for larger tiles on a phone, but not on a desktop', () => {
+    expect(computeLayout(390, 844, 3, none, 11, 9, v(5, 4)).tile).toBeGreaterThanOrEqual(41);
+    const wide = computeLayout(1366, 768, 1, none, 11, 9, v(5, 4));
+    expect(tileRect(wide, v(0, 8)).y + wide.tile * 0.5).toBeLessThanOrEqual(768);
+  });
+
   it('uses whole device pixels per tile', () => {
     const l = computeLayout(1003, 777, 1.5, none, 13, 9, v(5, 4));
     expect(l.tile * 1.5).toBeCloseTo(Math.round(l.tile * 1.5), 6);
