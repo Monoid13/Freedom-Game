@@ -1,0 +1,12 @@
+{
+  "name": "Vesperstone",
+  "short_name": "Vesperstone",
+  "description": "Light holds them. Only darkness lets you end them.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#0b0a0e",
+  "theme_color": "#0b0a0e",
+  "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

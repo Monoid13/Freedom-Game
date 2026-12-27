@@ -82,11 +82,12 @@ function circle(out: Uint8Array, f: Floor, cx: number, cy: number, reachSq: numb
 /** Tiles within a circular light of radius r: dx² + dy² <= r² + r. */
 export const reachSq = (radius: number): number => radius * radius + radius;
 
-function cone(out: Uint8Array, f: Floor, px: number, py: number, dir: Dir, near: number, reach: number, narrow: boolean, veil: number): void {
+function cone(out: Uint8Array, f: Floor, px: number, py: number, dir: Dir, gap: boolean, reach: number, narrow: boolean, veil: number): void {
   const limit = reachSq(reach), fx = DX[dir], fy = DY[dir];
-  for (let fwd = near; fwd <= reach; fwd++) {
+  for (let fwd = 1; fwd <= reach; fwd++) {
     const side = narrow ? 0 : fwd;
     for (let lat = -side; lat <= side; lat++) {
+      if (gap && fwd === 1 && lat === 0) continue;
       if (!narrow && fwd * fwd + lat * lat > limit) continue;
       const dx = fx * fwd - fy * lat, dy = fy * fwd + fx * lat, x = px + dx, y = py + dy;
       if (x < 0 || y < 0 || x >= f.width || y >= f.height) continue;
@@ -106,15 +107,15 @@ export function lightBits(s: GameState, echo?: Uint8Array | null): Uint8Array {
   fillOccluders(f, s.enemies);
   if (p.shutterOpen && p.oil > 0) {
     const reach = lanternReach(s), has = (id: string): boolean => p.relics.includes(id);
-    const veil = has('thin_veil') ? WALL | PILLAR : 7, near = has('far_lens') ? 2 : 1;
+    const veil = has('thin_veil') ? WALL | PILLAR : 7, gap = has('far_lens');
     out[p.y * f.width + p.x]! |= LANTERN;
     if (p.lantern === 'votive') {
       circle(out, f, p.x, p.y, reachSq(reach), LANTERN, veil);
-      if (near === 2) for (let d = 0; d < 4; d++) out[(p.y + DY[d]!) * f.width + p.x + DX[d]!] = 0;
+      if (gap) out[(p.y + DY[p.dir]) * f.width + p.x + DX[p.dir]] = 0;
     } else {
       const narrow = p.lantern === 'bullseye';
-      cone(out, f, p.x, p.y, p.dir, near, reach, narrow, veil);
-      if (p.lantern === 'janus' || (p.flags.mirror ?? 0) > 0) cone(out, f, p.x, p.y, ((p.dir + 2) & 3) as Dir, near, reach, narrow, veil);
+      cone(out, f, p.x, p.y, p.dir, gap, reach, narrow, veil);
+      if (p.lantern === 'janus' || (p.flags.mirror ?? 0) > 0) cone(out, f, p.x, p.y, ((p.dir + 2) & 3) as Dir, false, reach, narrow, veil);
     }
     if (has('mirror_shard')) out[(p.y - DY[p.dir]) * f.width + p.x - DX[p.dir]]! |= LANTERN;
   }
