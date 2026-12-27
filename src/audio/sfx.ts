@@ -1,5 +1,5 @@
-import type { GameEvent, GameState } from '../core/index';
-import { schedule } from '../render/timeline';
+import type { EnemyKind, GameEvent, GameState } from '../core/index';
+import { BOSS, schedule } from '../render/timeline';
 import { type Kit, bell, choir, crackle, drop, hiss, thump, tone } from './synth';
 import type { UiSound } from './types';
 import { hz } from './theory';
@@ -8,7 +8,7 @@ export type SoundId =
   | 'step' | 'splash' | 'turn' | 'open' | 'close' | 'slash' | 'cut' | 'grind' | 'bump' | 'crash' | 'fall' | 'dissolve'
   | 'crumble' | 'scuttle' | 'heavy' | 'flutter' | 'windup' | 'swing' | 'chant' | 'freeze' | 'wake' | 'spawn' | 'hurt' | 'heal' | 'oil' | 'lowOil'
   | 'lampOut' | 'ash' | 'ignite' | 'snuff' | 'stairs' | 'pickup' | 'treasure' | 'tool' | 'flare' | 'fade' | 'gather' | 'relic' | 'toll'
-  | 'raise' | 'wrath' | 'tideHigh' | 'tideLow' | 'omen' | 'bossDeath' | 'death' | 'victory' | 'chime' | 'enter' | 'deny'
+  | 'raise' | 'wrath' | 'tideHigh' | 'tideLow' | 'omen' | 'sextonRise' | 'saintsDescend' | 'sunRise' | 'sextonDeath' | 'saintDeath' | 'sunDeath' | 'mourn' | 'turning' | 'death' | 'victory' | 'chime' | 'enter' | 'deny'
   | `ui_${UiSound}`;
 
 /** A sound to play: when (seconds from now), where (-1 left .. 1 right) and how many events it stands for. */
@@ -17,13 +17,18 @@ export interface Hit { id: SoundId; at: number; pan: number; count: number }
 /** What gives way when too much happens at once. */
 const MINOR: ReadonlySet<SoundId> = new Set(['step', 'splash', 'turn', 'scuttle', 'flutter', 'oil', 'ash', 'freeze', 'fade']);
 /** Never dropped: the player's life hangs on hearing these. */
-const VITAL: ReadonlySet<SoundId> = new Set(['hurt', 'death', 'victory', 'bossDeath', 'lampOut', 'windup', 'gather', 'stairs']);
+const VITAL: ReadonlySet<SoundId> = new Set(['hurt', 'death', 'victory', 'sextonRise', 'saintsDescend', 'sunRise', 'sextonDeath', 'saintDeath', 'sunDeath', 'lampOut', 'windup', 'gather', 'stairs']);
 const RINGING: ReadonlySet<SoundId> = new Set([
-  'toll', 'gather', 'stairs', 'bossDeath', 'death', 'victory', 'enter', 'chant', 'wrath', 'tideHigh', 'tideLow', 'fall', 'heal', 'lampOut',
+  'toll', 'gather', 'stairs', 'sextonRise', 'saintsDescend', 'sunRise', 'sextonDeath', 'saintDeath', 'sunDeath', 'mourn', 'turning', 'death', 'victory', 'enter', 'chant', 'wrath', 'tideHigh', 'tideLow', 'fall', 'heal', 'lampOut',
 ]);
 export const MAX_HITS = 9;
 
-const SPECIALS: Record<string, SoundId> = { toll: 'toll', raise: 'raise', sink: 'raise', wrath: 'wrath', highTide: 'tideHigh', lowTide: 'tideLow' };
+const SPECIALS: Record<string, SoundId> = { toll: 'toll', raise: 'raise', sink: 'raise', wrath: 'wrath', highTide: 'tideHigh', lowTide: 'tideLow', tideTurning: 'turning', crumble: 'crumble' };
+/** Told by the event that follows them. */
+const SILENT: ReadonlySet<string> = new Set(['gutter']);
+/** How each boss arrives and ends. The saints come and go as one. */
+const ENTRANCE: Partial<Record<EnemyKind, SoundId>> = { sexton: 'sextonRise', saintA: 'saintsDescend', saintB: 'saintsDescend', drownedSun: 'sunRise' };
+const ENDING: Partial<Record<EnemyKind, SoundId>> = { sexton: 'sextonDeath', saintA: 'saintDeath', saintB: 'saintDeath', drownedSun: 'sunDeath' };
 
 /** Turn a turn's events into a short list of sounds: same sound at about the same time becomes one. */
 export function collect(events: readonly GameEvent[], state: GameState): Hit[] {
@@ -63,12 +68,13 @@ export function collect(events: readonly GameEvent[], state: GameState): Hit[] {
       case 'enemyFreed': add('wake', at); break;
       case 'enemyHurt': if (ev.hp > 0) add('cut', at, ev.at.x); break;
       case 'enemyDeath': {
-        const boss = ev.kind === 'sexton' || ev.kind === 'saintA' || ev.kind === 'saintB' || ev.kind === 'drownedSun';
-        add(boss ? 'bossDeath' : ev.cause === 'pit' ? 'fall' : ev.cause === 'collide' ? 'crumble' : 'dissolve', at, ev.at.x);
+        add(ENDING[ev.kind] ?? (ev.cause === 'pit' ? 'fall' : ev.cause === 'collide' ? 'crumble' : 'dissolve'), at, ev.at.x);
+        const twin = ENDING[ev.kind] && state.enemies.find((o) => ENDING[o.kind]);
+        if (twin) add('mourn', at + 250, twin.x);
         break;
       }
       case 'enemySpawn': add('spawn', at, ev.at.x); break;
-      case 'enemySpecial': add(SPECIALS[ev.name] ?? 'omen', at, ev.at.x); break;
+      case 'enemySpecial': if (!SILENT.has(ev.name)) add(SPECIALS[ev.name] ?? 'omen', at, ev.at.x); break;
       case 'playerHurt': add('hurt', at); break;
       case 'playerHeal': add('heal', at); break;
       case 'oil':
@@ -86,7 +92,10 @@ export function collect(events: readonly GameEvent[], state: GameState): Hit[] {
       case 'gathering': add('gather', at); break;
       case 'relicTrigger': add('relic', at); break;
       case 'phase': add(ev.phase === 'dead' ? 'death' : ev.phase === 'won' ? 'victory' : ev.phase === 'play' ? null : 'chime', at); break;
-      case 'floorEnter': add('enter', at); break;
+      case 'floorEnter':
+        add('enter', at);
+        if (ev.boss) for (const o of state.enemies) add(ENTRANCE[o.kind] ?? null, at + BOSS.enterAfter, o.x);
+        break;
       case 'invalid': add('deny', at); break;
     }
   }
@@ -103,7 +112,8 @@ export const TRIM: Record<SoundId, number> = {
   step: 6, splash: 10, turn: 14, open: 14, close: 6, slash: 16, cut: 8, grind: 8, bump: 6, crash: 6, fall: 5, dissolve: 7, crumble:
   6, scuttle: 19, heavy: 2, flutter: 12, windup: 11, swing: 6, chant: 5, freeze: 15, wake: 21, spawn: 6, hurt: 5, heal: 6, oil: 2,
   lowOil: 14, lampOut: 6, ash: 10, ignite: 6, snuff: 7, stairs: 6, pickup: 8, treasure: 6, tool: 12, flare: 10, fade: 13, gather: 6,
-  relic: 10, toll: 3, raise: 6, wrath: 3, tideHigh: 4, tideLow: 3, omen: 5, bossDeath: 2, death: 3, victory: 2, chime: 6, enter: 4,
+  relic: 10, toll: 3, raise: 6, wrath: 3, tideHigh: 4, tideLow: 3, omen: 5, sextonRise: 2, saintsDescend: 3, sunRise: 0, sextonDeath: 4, saintDeath: 4,
+  sunDeath: 0, mourn: 3, turning: 7, death: 3, victory: 2, chime: 6, enter: 4,
   deny: 8, ui_deny: 8, ui_hover: 11, ui_click: 9, ui_back: 10, ui_open: 8, ui_boon: 5,
 };
 
@@ -226,12 +236,67 @@ export const SOUNDS: Record<SoundId, Play> = {
     for (const m of [50, 57, 62]) choir(k, o, t + 0.2, m, 0.1, 1.1);
   },
   omen: (k, o, t) => { bell(k, o, t, hz(51), 0.24, 1.8); tone(k, o, t, hz(57), { gain: 0.09, attack: 0.05, decay: 0.8 }); },
-  bossDeath: (k, o, t) => {
-    thump(k, o, t, 36, 0.62, 0.9);
-    crackle(k, o, t, { count: 22, span: 1.3, freq: 1000, gain: 0.36, decay: 0.06 });
-    hiss(k, o, t, { freq: 1700, to: 140, q: 0.6, gain: 0.32, attack: 0.02, decay: 1.6 });
-    chord(k, o, t + 0.5, [50, 57, 62, 66, 74], 0.14, 0.2, 3.6);
+  sextonRise: (k, o, t) => {
+    // Three heaves out of the grave, each with the dead men's bells shaken, then the great one.
+    for (let i = 0; i < 3; i++) {
+      const at = t + i * 0.46;
+      thump(k, o, at, 50 - i * 4, 0.4, 0.34);
+      hiss(k, o, at, { type: 'lowpass', freq: 460, q: 2, gain: 0.3, attack: 0.04, decay: 0.3, rate: 0.5 });
+      crackle(k, o, at, { count: 9, span: 0.3, freq: 620, gain: 0.3, decay: 0.05 });
+      bell(k, o, at + 0.06, hz(74 - i * 5), 0.06, 0.9, 5);
+    }
+    bell(k, o, t + 1.4, hz(38), 0.6, 4.2);
+    bell(k, o, t + 1.42, hz(45), 0.2, 3.2);
   },
+  saintsDescend: (k, o, t) => {
+    // Two voices a step apart, falling into a fifth as the feet touch down.
+    for (const [a, b] of [[74, 69], [75, 62]] as const) { choir(k, o, t, a, 0.1, 0.9, true); choir(k, o, t + 0.85, b, 0.13, 1.3); }
+    hiss(k, o, t, { freq: 3400, to: 700, q: 0.8, gain: 0.13, attack: 0.5, decay: 0.7 });
+    thump(k, o, t + 1.05, 46, 0.42, 0.4);
+    bell(k, o, t + 1.05, hz(50), 0.3, 3.4);
+    bell(k, o, t + 1.12, hz(57), 0.2, 3);
+  },
+  sunRise: (k, o, t) => {
+    tone(k, o, t, 34, { to: 73, bend: 1.4, gain: 0.4, attack: 0.3, decay: 1.7 });
+    hiss(k, o, t, { type: 'lowpass', freq: 240, to: 1700, q: 1, gain: 0.34, attack: 1, decay: 0.7 });
+    for (let i = 0; i < 9; i++) drop(k, o, t + 0.2 + i * 0.13, 300 + ((i * 137) % 420), 0.05);
+    for (const m of [38, 45, 50, 56]) choir(k, o, t + 0.5, m, 0.1, 1.5, true);
+    thump(k, o, t + 1.43, 36, 0.55, 0.8);
+    bell(k, o, t + 1.43, hz(38), 0.42, 4);
+  },
+  sextonDeath: (k, o, t) => {
+    // Every bell he stole comes loose, and the earth closes.
+    thump(k, o, t, 42, 0.5, 0.6);
+    [81, 78, 74, 69, 66, 62, 57].forEach((m, i) => bell(k, o, t + 0.1 + i * 0.17, hz(m), 0.13, 1.8 + i * 0.25, 5));
+    hiss(k, o, t + 0.65, { type: 'lowpass', freq: 420, q: 2, gain: 0.36, attack: 0.3, decay: 1.3, rate: 0.45 });
+    crackle(k, o, t + 0.65, { count: 20, span: 1.3, freq: 560, gain: 0.32, decay: 0.06 });
+    bell(k, o, t + 1.45, hz(38), 0.5, 4.5);
+  },
+  saintDeath: (k, o, t) => {
+    thump(k, o, t, 44, 0.44, 0.5);
+    crackle(k, o, t, { count: 14, span: 0.5, freq: 2600, gain: 0.24 });
+    for (const [m, at] of [[62, 0], [69, 0.25], [74, 0.5], [81, 0.8]] as const) choir(k, o, t + 0.1 + at, m, 0.1, 1.2);
+    hiss(k, o, t + 0.2, { freq: 700, to: 4200, q: 0.7, gain: 0.15, attack: 0.9, decay: 1 });
+    chord(k, o, t + 1.2, [74, 81, 86], 0.16, 0.12, 2.8);
+  },
+  sunDeath: (k, o, t) => {
+    // Pressure for a second, then the blast on the same instant as the picture, then daylight.
+    const blast = t + (BOSS.death * BOSS.blast) / 1000;
+    tone(k, o, t, 55, { type: 'sawtooth', to: 165, bend: 1.05, gain: 0.16, attack: 0.5, decay: 0.62, lowpass: 900 });
+    hiss(k, o, t, { freq: 260, to: 3000, q: 0.9, gain: 0.26, attack: 0.95, decay: 0.14 });
+    crackle(k, o, t + 0.1, { count: 18, span: 0.95, freq: 1500, gain: 0.3 });
+    thump(k, o, blast, 32, 0.75, 1.3);
+    hiss(k, o, blast, { freq: 2200, to: 110, q: 0.5, gain: 0.42, attack: 0.01, decay: 1.8 });
+    chord(k, o, blast + 0.35, [50, 57, 62, 66, 69, 74, 78], 0.12, 0.19, 4);
+    for (const m of [50, 57, 62, 66]) choir(k, o, blast + 0.5, m, 0.08, 2.2);
+  },
+  mourn: (k, o, t) => {
+    choir(k, o, t, 70, 0.11, 0.8);
+    choir(k, o, t + 0.05, 69, 0.11, 0.8);
+    for (const m of [50, 53, 56, 62]) choir(k, o, t + 0.85, m, 0.12, 0.9);
+    thump(k, o, t + 0.9, 44, 0.42, 0.6);
+  },
+  turning: (k, o, t) => { for (let i = 0; i < 3; i++) { drop(k, o, t + i * 0.16, 260 - i * 40, 0.12); bell(k, o, t + i * 0.16, hz(56 - i), 0.12, 1.3, 4); } },
   death: (k, o, t) => {
     hiss(k, o, t, { freq: 1500, to: 120, q: 0.6, gain: 0.3, attack: 0.03, decay: 1.3 });
     [62, 57, 53, 50].forEach((m, i) => bell(k, o, t + 0.25 + i * 0.36, hz(m), 0.2, 2.8, 6));
