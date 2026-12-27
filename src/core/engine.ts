@@ -52,7 +52,7 @@ export function gainAsh(c: Ctx, delta: number): void {
 }
 
 export function heal(c: Ctx, amount: number): void {
-  const p = c.s.player, gained = Math.min(amount, p.maxHp - p.hp);
+  const p = c.s.player, gained = has(c.s, 'glass_heart') ? 0 : Math.min(amount, p.maxHp - p.hp);
   if (gained <= 0) return;
   p.hp += gained;
   c.ev.push({ type: 'playerHeal', amount: gained, hp: p.hp });
@@ -116,7 +116,7 @@ export function killEnemy(c: Ctx, e: Enemy, cause: Cause): void {
   // What the Gathering brings, and what the Sexton raises, is hollow: it pays nothing.
   if (!e.data.hollow) {
     gainAsh(c, ASH[e.kind] * (cause === 'pit' ? 2 : 1));
-    gainOil(c, KILL_OIL * (has(s, 'blind_saint') ? 2 : 1) * (f.omen === 'drought' ? 2 : 1) + (cause === 'pit' && f.omen === 'pits' ? 8 : 0));
+    gainOil(c, KILL_OIL * (f.omen === 'drought' ? 2 : 1) + (cause === 'pit' && f.omen === 'pits' ? 8 : 0));
   }
   if (s.station !== null || !isBoss(e.kind) || s.enemies.some((o) => isBoss(o.kind))) return;
   // A keeper who falls while you stand in darkness leaves its shade with you.
@@ -217,7 +217,9 @@ function slide(c: Ctx, e: Enemy, dir: Dir, grazed: Set<Enemy>): boolean {
       report(moved ? 'moved' : 'blocked', e);
       if (tile === 'brazier' && has(s, 'kindling')) {
         const b = f.braziers.find((o) => same(o, to));
-        if (b && !b.lit) { trigger(c, 'kindling'); lightBrazier(c, to); }
+        trigger(c, 'kindling');
+        if (b && !b.lit) lightBrazier(c, to);
+        hurtEnemy(c, e, 2 + brittle(s), 'collide');
       }
       if (has(s, 'cracked_font') && (tile === 'wall' || tile === 'pillar' || tile === 'glass')) {
         trigger(c, 'cracked_font');

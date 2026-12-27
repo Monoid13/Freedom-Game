@@ -102,6 +102,7 @@ function choose(s0: GameState, index: number): Turn {
   if (s.phase === 'shrine') {
     if (!offer) { s.offers = []; setPhase(c, 'play'); return done(c, 'none'); }
     if (offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
+    if (offer.type === 'heal' && has(s, 'glass_heart')) return refuse(s0, 'Glass does not mend.');
     gainAsh(c, -offer.cost);
     takeOffer(c, offer);
     s.floor.shrineStock.splice(index, 1);
@@ -153,6 +154,7 @@ function strike(c: Ctx, main: Vec): void {
   const { s } = c, p = s.player, target = enemyAt(s, main.x, main.y)!;
   const damage = 1 + (has(s, 'glass_heart') ? 1 : 0) + (has(s, 'knife_dark') && !p.shutterOpen ? 1 : 0) + flag(s, 'breath') + brittle(s);
   const cuts = cutsStone(c), tiles = [main];
+  if (has(s, 'mirror_shard')) tiles.push(ahead(p, turn(p.dir, 2)));
   if (has(s, 'pike')) tiles.push(ahead(main, p.dir));
   if (has(s, 'reapers_arc')) tiles.push(ahead(main, turn(p.dir, 1)), ahead(main, turn(p.dir, 3)));
   // Decide every target before anything is hurt: a death must not change who is stone.
@@ -226,7 +228,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
     }
   } else if (a.type === 'wait') {
     if (has(s, 'held_breath')) p.flags.breath = 1;
-    if (has(s, 'dripping_candle') && !s.floor.lights.some((l) => l.kind === 'candle' && same(l, p))) { trigger(c, 'dripping_candle'); addLight(c, 'candle', p, 1, 5); }
+    if (has(s, 'dripping_candle') && !s.floor.lights.some((l) => l.kind === 'candle' && same(l, p))) { trigger(c, 'dripping_candle'); addLight(c, 'candle', p, 1, 3); }
   } else {
     const slot = p.tools[a.slot], info = slot && TOOLS[slot.id];
     if (!slot || !info) return refuse(s0, 'You carry nothing there.');
@@ -310,7 +312,7 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
 
   if (p.shutterOpen && p.oil > 0 && !s.tutorial && !s.goal) {
     const useful = s.enemies.some((e) => snap[e.y * f.width + e.x]! & LANTERN);
-    if ((!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
+    if (!has(s, 'blind_saint') && (!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
   f.turn++;

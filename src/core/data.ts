@@ -23,17 +23,17 @@ const relic = (id: string, rarity: RelicInfo['rarity'], name: string, text: stri
   [id, { id, name, text, flavour, rarity }];
 
 export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
-  relic('mirror_shard', 'common', 'Mirror Shard', 'While your lantern burns, it also lights the tile directly behind you.', 'It shows you who followed.'),
+  relic('mirror_shard', 'common', 'Mirror Shard', 'Your blade also strikes flesh on the tile directly behind you.', 'What you do before it, it does behind you.'),
   relic('weathervane', 'common', 'Weathervane', 'The first time you turn in place after each step takes no time.', 'It turns before the wind does.'),
   relic('vesper_bell', 'common', 'Vesper Bell', 'Lighting the last brazier on a floor heals 1 heart.', 'Rung once, at the end of work.'),
   relic('tallow_hands', 'common', 'Tallow Hands', 'Lighting a brazier gives you 8 oil.', 'They never quite wash clean.'),
   relic('spite_wick', 'common', 'Spiteful Wick', 'When you lose a heart, a flare of radius 2 burns on your tile for 2 turns.', 'Hurt it and it burns brighter.'),
   relic('vesper_ward', 'common', 'Vesper Ward', 'The first blow that would hurt you on each floor does nothing.', 'A name said over you, long ago.'),
   relic('deep_toll', 'common', 'Toll of the Deep', 'The first creature to fall into a pit on each floor heals you 1 heart.', 'The deep pays its debts.'),
-  relic('kindling', 'common', 'Kindling Rite', 'Shoving a creature against an unlit brazier lights it.', 'Dry old saints burn well.'),
-  relic('dripping_candle', 'common', 'Dripping Candle', 'Waiting leaves a candle of radius 1 on your tile for 5 turns.', 'Patience, in wax.'),
+  relic('kindling', 'common', 'Kindling Rite', 'A creature shoved against a brazier takes 2 damage and lights it.', 'Dry old saints burn well.'),
+  relic('dripping_candle', 'common', 'Dripping Candle', 'Waiting leaves a candle of radius 1 on your tile for 3 turns.', 'Patience, in wax.'),
   relic('held_breath', 'common', 'Held Breath', 'After you wait, your next strike deals 1 more damage.', 'One, two, and.'),
-  relic('follow_through', 'common', 'Follow Through', 'When your blade kills, you step into the tile the creature stood on.', 'Do not stop where it fell.'),
+  relic('follow_through', 'rare', 'Follow Through', 'When your blade kills, you step into the tile the creature stood on.', 'Do not stop where it fell.'),
   relic('quiet_shoes', 'common', 'Felt Slippers', 'The Gathering does not begin to count until you light a brazier, or until turn 40.', 'Worn by those who dust the altars.'),
   relic('backdraft', 'common', 'Backdraft', 'Opening the shutter shoves every creature beside you, stone or not. Bellringers stand firm.', 'The flame has been waiting.'),
   relic('cracked_font', 'common', 'Cracked Font', 'A creature shoved against a wall, pillar or glass takes 1 damage.', 'Stone remembers it can break.'),
@@ -50,8 +50,8 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('sacristans_key', 'rare', 'Sacristan\'s Key', 'While you stand in the light of a brazier, your blade cuts stone.', 'It opens what should stay shut.'),
   relic('second_wick', 'rare', 'Second Wick', 'When you would die, keep 1 heart and fill your oil. Then this is gone.', 'He always carried a spare.'),
   relic('long_shove', 'rare', 'Grinding Stone', 'A creature you shove deals 1 damage to every creature it slides past.', 'It takes the edge off everything.'),
-  relic('glass_heart', 'cursed', 'Glass Heart', 'Your blade deals 1 more damage. So does every blow that lands on you.', 'Clear all the way through.'),
-  relic('blind_saint', 'cursed', 'Lidless Saint', 'Your shutter cannot be closed. Kills give twice the oil.', 'She asked never to miss anything.'),
+  relic('glass_heart', 'cursed', 'Glass Heart', 'Your blade deals 1 more damage. So does every blow that lands on you. Nothing heals you.', 'Clear all the way through.'),
+  relic('blind_saint', 'cursed', 'Lidless Saint', 'Your shutter cannot be closed. Your lantern burns no oil.', 'She asked never to miss anything.'),
   relic('crow_tithe', 'cursed', 'Crow Tithe', 'You are offered 1 more boon after each floor. Each floor holds 2 more husks.', 'They bring gifts. They bring friends.'),
 ]);
 

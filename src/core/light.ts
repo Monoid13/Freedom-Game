@@ -117,7 +117,6 @@ export function lightBits(s: GameState, echo?: Uint8Array | null): Uint8Array {
       cone(out, f, p.x, p.y, p.dir, gap, reach, narrow, veil);
       if (p.lantern === 'janus' || (p.flags.mirror ?? 0) > 0) cone(out, f, p.x, p.y, ((p.dir + 2) & 3) as Dir, false, reach, narrow, veil);
     }
-    if (has('mirror_shard')) out[(p.y - DY[p.dir]) * f.width + p.x - DX[p.dir]]! |= LANTERN;
   }
   if (echo) for (let i = 0; i < out.length; i++) out[i]! |= echo[i]! & LANTERN;
   const hearth = reachSq(BRAZIER_RADIUS + (p.relics.includes('cracked_halo') ? 1 : 0) - (s.vigil >= 4 ? 1 : 0));
