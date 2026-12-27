@@ -1,4 +1,5 @@
 /** One short word of help the first time something new appears on a floor. Each is given once, ever. */
+import { CRUMBLE, GATHER_BITE } from '../core/index';
 import type { EnemyKind, GameState } from '../core/index';
 
 export interface Hint { id: string; icon: string; text: string; when: (s: GameState) => boolean }
@@ -11,6 +12,7 @@ export const HINTS: readonly Hint[] = [
   { id: 'saints', icon: 'saintA', when: meets('saintA'), text: 'Your light holds only the nearer Saint. Watch where the other one stands, and strike the one that is dark.' },
   { id: 'sun', icon: 'drownedSun', when: meets('drownedSun'), text: 'At high tide the rule turns over: light frees, darkness holds. The tide is written beside its health.' },
   { id: 'gathering', icon: 'bell', when: (s) => s.floor.gatherIn <= 12 && s.floor.gatherings === 0, text: 'The bell is nearly at zero. Then something new crawls out of the dark, and again sooner each time. Finish this floor and go down.' },
+  { id: 'bite', icon: 'heart', when: (s) => s.floor.gatherings >= GATHER_BITE - 4, text: 'You have been here very long. Soon the Gathering will cost you a heart each time it comes. Go down.' },
   { id: 'oil', icon: 'oil', when: (s) => s.player.oil <= 15, text: 'An open lantern burns 1 oil a turn. Shut it when there is nothing to hold. Kills, flasks and the next floor give more.' },
   { id: 'moth', icon: 'moth', when: meets('moth'), text: 'A Lamp Moth is the other way round: light sets it flying, darkness makes it rest. Shut the lantern, then strike it.' },
   { id: 'cantor', icon: 'cantor', when: meets('cantor'), text: 'A Cantor sings down a whole row or column. Leave the line, or put a creature or a pillar between you.' },
@@ -21,6 +23,7 @@ export const HINTS: readonly Hint[] = [
   { id: 'wraith', icon: 'wraith', when: meets('wraith'), text: 'A Wraith walks through walls. Only light stops it, so do not trust your back to stone.' },
   { id: 'shrine', icon: 'ash', when: (s) => s.floor.tiles.includes('shrine') && s.player.ash >= 4, text: 'There is a shrine on this floor. Walk into it to trade ash for hearts, oil or a relic.' },
   { id: 'stair', icon: 'stair', when: (s) => s.floor.stairsOpen && s.floor.index === 1, text: 'Every brazier burns, so the stair is open. Walk onto it to go down. Whatever is left up here can stay.' },
+  { id: 'crumble', icon: 'brazier', when: (s) => s.enemies.some((e) => (e.data.bask ?? 0) >= CRUMBLE / 2), text: `Stone that stands ${CRUMBLE} turns in firelight falls to dust and pays nothing. To earn from a creature, end it before that.` },
   { id: 'pit', icon: 'procession', when: (s) => s.floor.tiles.includes('pit'), text: 'Stone that you shove slides until something stops it. Send it into a pit and it is gone, for double ash.' },
 ];
 
