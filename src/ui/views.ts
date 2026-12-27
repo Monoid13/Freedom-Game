@@ -120,7 +120,7 @@ export function offerText(o: Offer, s: GameState): OfferText {
   }
   if (o.type === 'omen') {
     const m = OMENS[o.id];
-    return { name: m?.name ?? o.id, text: m?.text ?? '', flavour: '', kicker: 'Omen', icon: hasIcon(o.id) ? o.id : 'omen', tone: 'omen' };
+    return { name: m?.name ?? o.id, text: m?.text ?? '', flavour: '', kicker: 'Omen', icon: hasIcon(o.id) ? o.id : 'omen', tone: 'portent' };
   }
   const plain = {
     heal: ['Mend', 'Recover 2 hearts.', 'heart'], oil: ['Refill', 'Add 30 oil to your lantern.', 'oil'], maxhp: ['Fortify', 'One more heart, for the rest of the descent. It comes full.', 'heart'],
@@ -318,7 +318,7 @@ export function summaryView(o: {
   return sheet(end ? end.title : r.left ? 'Turned back' : 'The lamp goes out', `summary ${r.won ? 'won' : 'lost'} ${r.ending ?? ''}`, [
     end ? h('div', { class: 'ending' }, end.text.map((t) => h('p', {}, t))) : h('p', { class: 'lead' }, r.left ? 'The stair is still there. So is everything on it.' : o.line),
     h('p', { class: 'fate' }, r.won ? `You reached the end in ${plural(r.turns, 'turn')}.` : r.left ? `You left on floor ${r.floor}.` : `${killer ? `${cap(killer)} killed you` : 'You died'} on floor ${r.floor}, ${state.floor.name}.`),
-    h('div', { class: 'tallies' }, stat('stair', r.floor, 'floor'), stat('wait', r.turns, 'turns'), stat('sword', r.kills, 'kills'), stat('brazier', state.stats.braziersLit, 'braziers'), stat('ash', r.ash, 'ash'), stat('dot', r.score, 'score')),
+    h('div', { class: 'tallies' }, stat('stair', r.floor, 'floor'), stat('wait', r.turns, 'turns'), stat('sword', r.kills, 'kills'), stat('brazier', state.stats.braziersLit, 'braziers'), stat('ash', r.ash, 'ash'), stat('omen', r.score, 'score')),
     state.player.relics.length ? h('ul', { class: 'relics', 'aria-label': 'Relics carried' }, state.player.relics.map((id) => h('li', { class: 'relic', title: RELICS[id]?.name ?? id }, icon(hasIcon(id) ? id : 'relic'), h('span', { class: 'sr' }, RELICS[id]?.name ?? id)))) : null,
     o.deeds.length || o.vigilOpened !== null ? h('section', { class: 'unlocked' }, h('h2', {}, 'Deeds done'), h('ul', {}, o.deeds.map((d) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, d.name), `: ${d.gives}`))),
       o.vigilOpened !== null ? h('li', {}, icon('check'), h('span', {}, h('strong', {}, `Vigil ${o.vigilOpened}`), ` is open: ${VIGILS[o.vigilOpened]?.name ?? ''}`)) : null)) : null,

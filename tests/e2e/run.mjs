@@ -1,0 +1,675 @@
+/**
+ * End to end: build, serve, and play the real page in Chromium with real keys, clicks, touches and a gamepad.
+ * The simulation is imported here as well, so every input is checked against the exact state it must lead to:
+ * an input that is lost, doubled or misread fails at once. Waits are on conditions, never on time.
+ *   node tests/e2e/run.mjs [filter]
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { extname, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { build } from 'vite';
+import { legalActions, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
+
+const require = createRequire(import.meta.url);
+const load = () => {
+  try { return require('playwright'); } catch { return require(join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'playwright')); }
+};
+const { chromium } = load();
+const root = resolve(import.meta.dirname, '../..');
+const dist = join(root, 'dist');
+const shots = join(root, 'artifacts');
+const filter = process.argv[2] ?? '';
+
+const assert = (ok, message) => { if (!ok) throw new Error(message); };
+const equal = (a, b, message) => { if (!isDeepStrictEqual(a, b)) throw new Error(`${message}\n  got      ${JSON.stringify(a)?.slice(0, 600)}\n  expected ${JSON.stringify(b)?.slice(0, 600)}`); };
+
+// ------------------------------------------------------------------ server
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+let rewrite = (_path, body) => body;
+const server = createServer((req, res) => {
+  const path = new URL(req.url, 'http://x').pathname;
+  const file = join(dist, path.endsWith('/') ? `${path}index.html` : path);
+  try {
+    const body = rewrite(path, readFileSync(file));
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(body);
+  } catch { res.writeHead(404).end(); }
+});
+
+// ------------------------------------------------------------------ a page under test
+
+const VIEWPORTS = [
+  { name: '360x640', width: 360, height: 640, touch: true },
+  { name: '844x390', width: 844, height: 390, touch: true },
+  { name: '1366x768', width: 1366, height: 768, touch: false },
+  { name: '2560x1440', width: 2560, height: 1440, touch: false },
+];
+let browser;
+let url;
+
+async function visit(view, options = {}) {
+  const context = await browser.newContext({
+    viewport: { width: view.width, height: view.height }, hasTouch: view.touch, isMobile: view.touch, reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
+  });
+  const problems = [];
+  if (options.init) await context.addInitScript(options.init);
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  page.on('pageerror', (e) => problems.push(`page error: ${e.stack}`));
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text()}`); });
+  page.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) problems.push(`outside request: ${r.url()}`); });
+  const t = {
+    page, view, context,
+    state: () => page.evaluate(() => window.__vesper.state),
+    screen: () => page.evaluate(() => window.__vesper.screen),
+    settled: () => page.waitForFunction(() => window.__vesper?.settled),
+    on: (name) => page.waitForFunction((n) => window.__vesper?.screen === n && window.__vesper.settled, name),
+    press: (key) => page.keyboard.press(key),
+    async click(name) {
+      const el = page.getByRole('button', { name }).first();
+      if (view.touch) await el.tap(); else await el.click();
+    },
+    async point(v) {
+      const p = await page.evaluate((q) => window.__vesper.tile(q.x, q.y), v);
+      return { x: p.x, y: p.y };
+    },
+    async shot(name) {
+      await t.settled();
+      await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => !(a.effect?.target?.closest?.('.banner'))).map((a) => a.finished.catch(() => 0))));
+      await page.screenshot({ path: join(shots, `${view.name}-${name}.png`) });
+      await t.fits(name);
+    },
+    /** Nothing scrolls the page, nothing is cut off, and everything meant for a finger is big enough for one. */
+    async fits(name) {
+      const bad = await page.evaluate((touch) => {
+        const out = [];
+        const d = document.documentElement;
+        if (d.scrollWidth > innerWidth || d.scrollHeight > innerHeight) out.push(`page is ${d.scrollWidth}x${d.scrollHeight}`);
+        const visible = (e) => e.offsetParent !== null && !e.closest('[inert]') && getComputedStyle(e).visibility !== 'hidden';
+        for (const e of document.querySelectorAll('.btn, .act, .offer-card, .lantern, .place, .vitals, .tutor, .card, .forecast, .sheet-body, .panel, .boss')) {
+          if (!visible(e)) continue;
+          if (e.scrollWidth > e.clientWidth + 1) out.push(`${e.className} is cut off sideways: "${e.textContent.slice(0, 40)}"`);
+          if (!e.matches('.sheet-body, .panel') && e.scrollHeight > e.clientHeight + 1) out.push(`${e.className} is cut off below: "${e.textContent.slice(0, 60)}"`);
+        }
+        const box = (e) => e.getBoundingClientRect();
+        for (const e of document.querySelectorAll('.rail > *, .pad, .card')) {
+          if (!visible(e) || e.matches('.log') || !box(e).width) continue;
+          const r = box(e);
+          if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`${e.className} is off the page`);
+        }
+        const pad = document.querySelector('.pad');
+        if (pad && visible(pad)) {
+          for (const e of document.querySelectorAll('.tutor, .rail.left .relics, .vitals, .boss')) {
+            if (!visible(e) || !e.childElementCount) continue;
+            const a = box(e), b = box(pad);
+            if (a.bottom > b.top + 1 && a.top < b.bottom && a.right > b.left && a.left < b.right) out.push(`${e.className} is under the direction pad`);
+          }
+        }
+        if (touch) for (const e of document.querySelectorAll('button, input')) {
+          if (!visible(e) || e.matches('.relic, .omen')) continue;
+          const r = box(e);
+          if (r.width && (r.width < 43.5 || r.height < 43.5)) out.push(`${e.className || e.id} "${e.textContent}" is ${r.width.toFixed()}x${r.height.toFixed()}`);
+        }
+        return out;
+      }, view.touch);
+      equal(bad, [], `${view.name} ${name}`);
+    },
+    /** Do something and insist on the exact state that the action must produce. */
+    async expectAction(action, how) {
+      const before = await t.state();
+      const want = step(before, action).state;
+      await how();
+      await page.waitForFunction((n) => window.__vesper.settled && JSON.stringify(window.__vesper.state) !== n, JSON.stringify(before));
+      equal(await t.state(), want, `after ${JSON.stringify(action)}`);
+      return want;
+    },
+    async done() {
+      equal(problems, [], 'the browser console must stay clean');
+      await context.close();
+    },
+  };
+  await page.goto(url);
+  await t.on('title');
+  return t;
+}
+
+const DIR_KEYS = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'];
+const WASD = ['w', 'd', 's', 'a'];
+
+/** Skip the lessons and stand on floor 1. */
+async function descend(t, seed) {
+  await t.click(/^Descend/);
+  if ((await t.screen()) === 'offer') await t.click('Skip them');
+  await t.on('lantern');
+  if (seed) await t.page.fill('#seed', seed);
+  await t.click('Descend');
+  await t.on('play');
+}
+
+/** A careful, dull player: never takes damage when it can avoid it, prefers progress. Deterministic. */
+function sensible(state, turn) {
+  let best = null;
+  let bestScore = -Infinity;
+  for (const a of legalActions(state)) {
+    if (a.type === 'tool') continue;
+    const { state: s, events } = step(state, a);
+    let v = ((turn * 31 + JSON.stringify(a).length * 17 + (a.dir ?? 5) * 7) % 11) / 11;
+    for (const e of events) {
+      if (e.type === 'playerHurt') v -= 100;
+      if (e.type === 'enemyDeath') v += 6;
+      if (e.type === 'brazier' && e.lit) v += 9;
+      if (e.type === 'phase' && e.phase === 'boon') v += 50;
+    }
+    const goals = s.floor.stairsOpen ? [s.floor.stairs] : s.floor.braziers.filter((b) => !b.lit);
+    if (s.phase === 'play' && goals.length) v -= Math.min(...goals.map((g) => Math.abs(g.x - s.player.x) + Math.abs(g.y - s.player.y))) * 0.8;
+    if (threatenedTiles(s).some((q) => q.x === s.player.x && q.y === s.player.y)) v -= 20;
+    if (a.type !== 'move') v -= 1.5;
+    if (v > bestScore) { bestScore = v; best = a; }
+  }
+  return best;
+}
+
+async function pressAction(t, a, turn) {
+  if (a.type === 'move') await t.press(turn % 3 ? DIR_KEYS[a.dir] : WASD[a.dir]);
+  else if (a.type === 'face') await t.press(`Shift+${DIR_KEYS[a.dir]}`);
+  else if (a.type === 'shutter') await t.press('f');
+  else await t.press('Space');
+}
+
+/** Breadth-first search for the end of a lesson. */
+function solve(state) {
+  const key = (s) => JSON.stringify([s.player.x, s.player.y, s.player.dir, s.player.hp, s.player.shutterOpen, s.enemies.map((e) => [e.x, e.y, e.hp, e.dir, e.windup, e.data]), s.floor.braziers.map((b) => b.lit)]);
+  const seen = new Set([key(state)]);
+  let front = [{ s: state, path: [] }];
+  for (let depth = 0; depth < 40 && front.length; depth++) {
+    const next = [];
+    for (const { s, path } of front) {
+      for (const a of legalActions(s)) {
+        const r = step(s, a);
+        if (r.events.some((e) => e.type === 'playerHurt')) continue;
+        if (r.state.phase === 'won' || r.state.floor.index > state.floor.index) return [...path, a];
+        const k = key(r.state);
+        if (!seen.has(k)) { seen.add(k); next.push({ s: r.state, path: [...path, a] }); }
+      }
+    }
+    front = next;
+  }
+  throw new Error(`lesson ${state.floor.index} has no solution within 40 turns`);
+}
+
+const edit = (t, change) => t.page.evaluate((src) => {
+  const run = JSON.parse(localStorage['vesperstone.run']);
+  new Function('s', 'run', src)(run.state, run);
+  localStorage['vesperstone.run'] = JSON.stringify(run);
+}, change);
+const reload = async (t) => { await t.page.reload(); await t.on('title'); };
+const resume = async (t, screen = 'play') => { await t.click(/^Continue/); await t.on(screen); };
+
+// ------------------------------------------------------------------ tests
+
+const tests = [];
+const test = (name, run) => tests.push({ name, run });
+const DESK = VIEWPORTS[2];
+
+test('lessons: offered once, playable to the end with the keyboard', async () => {
+  const t = await visit(DESK);
+  await t.press('Enter');
+  await t.on('offer');
+  await t.press('Enter');
+  await t.on('play');
+  for (let floor = 1; floor <= TUTORIAL.length; floor++) {
+    const s = await t.state();
+    equal(s.floor.index, floor, 'lesson number');
+    await t.shot(`lesson-${floor}`);
+    const plan = solve(s);
+    for (const [i, a] of plan.entries()) {
+      if (floor === TUTORIAL.length && i === plan.length - 1) await pressAction(t, a, i);
+      else await t.expectAction(a, () => pressAction(t, a, i));
+    }
+  }
+  await t.on('title');
+  assert(await t.page.getByText('The lessons are done').isVisible(), 'a word on finishing');
+  await t.press('Enter');
+  await t.on('lantern');
+  await t.done();
+});
+
+test('keyboard: sixty turns match the simulation, then reload and resume exactly', async () => {
+  const t = await visit(DESK);
+  await descend(t, 'e2e keys');
+  let turns = 0;
+  for (; turns < 60 && (await t.screen()) === 'play'; turns++) {
+    const s = await t.state();
+    const a = sensible(s, turns);
+    if (step(s, a).state.phase !== 'play') break;
+    await t.expectAction(a, () => pressAction(t, a, turns));
+    if (turns === 12) await t.shot('play');
+  }
+  assert(turns >= 24, `only ${turns} turns were played`);
+  const before = await t.state();
+  await reload(t);
+  await t.shot('title-continue');
+  await resume(t);
+  equal(await t.state(), before, 'a resumed run must be identical');
+  await t.done();
+});
+
+test('keyboard: presses during animation are neither lost nor doubled', async () => {
+  const t = await visit(DESK);
+  await descend(t, 'e2e burst');
+  const before = await t.state();
+  const plan = [];
+  let s = before;
+  for (let i = 0; i < 9; i++) {
+    const a = i % 3 === 2 ? { type: 'wait' } : { type: 'shutter' };
+    s = step(s, a).state;
+    plan.push(a);
+  }
+  await Promise.all(plan.map((a, i) => pressAction(t, a, i)));
+  await t.page.waitForFunction((n) => window.__vesper.settled && window.__vesper.state.stats.turns >= n, plan.length);
+  equal(await t.state(), s, 'nine quick presses are nine turns');
+  await t.done();
+});
+
+test('mouse: click to act, right click to turn, click far to walk, hover to read', async () => {
+  const t = await visit(DESK);
+  await descend(t, 'e2e mouse');
+  const { mouse } = t.page;
+  const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  for (let i = 0; i < 25; i++) {
+    const s = await t.state();
+    const a = sensible(s, i);
+    if (step(s, a).state.phase !== 'play') break;
+    if (a.type !== 'move' && a.type !== 'face') { await t.expectAction(a, () => pressAction(t, a, i)); continue; }
+    const p = await t.point({ x: s.player.x + D[a.dir][0], y: s.player.y + D[a.dir][1] });
+    await t.expectAction(a, () => mouse.click(p.x, p.y, { button: a.type === 'face' ? 'right' : 'left' }));
+  }
+  const s = await t.state();
+  const e = s.enemies[0];
+  if (e) {
+    const p = await t.point(e);
+    await mouse.move(p.x, p.y);
+    await t.page.locator('.card').waitFor();
+    assert(/If you wait/.test(await t.page.locator('.card').innerText()), 'the card tells what the creature will do');
+    await t.shot('hover');
+  }
+  await t.done();
+});
+
+test('mouse: a far click walks one exact step at a time and stops for danger', async () => {
+  const t = await visit(DESK);
+  await descend(t, 'e2e walk');
+  await edit(t, 's.enemies = [];');
+  await reload(t);
+  await resume(t);
+  const before = await t.state();
+  const { width } = before.floor;
+  const free = before.floor.tiles.flatMap((k, i) => (k === 'floor' ? [{ x: i % width, y: Math.floor(i / width) }] : []));
+  const far = free.map((v) => ({ v, d: Math.abs(v.x - before.player.x) + Math.abs(v.y - before.player.y) })).filter((o) => o.d >= 4 && o.d <= 6)[0].v;
+  const p = await t.point(far);
+  await t.page.mouse.click(p.x, p.y);
+  await t.page.waitForFunction((v) => window.__vesper.settled && window.__vesper.state.player.x === v.x && window.__vesper.state.player.y === v.y, far);
+  const after = await t.state();
+  assert(after.stats.turns >= 4 && after.player.hp === before.player.hp, 'walked there a turn at a time');
+  await t.done();
+});
+
+test('touch: buttons, taps and swipes match the simulation', async () => {
+  for (const view of VIEWPORTS.slice(0, 2)) {
+    const t = await visit(view);
+    await descend(t, 'e2e touch');
+    const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    const names = ['north', 'east', 'south', 'west'];
+    const cdp = await t.context.newCDPSession(t.page);
+    const touch = async (from, to) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+      if (to) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [to] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    let turns = 0;
+    for (; turns < 24; turns++) {
+      const s = await t.state();
+      const a = sensible(s, turns);
+      if (step(s, a).state.phase !== 'play') break;
+      await t.expectAction(a, async () => {
+        if (a.type === 'wait') return t.page.getByRole('button', { name: 'Wait' }).tap();
+        if (a.type === 'shutter') return t.page.getByRole('button', { name: /shutter/ }).tap();
+        const at = await t.point(s.player);
+        const go = await t.point({ x: s.player.x + D[a.dir][0], y: s.player.y + D[a.dir][1] });
+        if (a.type === 'face') { await t.page.getByRole('button', { name: 'Turn' }).tap(); return t.page.touchscreen.tap(go.x, go.y); }
+        if (turns % 3 === 0) return t.page.getByRole('button', { name: `Move ${names[a.dir]}` }).tap();
+        if (turns % 3 === 1) return t.page.touchscreen.tap(go.x, go.y);
+        return touch({ x: at.x, y: at.y }, { x: at.x + D[a.dir][0] * 60, y: at.y + D[a.dir][1] * 60 });
+      });
+    }
+    assert(turns >= 12, `only ${turns} touch turns were played`);
+    await t.shot('touch-play');
+    // press and hold reads a tile without taking a turn
+    const s = await t.state();
+    const p = await t.point(s.enemies[0] ?? s.player);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+    await t.page.locator('.card.floating').waitFor();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await t.shot('touch-inspect');
+    equal(await t.state(), s, 'inspecting costs nothing');
+    await t.done();
+  }
+});
+
+test('gamepad: menus and turns', async () => {
+  const t = await visit(DESK, { init: () => {
+    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+    window.__pad = pad;
+    navigator.getGamepads = () => [pad];
+  } });
+  const push = async (...buttons) => {
+    const set = (on) => t.page.evaluate(([list, v]) => new Promise((done) => {
+      for (const b of list) window.__pad.buttons[b].pressed = v;
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    }), [buttons, on]);
+    await set(true);
+    await set(false);
+  };
+  await push(0);
+  await t.on('offer');
+  await push(15);
+  await push(0);
+  await t.on('lantern');
+  await push(1);
+  await t.on('title');
+  await descend(t, 'e2e pad');
+  await t.expectAction({ type: 'shutter' }, () => push(2));
+  await t.expectAction({ type: 'wait' }, () => push(0));
+  const s = await t.state();
+  const turn = [0, 1, 2, 3].find((d) => d !== s.player.dir);
+  await t.expectAction({ type: 'face', dir: turn }, () => push(4, [12, 15, 13, 14][turn]));
+  await push(9);
+  await t.on('pause');
+  await push(1);
+  await t.on('play');
+  await t.done();
+});
+
+test('a fatal move needs a second press, unless the player turned that off', async () => {
+  const t = await visit(DESK);
+  await descend(t, 'e2e fatal');
+  const doom = `const p = s.player; p.hp = 1; p.relics = [];
+    const D = [[0,-1],[1,0],[0,1],[-1,0]];
+    const spot = D.map(([x, y]) => ({ x: p.x + x, y: p.y + y })).find((v) => s.floor.tiles[v.y * s.floor.width + v.x] === 'floor');
+    s.enemies = [{ id: s.nextId++, kind: 'husk', x: spot.x, y: spot.y, hp: 1, maxHp: 1, dir: 0, data: {}, windup: { tiles: [{ x: p.x, y: p.y }], damage: 1 } }];
+    p.shutterOpen = false; s.floor.lights = [];`;
+  await edit(t, doom);
+  await reload(t);
+  await resume(t);
+  const s = await t.state();
+  await t.press('Space');
+  await t.page.getByText('This costs your last heart').waitFor();
+  equal(await t.state(), s, 'the first press only warns');
+  await t.shot('fatal-warning');
+  await t.press('Space');
+  await t.on('summary');
+  await t.shot('death');
+  await t.click('Copy result');
+  await t.page.getByRole('status').filter({ hasText: /Copied|refused/ }).waitFor();
+  assert((await t.page.evaluate(() => localStorage['vesperstone.run'])) === undefined, 'a finished run is gone from storage');
+  await t.done();
+});
+
+test('tools: aim with keys, use, cancel', async () => {
+  const t = await visit(DESK);
+  await descend(t, 'e2e tools');
+  await edit(t, `s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }, { id: 'bell', charges: 1, maxCharges: 2 }, { id: 'lens', charges: 0, maxCharges: 1 }]; s.player.relics = ['mirror_shard', 'far_lens', 'second_wick'];`);
+  await reload(t);
+  await resume(t);
+  const s = await t.state();
+  await t.press('1');
+  await t.shot('aim');
+  await t.press('Escape');
+  equal(await t.screen(), 'play', 'escape puts the tool away first');
+  equal(await t.state(), s, 'aiming is free');
+  await t.press('1');
+  await t.press('Enter');
+  await t.page.waitForFunction(() => window.__vesper.settled && window.__vesper.state.player.tools[0].charges === 1);
+  const after = await t.state();
+  assert(toolTargets(s, 0).some((target) => isDeepStrictEqual(step(s, { type: 'tool', slot: 0, target }).state, after)), 'the candle went to a legal tile');
+  await t.expectAction({ type: 'tool', slot: 1 }, () => t.press('2'));
+  await t.press('x');
+  await t.press('ArrowUp');
+  await t.shot('look');
+  await t.press('Escape');
+  await t.done();
+});
+
+for (const view of VIEWPORTS) {
+  test(`screens at ${view.name}: all open, fit and close`, async () => {
+    const t = await visit(view, { init: () => {
+      if (localStorage['vesperstone.profile']) return;
+      const names = ['husk', 'lurcher', 'moth', 'cantor', 'brute'];
+      localStorage['vesperstone.profile'] = JSON.stringify({
+        version: 2, tutorialAsked: true, seenEnemies: names, seenRelics: ['mirror_shard', 'pike', 'glass_heart'], seenTools: ['flare'], readInscriptions: ['c1', 'c2'], feats: ['pair'],
+        totals: { runs: 3, wins: 1, kills: 41, braziers: 26, deepest: 12, pitKills: 5, turns: 900, shoved: 9 }, vigilWon: 0, winsByLantern: { hooded: 1 }, bestByLantern: { hooded: 12 }, killsByKind: { husk: 20, sexton: 1 }, daily: { '2026-01-01': { score: 640, floor: 5, won: false, tries: 2 } },
+        history: [{ at: '2026-01-02T10:00:00Z', kind: 'normal', seed: 'bellmoor-duskivy-12', lantern: 'hooded', vigil: 0, won: true, left: false, ending: 'dawn', floor: 12, turns: 400, kills: 30, ash: 40, score: 3000, killedBy: null },
+          { at: '2026-01-01T10:00:00Z', kind: 'daily', seed: 'daily-2026-01-01', lantern: 'janus', vigil: 0, won: false, left: false, ending: null, floor: 5, turns: 150, kills: 11, ash: 14, score: 640, killedBy: 'cantor' }],
+      });
+    } });
+    const { page } = t;
+    const closed = async () => { await t.press('Escape'); await t.on('title'); };
+    await t.shot('title');
+    for (const [name, screen] of [['Codex', 'codex'], ['Ledger', 'records']]) {
+      await t.click(name);
+      await t.on(screen);
+      for (const tab of await page.getByRole('tab').all()) {
+        await (view.touch ? tab.tap() : tab.click());
+        await t.shot(`${screen}-${(await tab.innerText()).toLowerCase()}`);
+      }
+      await closed();
+    }
+    await t.click('Settings');
+    await t.shot('settings');
+    await closed();
+    await t.click('Credits');
+    await t.shot('credits');
+    await t.click('Back');
+    await t.on('title');
+    await t.click(/^Descend/);
+    await t.on('lantern');
+    await t.shot('lantern');
+    await page.fill('#seed', 'e2e screens');
+    await t.click('Descend');
+    await t.on('play');
+    await t.shot('banner');
+    await t.click('Menu');
+    await t.on('pause');
+    await t.shot('pause');
+    await t.click('Settings');
+    await t.on('settings');
+    await t.press('Escape');
+    await t.on('pause');
+    await t.click('Codex');
+    await t.on('codex');
+    await t.press('Escape');
+    await t.press('Escape');
+    await t.on('play');
+
+    const items = `s.player.relics = ['mirror_shard', 'far_lens', 'glass_heart', 'tallow_hands', 'pike', 'second_wick']; s.player.tools = [{ id: 'flare', charges: 2, maxCharges: 2 }, { id: 'hook', charges: 0, maxCharges: 2 }, { id: 'mirror', charges: 1, maxCharges: 2 }];`;
+    await edit(t, `${items} s.phase = 'boon'; s.floor.stairsOpen = true; s.offers = [{ id: 'reapers_arc', type: 'relic', cost: 0 }, { id: 'blind_saint', type: 'relic', cost: 0 }, { id: 'flare', type: 'tool', cost: 0 }];`);
+    await reload(t);
+    await resume(t, 'boon');
+    await t.shot('boon');
+    await t.expectAction({ type: 'choose', index: 1 }, () => (view.touch ? page.locator('.offer-card').nth(1).tap() : page.locator('.offer-card').nth(1).click()));
+    await t.on('path');
+    await t.shot('path');
+    await t.expectAction({ type: 'choose', index: 0 }, () => t.press('Enter'));
+    await t.on('play');
+    equal((await t.state()).floor.index, 2, 'one floor down');
+    await t.press('Shift+ArrowLeft');
+    await t.shot('floor-2');
+
+    const stock = `[{ id: 'heal', type: 'heal', cost: 5 }, { id: 'oil', type: 'oil', cost: 4 }, { id: 'salt', type: 'tool', cost: 7 }, { id: 'pike', type: 'relic', cost: 12 }, { id: 'maxhp', type: 'maxhp', cost: 14 }]`;
+    await edit(t, `s.phase = 'shrine'; s.player.ash = 9; s.player.hp = 2; s.player.relics = []; s.offers = ${stock}; s.floor.shrineStock = ${stock};`);
+    await reload(t);
+    await resume(t, 'shrine');
+    await t.shot('shrine');
+    await t.expectAction({ type: 'choose', index: 0 }, () => t.press('Enter'));
+    await t.on('shrine');
+    await t.expectAction({ type: 'choose', index: -1 }, () => t.click('Leave'));
+    await t.on('play');
+    for (const [name, change] of [['ending-dawn', 's.player.shutterOpen = true; s.player.oil = 9;'], ['ending-dusk', 's.player.shutterOpen = false;']]) {
+      await edit(t, `s.phase = 'won'; s.enemies = []; s.floor.index = 12; ${change}`);
+      await reload(t);
+      await resume(t, 'summary');
+      await t.shot(name);
+      await t.click('Title');
+      await t.on('title');
+      await t.click(/^Descend/);
+      await t.click('Descend');
+      await t.on('play');
+    }
+    await t.click('Menu');
+    await t.click('Abandon this descent');
+    await t.on('confirm');
+    await t.shot('confirm');
+    await t.click('Abandon');
+    await t.on('summary');
+    await t.press('Escape');
+    await t.on('title');
+    await t.done();
+  });
+}
+
+test('later floors and bosses at every size', async () => {
+  for (const view of VIEWPORTS) {
+    const t = await visit(view);
+    await descend(t, 'e2e deep');
+    for (const floor of [4, 5, 8, 9, 12]) {
+      // Reach the floor through the game's own door: a boon declined on the floor above.
+      await edit(t, `s.phase = '${[4, 8, 12].includes(floor) ? 'boon' : 'path'}'; s.floor.index = ${floor - 1}; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }]; s.player.hp = 5; s.player.relics = ['mirror_shard', 'weathervane'];`);
+      await reload(t);
+      await resume(t, [4, 8, 12].includes(floor) ? 'boon' : 'path');
+      await t.press('Enter');
+      if ([4, 8, 12].includes(floor)) await t.page.waitForFunction((f) => window.__vesper.state.floor.index === f, floor);
+      await t.on('play');
+      await t.press('Space');
+      await t.shot(`floor-${floor}`);
+    }
+    await t.done();
+  }
+});
+
+test('settings persist and take effect', async () => {
+  const t = await visit(DESK);
+  await t.click('Settings');
+  await t.page.locator('#set-music').fill('0.25');
+  await t.page.locator('#set-textScale').fill('1.5');
+  await t.page.locator('#set-contrast').click();
+  await t.page.getByRole('radio', { name: 'Reduced' }).click();
+  await t.page.getByRole('radio', { name: 'Always' }).click();
+  await reload(t);
+  const read = () => t.page.evaluate(() => ({ cls: document.documentElement.className, scale: getComputedStyle(document.documentElement).getPropertyValue('--scale') }));
+  const now = await read();
+  assert(/contrast/.test(now.cls) && /still/.test(now.cls) && /with-pad/.test(now.cls) && now.scale === '1.5', `settings were lost: ${JSON.stringify(now)}`);
+  await t.click('Settings');
+  equal(await t.page.locator('#set-music').inputValue(), '0.25', 'music volume');
+  await t.shot('large-settings');
+  await t.press('Escape');
+  await descend(t, 'e2e large');
+  await t.shot('large-play');
+  await t.done();
+  const small = await visit(VIEWPORTS[0], { init: () => { localStorage['vesperstone.profile'] = JSON.stringify({ version: 2, tutorialAsked: true, settings: { textScale: 1.5, contrast: true } }); } });
+  await small.shot('large-title');
+  await descend(small, 'e2e large');
+  await small.press('Shift+ArrowLeft');
+  await small.shot('large-play');
+  await small.done();
+});
+
+test('the operating system can ask for reduced motion', async () => {
+  const t = await visit(DESK, { reducedMotion: 'reduce' });
+  assert(await t.page.evaluate(() => document.documentElement.classList.contains('still')), 'reduced motion is respected');
+  await t.done();
+});
+
+test('damaged saves are explained, set aside and survived', async () => {
+  const t = await visit(DESK);
+  await t.page.evaluate(() => { localStorage['vesperstone.run'] = '{"version":1,"state":{"phase":'; localStorage['vesperstone.profile'] = '\u0000garbage'; });
+  await reload(t);
+  assert(await t.page.getByRole('status').isVisible(), 'the player is told');
+  await t.shot('damaged');
+  equal(await t.page.evaluate(() => localStorage['vesperstone.profile.unreadable']), '\u0000garbage', 'the old text is kept');
+  await descend(t, 'e2e damaged');
+  await edit(t, 's.player.x = 900;');
+  await reload(t);
+  assert((await t.page.getByRole('button', { name: /^Continue/ }).count()) === 0, 'an impossible run is not offered');
+  await t.done();
+  const blocked = await visit(DESK, { init: () => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } }); } });
+  await descend(blocked, 'e2e blocked');
+  await blocked.expectAction({ type: 'shutter' }, () => blocked.press('f'));
+  await blocked.done();
+});
+
+test('keyboard focus: never lost, never trapped', async () => {
+  const t = await visit(DESK);
+  for (let i = 0; i < 12; i++) {
+    await t.press('ArrowDown');
+    assert(await t.page.evaluate(() => document.activeElement?.tagName === 'BUTTON'), 'arrows keep a button focused');
+  }
+  await t.click('Settings');
+  const inside = new Set();
+  for (let i = 0; i < 30; i++) {
+    await t.press('Tab');
+    inside.add(await t.page.evaluate(() => (document.activeElement === document.body ? 'body' : document.activeElement?.closest('.screen')?.className ?? 'elsewhere')));
+  }
+  assert(![...inside].some((c) => /title|elsewhere/.test(c)), `focus went behind the dialog: ${[...inside]}`);
+  await t.press('Escape');
+  equal(await t.page.evaluate(() => document.activeElement?.textContent), 'Settings', 'focus returns to where it was');
+  await t.done();
+});
+
+test('offline: plays without a network, and an update is never hidden', async () => {
+  const t = await visit(DESK);
+  await t.page.waitForFunction(async () => {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const cache = await caches.open('vesperstone');
+    const urls = (await cache.keys()).map((r) => r.url);
+    return reg?.active && urls.some((u) => u.endsWith('.js')) && urls.some((u) => u.endsWith('.css')) && (await cache.match(location.href));
+  });
+  await t.context.setOffline(true);
+  await reload(t);
+  await descend(t, 'e2e offline');
+  await t.context.setOffline(false);
+  rewrite = (path, body) => (path.endsWith('/') ? Buffer.from(String(body).replace('<title>Vesperstone', '<title>Vesperstone (updated)')) : body);
+  try {
+    await reload(t);
+    equal(await t.page.title(), 'Vesperstone (updated)', 'the newest page wins as soon as there is a network');
+  } finally { rewrite = (_path, body) => body; }
+  await t.context.close();
+});
+
+// ------------------------------------------------------------------ run
+
+rmSync(shots, { recursive: true, force: true });
+mkdirSync(shots, { recursive: true });
+await build({ root, logLevel: 'warn' });
+await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+url = `http://localhost:${server.address().port}/`;
+browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+let failed = 0;
+const chosen = tests.filter((t) => t.name.includes(filter));
+for (const { name, run } of chosen) {
+  const from = performance.now();
+  try {
+    await run();
+    console.log(`ok    ${name} (${((performance.now() - from) / 1000).toFixed(1)} s)`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL  ${name}\n${e.stack ?? e}`);
+  }
+  for (const c of browser.contexts()) await c.close();
+}
+await browser.close();
+server.close();
+console.log(failed ? `${failed} of ${chosen.length} failed` : `all ${chosen.length} passed`);
+process.exit(failed ? 1 : 0);

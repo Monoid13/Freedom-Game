@@ -79,6 +79,8 @@ export class App {
   get state(): GameState | null { return this.run?.state ?? null; }
   get screen(): Screen { return top(this.stack); }
   get settled(): boolean { return !this.queued && !this.walk && !this.pendingPhase && !(this.renderer?.busy() ?? false); }
+  /** Where a tile is on the page, in CSS pixels. */
+  tile(x: number, y: number): { x: number; y: number; size: number } | null { return this.renderer?.tileToScreen({ x, y }) ?? null; }
   dispatch(action: Action): boolean {
     if (!this.run || base(this.stack) === 'title') return false;
     return this.commit(action);
@@ -127,8 +129,10 @@ export class App {
     const el = this.view(screen);
     if (!el) return;
     this.layers.append(el);
-    const first = el.querySelector<HTMLElement>('[aria-checked="true"][role="radio"].lantern, .offer-card, .btn.primary, .tabs button, input, button');
-    first?.focus({ preventScroll: true });
+    for (const what of ['.lantern[aria-checked="true"]', '.offer-card', '.btn.primary', '.tabs button', 'button']) {
+      const first = el.querySelector<HTMLElement>(what);
+      if (first) { first.focus({ preventScroll: true }); break; }
+    }
   }
 
   private view(screen: Screen): HTMLElement | null {
@@ -239,6 +243,7 @@ export class App {
     this.renderer?.reset(state);
     this.audio.onEvents(events, state);
     this.refresh();
+    this.layout();
     this.hud.log([]);
     this.floorBanner();
   }
@@ -251,6 +256,7 @@ export class App {
     this.go(PHASE_SCREEN[state.phase]);
     this.renderer?.reset(state);
     this.refresh();
+    this.layout();
     this.hud.log(this.run.log);
   }
 
@@ -442,6 +448,7 @@ export class App {
     if (state.phase !== before.phase) this.changePhase(before);
     else if (['boon', 'path', 'shrine'].includes(state.phase)) this.show(); // bought something and stayed
     this.refresh();
+    if (state.player.tools.length !== before.player.tools.length || state.player.relics.length !== before.player.relics.length || newFloor) this.layout();
     if (newFloor && state.phase === 'play') this.floorBanner();
     return true;
   }
@@ -654,7 +661,7 @@ export class App {
       const at = this.hover && !this.touch && this.aim.targets.some((t) => same(t, this.hover!)) ? this.hover : this.aim.at;
       this.aim = { ...this.aim, at };
       const f = forecast(s, this.toolAction(this.aim, at));
-      this.hud.forecast(f, 'Choose where. Enter or a second press uses it, Esc puts it away.');
+      this.hud.forecast(f, 'Choose where, then press again to use it.');
       this.renderer?.setOverlay({ preview: f.preview, targets: this.aim.targets, hover: at });
       return;
     }

@@ -91,11 +91,11 @@ export function forecast(state: GameState, action: Action): Forecast {
   const alive = (id: number): boolean => !preview.kills.includes(id);
   say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be freed', 'will be freed');
   say('held', preview.frozen.filter((id) => alive(id) && !now.frozen.includes(id)), 'will be frozen', 'will be frozen');
-  const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
-  say('free', still, 'is still free', 'are still free');
   if (preview.threatened.some((t) => same(t, landing(state, action, preview)))) {
     phrases.push({ tone: 'bad', ids: [], text: 'You will be standing on a marked tile.' });
   }
+  const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
+  say('free', still, 'is still free', 'are still free');
   if (!phrases.length) phrases.push({ tone: 'calm', ids: [], text: 'Nothing stirs.' });
   return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal };
 }
