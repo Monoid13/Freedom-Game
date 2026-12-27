@@ -4,6 +4,7 @@ import type { EnemyKind, GameState, LanternId, Offer } from '../core/index';
 import { dailyLantern, shareText } from '../app/daily';
 import { DEEDS, deedFor, hasLantern, isDone, lockedIds, topVigil, type Deed } from '../app/deeds';
 import { LANTERN_IDS, type Profile, type RunKind, type RunRecord, type Settings } from '../app/profile';
+import { offlineReady } from '../app/offline';
 import { cap, nameOf, plural } from '../app/telling';
 import { bind, canBind, capOf, COMMAND_IDS, COMMANDS, keyFor, type CommandId, type KeyChoice } from '../app/input';
 import { fill, h, setText } from './dom';
@@ -264,7 +265,7 @@ export function settingsView(o: { settings: Settings; durable: boolean; change: 
     toggle('Hints', 'hints', 'A short word the first time something new appears.'),
     h('div', { class: 'setting erase' }, h('span', {}, 'Keys', h('small', {}, 'Put any command on another key.')), button('Change keys', o.keys)),
     choice('Direction pad', 'pad', [['auto', 'On touch'], ['show', 'Always'], ['hide', 'Never']]),
-    h('div', { class: 'setting erase' }, h('span', {}, 'Saved progress', h('small', {}, 'Lanterns, deeds, codex and ledger, kept in this browser.')), button('Erase all progress', o.erase, 'danger')),
+    h('div', { class: 'setting erase' }, h('span', {}, 'Saved progress', h('small', {}, `Lanterns, deeds, codex and ledger, kept in this browser.${offlineReady() ? ' The game itself is kept too, and opens without a network.' : ''}`)), button('Erase all progress', o.erase, 'danger')),
     o.durable ? null : h('p', { class: 'notice' }, 'This browser is not letting the game save. Progress will be lost when the page closes.'),
     h('div', { class: 'row' }, button('Done', o.back, 'primary')),
   ], o.back);
