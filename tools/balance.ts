@@ -1,6 +1,6 @@
 /**
- * npm run balance -- [--runs 60] [--naive 200] [--vigil 0] [--lantern hooded] [--depth 5] [--width 8] [--seed b] [--json file]
- * Plays many runs with both bots on every lantern and prints the evidence used to tune src/core/config.ts.
+ * npm run balance -- [--runs 60] [--learner 100] [--naive 200] [--procs 2] [--vigil 0] [--lantern hooded] [--depth 5] [--width 8] [--seed b] [--json file]
+ * Plays many runs with all three bots on every lantern and prints the evidence used to tune src/core/config.ts.
  */
 import { cpus } from 'node:os';
 import { writeFileSync } from 'node:fs';
@@ -21,14 +21,14 @@ function arg(name: string, fallback: string): string {
 }
 
 async function main(): Promise<void> {
-  const runs = Number(arg('runs', '60')), naive = Number(arg('naive', '200')), vigil = Number(arg('vigil', '0')), seed = arg('seed', 'b');
+  const runs = Number(arg('runs', '60')), naive = Number(arg('naive', '200')), learner = Number(arg('learner', '100')), vigil = Number(arg('vigil', '0')), seed = arg('seed', 'b');
   const search = { depth: Number(arg('depth', '5')), width: Number(arg('width', '8')) };
   const lanterns = arg('lantern', 'hooded,bullseye,votive,janus').split(',') as LanternId[], jobs: Job[] = [];
-  for (const [bot, n] of [['lookahead', runs], ['naive', naive]] as const) {
+  for (const [bot, n] of [['lookahead', runs], ['learner', learner], ['naive', naive]] as const) {
     for (let i = 0; i < n; i++) for (const lantern of lanterns) jobs.push({ bot, lantern, seed: `${seed}${i}`, vigil, search });
   }
   const logs: RunLog[] = [], t0 = Date.now();
-  await Promise.all(Array.from({ length: Math.min(jobs.length, cpus().length) }, () => new Promise<void>((resolve, reject) => {
+  await Promise.all(Array.from({ length: Math.min(jobs.length, Number(arg('procs', '2')), cpus().length) }, () => new Promise<void>((resolve, reject) => {
     const w = new Worker(fileURLToPath(import.meta.url));
     const feed = (): void => { const j = jobs.shift(); if (j) w.postMessage(j); else { void w.terminate(); resolve(); } };
     w.on('message', (log: RunLog) => { logs.push(log); feed(); });
@@ -38,7 +38,7 @@ async function main(): Promise<void> {
   const file = arg('json', '');
   if (file) writeFileSync(file, JSON.stringify(logs));
   console.log(`vigil ${vigil}, lookahead depth ${search.depth} width ${search.width}, ${logs.length} runs in ${Math.round((Date.now() - t0) / 1000)} s`);
-  for (const bot of ['naive', 'lookahead'] as const) report(bot, logs.filter((l) => l.bot === bot));
+  for (const bot of ['naive', 'learner', 'lookahead'] as const) report(bot, logs.filter((l) => l.bot === bot));
 }
 
 const pct = (n: number, of: number): string => `${of ? ((100 * n) / of).toFixed(1) : '-'}%`;
@@ -69,7 +69,10 @@ function report(bot: BotName, logs: RunLog[]): void {
   const actions: Record<string, number> = {};
   for (const l of logs) for (const [k, n] of Object.entries(l.actions)) actions[k] = (actions[k] ?? 0) + n;
   console.log('actions:', JSON.stringify(actions), 'kills per run', mean(logs.map((l) => l.stats.kills)).toFixed(1), 'pit', mean(logs.map((l) => l.stats.pitKills)).toFixed(1), 'shoves', mean(logs.map((l) => l.stats.shoved)).toFixed(1));
-  if (bot === 'naive') return;
+  const causes: Record<string, number> = {};
+  for (const l of logs) for (const [k, n] of Object.entries(l.causes)) causes[k] = (causes[k] ?? 0) + n;
+  console.log('creatures killed per run by:', Object.entries(causes).map(([k, n]) => `${k} ${(n / logs.length).toFixed(1)}`).join(', '));
+  if (bot !== 'lookahead') return;
   // Survivors own more, so relics are compared among runs that reached floor 5: did holding it go with going further?
   const far = logs.filter((l) => l.floor >= 5), base = far.filter((l) => l.won).length / far.length;
   console.log(`relics and tools among the ${far.length} runs that reached floor 5 (base win rate ${pct(base, 1)})`);

@@ -33,9 +33,9 @@ describe('relics', () => {
     expect(r.s.floor.lights[0]).toMatchObject({ kind: 'flare', radius: 2, x: 2 });
   });
   relic('vesper_ward', 'the first blow does nothing', (relics) => {
-    const r = play(scene('#####\n#h@.#\n#####', { relics, open: false }), wait);
+    const r = play(scene('#####\n#h@.#\n#####', { relics, open: false }), wait, wait);
     expect(r.s.player.hp).toBe(5);
-    expect(play(r.s, wait).s.player.hp).toBe(4);
+    expect(play(r.s, wait, wait).s.player.hp).toBe(4);
   });
   relic('deep_toll', 'the first fall heals, once', (relics) => {
     const r = play(scene('########\n#^h@h^.#\n########', { relics, hp: 2, dir: E }), move(E));
@@ -65,7 +65,7 @@ describe('relics', () => {
   });
   relic('backdraft', 'opening the shutter pushes', (relics) => {
     const r = play(scene('########\n#..h@h.#\n########', { relics, open: false }), shutter);
-    expect(r.ev.filter((e) => e.type === 'shove').map((e) => e.to.x)).toEqual([6, 2]);
+    expect(r.ev.filter((e) => e.type === 'shove').map((e) => e.to.x)).toEqual([6, 1]);
   });
   relic('cracked_font', 'walls hurt what is shoved into them', (relics) => { expect(play(scene('####\n#@h#\n####', { relics }), move(E)).s.enemies).toHaveLength(0); });
   relic('lever', 'Bellringers can be shoved', (relics) => { expect(who(play(scene('#####\n#@r.#\n#####', { relics }), move(E)).s, 'brute')!.x).toBe(3); });
@@ -87,9 +87,10 @@ describe('relics', () => {
     expect(litAt(scene('#######\n#@h...#\n#######', { relics }), 4, 1)).toBe(true);
     expect(litAt(scene('#######\n#@h...#\n#######'), 4, 1)).toBe(false);
   });
-  relic('far_lens', 'further, but not beside you', (relics) => {
-    const s = scene('##########\n#@.......#\n##########', { relics });
+  relic('far_lens', 'further, but not the tile you face', (relics) => {
+    const s = scene('##########\n#@.......#\n#........#\n##########', { relics });
     expect([2, 3, 8].map((x) => litAt(s, x, 1))).toEqual([false, true, true]);
+    expect(litAt(s, 2, 2)).toBe(true);
   });
   relic('reapers_arc', 'strikes both sides of the target', (relics) => {
     expect(play(scene('#####\n#h..#\n#h@.#\n#h..#\n#####', { relics, dir: E }), move(W)).s.enemies).toHaveLength(0);
@@ -101,22 +102,26 @@ describe('relics', () => {
   });
   relic('paper_shroud', 'spends all ash instead of a heart', (relics) => {
     const o = { relics, open: false, ash: 12 };
-    expect(play(scene('#####\n#h@.#\n#####', o), wait).s.player).toMatchObject({ hp: 5, ash: 0 });
-    expect(play(scene('#####\n#h@.#\n#####', { ...o, ash: 9 }), wait).s.player).toMatchObject({ hp: 4, ash: 9 });
+    expect(play(scene('#####\n#h@.#\n#####', o), wait, wait).s.player).toMatchObject({ hp: 5, ash: 0 });
+    expect(play(scene('#####\n#h@.#\n#####', { ...o, ash: 9 }), wait, wait).s.player).toMatchObject({ hp: 4, ash: 9 });
   });
   relic('sacristans_key', 'cuts stone from hearth light', (relics) => {
     expect(play(scene('######\n#B@h.#\n######', { relics }), move(E)).s.enemies).toHaveLength(0);
     expect(play(scene('######\n#.@h.#\n######', { relics }), move(E)).s.enemies).toHaveLength(1);
   });
   relic('second_wick', 'survives once, with full oil', (relics) => {
-    const s = play(scene('#####\n#h@.#\n#####', { relics, open: false, hp: 1, oil: 3 }), wait).s;
+    const s = play(scene('#####\n#h@.#\n#####', { relics, open: false, hp: 1, oil: 3 }), wait, wait).s;
     expect(s).toMatchObject({ phase: 'play', player: { hp: 1, oil: 60, relics: [] } });
-    expect(play(s, wait).s.phase).toBe('dead');
+    expect(play(s, wait, wait).s.phase).toBe('dead');
   });
-  relic('long_shove', 'shoved creatures slide', (relics) => { expect(who(play(scene('########\n#@h...^#\n########'.replace('^', '.'), { relics, lantern: 'bullseye' }), move(E)).s, 'husk')!.x).toBe(6); });
+  relic('long_shove', 'a shoved creature hurts those it slides past', (relics) => {
+    const art = '#########\n#...r...#\n#@h.....#\n#########';
+    expect(who(play(scene(art, { relics }), move(E)).s, 'brute')!.hp).toBe(2);
+    expect(who(play(scene(art), move(E)).s, 'brute')!.hp).toBe(3);
+  });
   relic('glass_heart', 'both blades deal more', (relics) => {
     expect(who(play(scene('#####\n#r@.#\n#####', { relics, dir: E }), move(W)).s, 'brute')!.hp).toBe(1);
-    expect(play(scene('#####\n#h@.#\n#####', { relics, open: false }), wait).s.player.hp).toBe(3);
+    expect(play(scene('#####\n#h@.#\n#####', { relics, open: false }), wait, wait).s.player.hp).toBe(3);
   });
   relic('blind_saint', 'no closing; kills give twice the oil', (relics) => {
     const s = scene('#####\n#h@.#\n#####', { relics, dir: E, oil: 10 });
@@ -242,12 +247,12 @@ describe('omens and vigils', () => {
     expect(Object.keys(OMENS)).toHaveLength(11);
   });
   test('glass hour, dry wells and low fog change the turn itself', () => {
-    expect(play(scene('#####\n#h@.#\n#####', { open: false, omen: 'brittle' }), wait).s.player.hp).toBe(3);
+    expect(play(scene('#####\n#h@.#\n#####', { open: false, omen: 'brittle' }), wait, wait).s.player.hp).toBe(3);
     expect(who(play(scene('#####\n#r@.#\n#####', { dir: E, omen: 'brittle' }), move(W)).s, 'brute')!.hp).toBe(1);
     expect(play(scene('#####\n#h@.#\n#####', { dir: E, oil: 10, omen: 'drought' }), move(W)).s.player.oil).toBe(9 + 2 * KILL_OIL);
     expect(litAt(scene('########\n#@.....#\n########', { omen: 'fog' }), 5, 1)).toBe(false);
     expect(play(scene('####\n#@.#\n####', { omen: 'longwick' }), wait).s.player.oil).toBe(38);
-    expect(play(scene('######\n#@h^.#\n######', { omen: 'pits' }), move(E)).s.player.ash).toBe(2);
+    expect(play(scene('######\n#@h^.#\n######', { omen: 'pits', oil: 10 }), move(E)).s.player.oil).toBe(10 + KILL_OIL + 8 - 1);
   });
   test('each vigil adds its one rule', () => {
     expect(VIGILS).toHaveLength(9);
@@ -261,6 +266,19 @@ describe('omens and vigils', () => {
     expect(boonOffers({ ...run(6) })).toHaveLength(2);
     expect(run(7).player.maxHp).toBe(run(6).player.maxHp - 1);
     expect(run(8).enemies.every((e) => e.kind !== 'husk')).toBe(true);
+  });
+  test('the first boon is a gift; what is left can be bought with ash', () => {
+    const at = (ash: number): GameState => { const s = scene('####\n#@E#\n####', { ash }); s.floor.stairsOpen = true; return play(s, move(E)).s; };
+    const poor = play(at(3), { type: 'choose', index: 0 }).s;
+    expect(poor.phase).toBe('path');
+    const rich = play(at(50), { type: 'choose', index: 0 }).s;
+    expect(rich).toMatchObject({ phase: 'boon', player: { ash: 50 } });
+    expect(rich.offers.map((o) => o.cost)).toEqual([15, 15]);
+    const twice = play(rich, { type: 'choose', index: 0 }).s;
+    expect(twice.player.ash).toBe(35);
+    expect(twice.offers.map((o) => o.cost)).toEqual([30]);
+    const left = play(twice, { type: 'choose', index: -1 }).s;
+    expect(left).toMatchObject({ phase: 'path', player: { ash: 35 } });
   });
   test('locked things are never offered', () => {
     const locked = Object.keys(RELICS).slice(0, 25).concat(Object.keys(TOOLS).slice(0, 9));

@@ -10,12 +10,14 @@ export const DESCEND_OIL = 8;
 export const KILL_OIL = 3;
 export const FLASK_OIL = 15;
 export const DECLINE_ASH = 2;
+/** A second boon from the same offering costs this much ash, a third twice as much. */
+export const BOON_PRICE = 15;
 export const MAX_TOOLS = 3;
-export const GATHER_FIRST = 38;
+export const GATHER_FIRST = 44;
 export const GATHER_NEXT = 10;
 export const GATHER_MIN = 3;
 /** From this visit on, each Gathering also takes a heart. */
-export const GATHER_BITE = 12;
+export const GATHER_BITE = 14;
 /** Turns a creature hesitates at the edge of fixed light before it walks in. */
 export const BALK = 3;
 /** Turns a creature can stand as stone in fixed light before it crumbles. Its count is data.bask. */
@@ -24,7 +26,7 @@ export const BOSS_HEAL = 1;
 
 export const HP: Record<EnemyKind, number> = {
   husk: 1, lurcher: 1, moth: 1, cantor: 1, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
-  sexton: 5, saintA: 7, saintB: 7, drownedSun: 14,
+  sexton: 5, saintA: 6, saintB: 6, drownedSun: 14,
 };
 export const ASH: Record<EnemyKind, number> = {
   husk: 1, lurcher: 1, moth: 1, cantor: 2, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
@@ -42,6 +44,6 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */
-export const BUDGET = [0, 3, 5.5, 8, 0, 12, 15, 18, 0, 22, 24, 26, 0];
+export const BUDGET = [0, 4, 9, 12.5, 0, 12, 14.5, 17, 0, 21, 23, 25, 0];
 export const BRAZIERS = [0, 2, 2, 3, 3, 3, 3, 3, 4, 3, 3, 4, 4];
 export const LANTERN_OIL: Record<LanternId, number> = { hooded: 60, bullseye: 60, votive: 60, janus: 60 };

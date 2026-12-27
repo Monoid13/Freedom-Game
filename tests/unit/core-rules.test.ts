@@ -92,7 +92,7 @@ describe('light', () => {
 describe('the one rule', () => {
   test('lit creatures are held and blade-proof; walking into them shoves', () => {
     const { s, ev } = play(scene('#######\n#@h...#\n#######'), move(E));
-    expect(who(s, 'husk')).toMatchObject({ x: 3, hp: 1 });
+    expect(who(s, 'husk')).toMatchObject({ x: 5, hp: 1 });
     expect(s.player.x).toBe(1);
     expect(ev).toContainEqual(expect.objectContaining({ type: 'shove', result: 'moved' }));
   });
@@ -128,10 +128,19 @@ describe('the one rule', () => {
     expect(play(one, wait).s.player.hp).toBe(5);
     expect(play(one, face(E)).s.player.hp).toBe(4);
   });
-  test('while your own tile is dark, creatures strike as they arrive', () => {
-    const s = scene('######\n#@.h.#\n######', { open: false });
-    expect(previewAction(s, wait).damage).toBe(1);
-    expect(previewAction({ ...s, player: { ...s.player, shutterOpen: true, dir: N } }, wait).damage).toBe(0);
+  test('what reaches your side winds up in the same action, and still warns a turn ahead', () => {
+    for (const [c, damage] of [['h', 1], ['l', 1], ['r', 2], ['w', 2]] as const) {
+      const one = play(scene(`######\n#@.${c}.#\n######`, { open: false }), wait).s;
+      expect(one.player.hp).toBe(5);
+      expect(threatenedTiles(one)).toContainEqual({ x: 1, y: 1 });
+      expect(play(one, wait).s.player.hp).toBe(5 - damage);
+    }
+  });
+  test('a dark lantern calls the Gathering twice as fast', () => {
+    const art = '####\n#@.#\n####';
+    expect(play(scene(art), wait).s.floor.gatherIn).toBe(499);
+    expect(play(scene(art, { open: false }), wait).s.floor.gatherIn).toBe(498);
+    expect(play(scene(art, { oil: 0 }), wait).s.floor.gatherIn).toBe(498);
   });
   test('a blow also lands on other flesh in its tiles', () => {
     const s = scene('#######\n#.....#\n#.rh..#\n#..@..#\n#######', { dir: S });
@@ -141,6 +150,13 @@ describe('the one rule', () => {
 });
 
 describe('shoving', () => {
+  test('stone slides until something stops it', () => {
+    const { s, ev } = play(scene('#########\n#@h....r#\n#########', { lantern: 'bullseye' }), move(E));
+    expect(s.enemies.map((e) => e.kind)).toEqual(['brute']);
+    expect(who(s, 'brute')!.hp).toBe(2);
+    expect(ev).toContainEqual({ type: 'shove', target: expect.any(Number) as number, from: { x: 2, y: 1 }, to: { x: 6, y: 1 }, result: 'collide' });
+    expect(play(scene('#########\n#@h..^..#\n#########'), move(E)).s.player.ash).toBe(2);
+  });
   test('into a pit destroys, into a wall does nothing', () => {
     expect(play(scene('######\n#@h^.#\n######'), move(E)).ev).toContainEqual(expect.objectContaining({ type: 'enemyDeath', cause: 'pit' }));
     const wall = play(scene('####\n#@h#\n####'), move(E));
@@ -163,7 +179,7 @@ describe('shoving', () => {
   test('fliers cross pits, and wraiths go into walls', () => {
     expect(play(scene('######\n#@m^.#\n######'), move(E)).s.enemies).toHaveLength(1);
     const s = play(scene('#######\n#.....#\n#@wo..#\n#.....#\n#######'), move(E)).s;
-    expect(who(s, 'wraith')).toMatchObject({ x: 3, y: 2 });
+    expect(who(s, 'wraith')!.x).toBeGreaterThan(3);
   });
 });
 
@@ -313,7 +329,7 @@ describe('bestiary', () => {
       s.enemies = [{ ...s.enemies[0]!, kind }];
       s.player.hp = s.player.maxHp = 99; s.player.shutterOpen = false; s.floor.gatherIn = 999;
       const seen: string[] = [];
-      for (let i = 0; i < 30; i++) { s = play(s, wait).s; seen.push(`${s.enemies[0]!.x},${s.enemies[0]!.y}`); }
+      for (let i = 0; i < 45; i++) { s = play(s, wait).s; seen.push(`${s.enemies[0]!.x},${s.enemies[0]!.y}`); }
       for (let i = 3; i < seen.length; i++) {
         const jitter = seen[i] === seen[i - 2] && seen[i - 1] === seen[i - 3] && seen[i] !== seen[i - 1];
         expect(jitter, `${kind} ${k}: ${seen.join(' ')}`).toBe(false);
@@ -328,6 +344,7 @@ describe('bosses', () => {
   const garden = '###########\n#G.......G#\n#....X....#\n#.........#\n#.........#\n#....@....#\n#G.......G#\n#...E.....#\n###########';
   test('the Sexton warns, then raises husks from dark graves only', () => {
     let s = scene(garden, { boss: true, dir: S });
+    who(s, 'sexton')!.hp--;
     const first = play(s, wait);
     expect(first.ev).toContainEqual(expect.objectContaining({ type: 'enemySpecial', name: 'toll' }));
     s = first.s;
@@ -336,6 +353,34 @@ describe('bosses', () => {
     const raised = r.s.enemies.filter((e) => e.kind === 'husk');
     expect(raised).toHaveLength(2);
     expect(raised.some((e) => e.x === 1 && e.y === 6)).toBe(false);
+  });
+  test('until he is hurt the Sexton raises one husk at a time and never strikes', () => {
+    let s = scene(garden, { boss: true, dir: S, open: false }), raised = 0;
+    for (let i = 0; i < 25; i++) {
+      const r = play(s, wait);
+      raised = Math.max(raised, r.ev.filter((e) => e.type === 'enemySpawn').length);
+      expect(r.ev.some((e) => e.type === 'enemyWindup' && e.id === who(s, 'sexton')!.id)).toBe(false);
+      s = r.s;
+      s.player.hp = 5;
+    }
+    expect(raised).toBe(1);
+  });
+  test('a servant shoved into its keeper hurts him', () => {
+    const s = scene('########\n#@h..X.#\n########', { boss: true });
+    expect(who(play(s, move(E)).s, 'sexton')!.hp).toBe(4);
+  });
+  test('a keeper who falls while you stand in the dark leaves a shade; three shades are dusk', () => {
+    const kill = (c: string, index: number, shades: number, open: boolean): GameState => {
+      const s = scene(`########\n#.${c}@...#\n########`, { boss: true, dir: E, open, index });
+      s.enemies[0]!.hp = 1; s.shades = shades;
+      return play(s, move(W)).s;
+    };
+    expect(kill('X', 4, 0, false).shades).toBe(1);
+    expect(kill('X', 4, 0, true).shades).toBe(0);
+    expect(kill('X', 4, 0, false).ending).toBeNull();
+    expect(kill('D', 12, 2, false).ending).toBe('dusk');
+    expect(kill('D', 12, 2, true).ending).toBe('dawn');
+    expect(kill('D', 12, 1, false).ending).toBe('dawn');
   });
   test('hurt, the Sexton sinks into a dark grave; with every grave lit he cannot', () => {
     const near = garden.replace('#....X....#', '#.........#').replace('#....@....#', '#...X@....#');
