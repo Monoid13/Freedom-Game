@@ -78,9 +78,9 @@ leave nothing standing, to light every brazier, or to reach the stair. Par is th
 | eclipse | 2 | No light but a flare survives near it. Moves every other turn. |
 | snuffer | 1 | Ignores you and puts out braziers, whose light does not hold it. |
 | wraith | 2 | Passes through walls and pillars; pits do not hold it. Strikes for 2. |
-| **The Sexton** | 5 | Until first hurt he raises one husk at a time and never strikes: shove it into him, or let him come and strike in the dark. Then two husks and an arc for 1. Every wound sends him to the farthest dark grave. |
+| **The Sexton** | 4 | Until first hurt he raises one husk at a time and never strikes: shove it into him, or let him come and strike in the dark. Then two husks and an arc for 1. Every wound sends him to the farthest dark grave. |
 | **The Twin Saints** | 6 each | Light on both holds only the nearer, and the free one grows wrathful. |
-| **The Drowned Sun** | 18 | Burns rows and columns, then diagonals, for 2. At high tide light frees and darkness holds. |
+| **The Drowned Sun** | 20 | Burns rows and columns, then diagonals, for 2. At high tide light frees and darkness holds. |
 
 ## Lanterns (starting characters)
 - **Hooded** — a 90 degree cone, 4 tiles deep.
