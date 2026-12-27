@@ -363,7 +363,7 @@ function gather(c: Ctx): void {
   c.ev.push({ type: 'gathering' });
   c.bits = lightBits(s);
   const spots = gatherSpots(s, c.bits).slice(0, 4);
-  if (spots.length && s.enemies.length < 16) {
+  if (spots.length && s.enemies.length < K.GATHER_CROWD) {
     const roll = hash(`${s.rng}/${count}`);
     s.rng = roll;
     raise(c, count === 4 && !f.boss ? 'eclipse' : count > 5 && count % 3 === 0 ? { cloister: 'lurcher', cistern: 'brute', undersun: 'wraith' }[f.stratum] as EnemyKind : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!);

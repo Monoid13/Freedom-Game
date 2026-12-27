@@ -52,7 +52,7 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('long_shove', 'rare', 'Grinding Stone', 'A creature you shove deals 1 damage to every creature it slides past.', 'It takes the edge off everything.'),
   relic('glass_heart', 'cursed', 'Glass Heart', 'Your blade deals 1 more damage. So does every blow that lands on you. Nothing heals you.', 'Clear all the way through.'),
   relic('blind_saint', 'cursed', 'Lidless Saint', 'Your shutter cannot be closed. Your lantern burns no oil and reaches 2 tiles further.', 'She asked never to miss anything.'),
-  relic('crow_tithe', 'cursed', 'Crow Tithe', 'You are offered 1 more boon after each floor. Each floor holds 2 more husks.', 'They bring gifts. They bring friends.'),
+  relic('crow_tithe', 'cursed', 'Crow Tithe', 'You are offered 1 more boon after each floor. Two husks join each floor, or take the place of others if it is full.', 'They bring gifts. They bring friends.'),
 ]);
 
 const tool = (id: string, name: string, charges: number, targeting: ToolInfo['targeting'], range: number, text: string): [string, ToolInfo] =>
@@ -89,7 +89,7 @@ export const OMENS: Record<string, OmenInfo> = Object.fromEntries([
 
 export const LANTERNS: Record<LanternId, LanternInfo> = {
   hooded: { id: 'hooded', name: 'Hooded Lantern', text: 'A cone ahead of you, one quarter of the circle, 4 tiles deep.' },
-  bullseye: { id: 'bullseye', name: 'Bullseye', text: 'A beam one tile wide and 9 tiles long.' },
+  bullseye: { id: 'bullseye', name: 'Bullseye', text: 'A beam one tile wide and 9 tiles long. You begin with 1 more heart.' },
   votive: { id: 'votive', name: 'Votive', text: 'A circle of 2 tiles all around you. It burns oil only every other turn, and closing it does not hasten the Gathering. You begin with 1 more heart.' },
   janus: { id: 'janus', name: 'Janus Lamp', text: 'Two cones, ahead and behind, 3 tiles deep. Your sides are always dark. You begin with 1 less heart.' },
 };

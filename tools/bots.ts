@@ -139,7 +139,7 @@ function pickOffer(s: GameState, r: Rng): Action {
 
 export interface RunLog {
   bot: BotName; lantern: LanternId; seed: string; won: boolean; floor: number; killedBy: string | null; turns: number; ms: number; steps: number;
-  floors: { index: number; turns: number; hp: number; oil: number; ash: number; closed: number; gatherings: number; omen: string | null; hurtBy: Record<string, number> }[];
+  floors: { index: number; turns: number; hp: number; oil: number; ash: number; closed: number; gatherings: number; omen: string | null; cast: number; crowd: number; hurtBy: Record<string, number> }[];
   relics: string[]; tools: string[]; stalled: boolean; stats: GameState['stats']; actions: Record<string, number>; causes: Record<string, number>; shades: number;
 }
 
@@ -149,7 +149,7 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
   if (gift) s.player.relics.push(gift);
   const floors: RunLog['floors'] = [], tools = new Set<string>(), relics = new Set<string>(), actions: Record<string, number> = {}, t0 = performance.now();
   const causes: Record<string, number> = {};
-  let closed = 0, hurtBy: Record<string, number> = {}, visited = -1;
+  let cast = s.enemies.length, crowd = cast, closed = 0, hurtBy: Record<string, number> = {}, visited = -1;
   while (s.phase !== 'dead' && s.phase !== 'won' && s.stats.turns < maxTurns && steps < 3 * maxTurns) {
     let a: Action;
     if (s.phase !== 'play') a = pickOffer(s, r);
@@ -172,9 +172,11 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
     if (left) compass.visits.clear();
     if (left || res.state.phase === 'dead' || res.state.phase === 'won') {
       const p = res.state.player, f = res.state.floor;
-      floors.push({ index: f.index, turns: f.turn, hp: p.hp, oil: p.oil, ash: p.ash, closed, gatherings: f.gatherings, omen: f.omen, hurtBy });
+      floors.push({ index: f.index, turns: f.turn, hp: p.hp, oil: p.oil, ash: p.ash, closed, gatherings: f.gatherings, omen: f.omen, cast, crowd, hurtBy });
       closed = 0; hurtBy = {};
     }
+    if (res.state.floor.index !== s.floor.index) { cast = res.state.enemies.length; crowd = cast; }
+    crowd = Math.max(crowd, res.state.enemies.length);
     s = res.state;
     for (const t of s.player.tools) tools.add(t.id);
     for (const id of s.player.relics) relics.add(id);

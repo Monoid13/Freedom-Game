@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { creatureStates, newRun, step } from '../../src/core/index';
+import { CROWD } from '../../src/core/config';
 import { OMENS } from '../../src/core/data';
 import { isSolvable, makeFloor } from '../../src/core/gen';
 
@@ -22,5 +23,16 @@ describe('generation', () => {
       expect(Object.keys(creatureStates(s))).toHaveLength(enemies.length);
     }
     expect(names.size).toBe(27);
+  });
+  test('a floor never opens with a crowd, whatever is added to it', () => {
+    for (let index = 1; index <= 11; index++) {
+      for (const omen of ['', ...Object.keys(OMENS)]) {
+        for (let i = 0; i < 4; i++) {
+          const { enemies } = makeFloor({ seed: `crowd${i}`, index, omen: omen || null, vigil: 8, lantern: 'hooded', relics: ['crow_tithe'], locked: [], nextId: 1 });
+          expect(enemies.length).toBeLessThanOrEqual(CROWD);
+          if (omen === 'pilgrim' && index % 4) expect(enemies.length).toBeGreaterThanOrEqual(5);
+        }
+      }
+    }
   });
 });
