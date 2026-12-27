@@ -3,13 +3,14 @@
  * One tile is 100 units. Silhouette first: each must be told apart at 48 px as a flat shape.
  */
 import type { EnemyKind } from '../../core/index';
+import { NEWCOMERS } from './newcomers';
 import { type Ink, circle, darker, ellipse, hem, lighter } from './ink';
 
 export type Pose = 'idle' | 'windup';
-type Draw = (k: Ink, wind: boolean) => void;
+export type Draw = (k: Ink, wind: boolean) => void;
 
 /** Three hooked fingers opening along +x. */
-function claw(k: Ink, x: number, y: number, rot: number, s: number, color: string, nail = '#e8d9b8'): void {
+export function claw(k: Ink, x: number, y: number, rot: number, s: number, color: string, nail = '#e8d9b8'): void {
   k.at(x, y, rot, s, () => {
     for (const a of [-0.55, 0, 0.55]) {
       k.c.save();
@@ -521,6 +522,7 @@ const drownedSun: Draw = (k, wind) => {
 export const CREATURES: Record<EnemyKind, Draw> = {
   husk, lurcher, moth, cantor, brute, eclipse, snuffer, wraith,
   sexton, saintA: saint(true), saintB: saint(false), drownedSun,
+  ...NEWCOMERS,
 };
 
 export const isBoss = (kind: EnemyKind): boolean =>
