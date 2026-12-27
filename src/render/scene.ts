@@ -2,12 +2,13 @@
 import type { Enemy, EnemyKind, GameEvent, GameState, Vec } from '../core/index';
 import { computeLight, creatureStates, isInverted } from '../core/index';
 import { FLAME_AT, type View } from './art/bearers';
+import { isBoss } from './art/creatures';
 import { approach, clamp01, inOut, lerp, outCubic, thrust, turn } from './easing';
 import { hash2 } from './noise';
 import { PALETTES } from './palette';
 import { Particles } from './particles';
 import { FX } from './shaders';
-import { type Cue, endOf, schedule } from './timeline';
+import { BOSS, type Cue, endOf, schedule, slideMs, tilesBetween } from './timeline';
 
 /** Where feet stand inside a tile. */
 export const FOOT = 0.8;
@@ -22,6 +23,8 @@ export interface Actor {
   x: number; y: number;
   fromX: number; fromY: number; toX: number; toY: number;
   moveAt: number; moveDur: number; hop: number;
+  /** Thrown across the floor: keeps its speed until it hits. 2 = something breaks when it arrives. */
+  slide: 0 | 1 | 2;
   stone: number; stoneTo: number;
   held: boolean;
   lit: number; litTo: number;
@@ -35,7 +38,25 @@ export interface Actor {
   seed: number;
 }
 
-export interface Ghost { kind: EnemyKind; x: number; y: number; flip: number; stone: boolean; at: number; dur: number; pit: boolean; seed: number; wind: boolean; lit: number }
+export interface Ghost { kind: EnemyKind; x: number; y: number; flip: number; stone: boolean; at: number; dur: number; pit: boolean; seed: number; wind: boolean; lit: number;
+  /** Goes down into the earth instead of falling to ash. */
+  bury: boolean }
+
+export type ShowKind = 'enter' | 'emerge' | 'change' | 'mourn' | 'death';
+
+/** A long boss sequence. It only decorates: what the rules say is on the board at once. */
+export interface Show {
+  what: ShowKind; id: number; kind: EnemyKind;
+  /** Tile it plays on. */
+  x: number; y: number;
+  at: number; dur: number;
+  /** Next moment to emit, and how many of its turning points have passed. */
+  tick: number; beat: number;
+  color: readonly [number, number, number];
+}
+
+export const bossColor = (k: EnemyKind): readonly [number, number, number] =>
+  k === 'sexton' ? [1.35, 0.78, 0.3] : k === 'saintA' ? [1.5, 1.1, 0.5] : k === 'saintB' ? [0.65, 0.9, 1.5] : [1.6, 0.5, 0.16];
 
 export interface Bearer {
   x: number; y: number; fromX: number; fromY: number; toX: number; toY: number;
@@ -49,6 +70,8 @@ export interface Bearer {
 }
 
 const NEVER = -1e9;
+/** What is left of an entrance once the player acts, in ms. */
+const HURRY = 160;
 const angleOf = (dir: number): number => (dir - 1) * Math.PI * 0.5;
 
 export class Scene {
@@ -64,7 +87,7 @@ export class Scene {
   now = 0;
   /** Seconds of the last step, for eased values. */
   dt = 0;
-  /** RGBA per tile: lit, lantern, predicted, darkness. */
+  /** RGBA per tile: lit, lantern, predicted, occupied. */
   mask = new Uint8Array(4);
   maskDirty = true;
   boardDirty = true;
@@ -74,6 +97,8 @@ export class Scene {
   reveal = 1;
   shake = 0;
   flash = 0;
+  /** The moment the stair opens: a ring of warm light runs through the room and into the windows. */
+  wave: { x: number; y: number; at: number } | null = null;
   flashColor: readonly [number, number, number] = [1, 0, 0];
   reducedMotion = false;
   /** Lit braziers by id with the time they caught, for the flare-up. */
@@ -81,6 +106,8 @@ export class Scene {
   slashAt = NEVER;
   readonly slash = { x: 0, y: 0, a: 0 };
   readonly rings: { x: number; y: number; at: number; dur: number; r: number; color: readonly [number, number, number] }[] = [];
+
+  readonly shows: Show[] = [];
 
   private cues: Cue[] = [];
   private cueAt = 0;
@@ -108,9 +135,11 @@ export class Scene {
     this.actors.clear();
     this.ghosts.length = 0;
     this.rings.length = 0;
+    this.shows.length = 0;
     this.fx.clear();
     this.brazierAt.clear();
     this.shake = this.flash = 0;
+    this.wave = null;
     this.slashAt = NEVER;
     const n = state.floor.width * state.floor.height * 4;
     this.mask = new Uint8Array(n);
@@ -131,9 +160,14 @@ export class Scene {
     if (!old || enter >= 0 || old.floor.width !== state.floor.width || old.floor.height !== state.floor.height || old.seed !== state.seed) {
       this.reset(state);
       this.reveal = 0;
+      if (enter >= 0 && state.floor.boss) {
+        for (const a of this.actors.values()) if (isBoss(a.kind)) this.show('enter', a.id, a.kind, a.x, a.y, BOSS.enterAfter, this.reducedMotion ? 500 : BOSS.enter);
+      }
       return;
     }
     this.finish();
+    // The player has moved on, and so must whoever was making an entrance.
+    for (const w of this.shows) if (w.what === 'enter') w.at = Math.min(w.at, this.now + HURRY - w.dur);
     this.state = state;
     this.cues = schedule(events);
     this.cueAt = 0;
@@ -210,7 +244,7 @@ export class Scene {
 
   private makeActor(e: Enemy): Actor {
     return {
-      id: e.id, kind: e.kind, x: e.x, y: e.y, fromX: e.x, fromY: e.y, toX: e.x, toY: e.y, moveAt: NEVER, moveDur: 1, hop: 0,
+      id: e.id, kind: e.kind, x: e.x, y: e.y, fromX: e.x, fromY: e.y, toX: e.x, toY: e.y, moveAt: NEVER, moveDur: 1, hop: 0, slide: 0,
       stone: 0, stoneTo: 0, held: false, lit: 0, litTo: 0, wind: e.windup !== null, windAt: NEVER, windTiles: e.windup?.tiles ?? [],
       flip: e.dir === 3 ? -1 : e.dir === 1 ? 1 : hash2(e.id, 3) < 0.5 ? -1 : 1,
       lungeAt: NEVER, lungeX: 0, lungeY: 0, hitAt: NEVER, spawnAt: this.now, sinkAt: NEVER, hp: e.hp, maxHp: e.maxHp,
@@ -236,6 +270,7 @@ export class Scene {
     a.moveAt = this.now;
     a.moveDur = dur;
     a.hop = hop;
+    a.slide = 0;
   }
 
   private faceTo(dir: number): void {
@@ -283,6 +318,12 @@ export class Scene {
     return this.maskTo[(Math.round(y) * f.width + Math.round(x)) * 4] ?? 0;
   }
 
+  /** 0..1, eased: does somebody stand here? */
+  crowd(x: number, y: number): number {
+    const f = this.state!.floor;
+    return this.maskNow[(y * f.width + x) * 4 + 3] ?? 0;
+  }
+
   /** Predicted light goes into the third mask channel. */
   predict(lit: readonly boolean[] | null): void {
     if (lit === this.predictKey) return;
@@ -306,6 +347,107 @@ export class Scene {
     if (this.rings.length > 16) this.rings.shift();
     this.rings.push({ x, y, at: this.now, dur, r, color });
   }
+
+  private show(what: ShowKind, id: number, kind: EnemyKind, x: number, y: number, after: number, dur: number, color = bossColor(kind)): void {
+    if (this.shows.length > 8) this.shows.shift();
+    this.shows.push({ what, id, kind, x, y, at: this.now + after, dur, tick: 0, beat: 0, color });
+  }
+
+  /** Progress of a creature's sequence, or -1 when it is not in one. An entrance that has yet to begin is at 0. */
+  showing(id: number, what: ShowKind): number {
+    for (const w of this.shows) if (w.id === id && w.what === what) return clamp01((this.now - w.at) / w.dur);
+    return -1;
+  }
+
+  arriving(id: number): boolean { const t = this.showing(id, 'enter'); return t >= 0 && t < 0.8; }
+
+  private runShows(): void {
+    for (let i = this.shows.length - 1; i >= 0; i--) {
+      const w = this.shows[i]!;
+      const t = (this.now - w.at) / w.dur;
+      if (t >= 1) { this.beats(w, 1); this.shows.splice(i, 1); continue; }
+      if (t < 0) continue;
+      this.beats(w, t);
+      if (this.now >= w.tick && !this.reducedMotion) { w.tick = this.now + 60; this.trickle(w, t); }
+    }
+  }
+
+  /** Single moments of a sequence, each once and in order, even if a slow frame jumps over them. */
+  private beats(w: Show, t: number): void {
+    const x = w.x + 0.5;
+    const y = w.y + 0.5;
+    const once = (n: number, at: number, fn: () => void): void => { if (w.beat === n && t >= at) { w.beat++; fn(); } };
+    const burst = (n: number, speed: number): void =>
+      this.fx.emit(x, y, { count: n, life: 1.1, size: 0.075, speed, lift: 1.9, gravity: 1.2, color: w.color, jitter: 0.4, z: 0.4 });
+    if (w.what === 'enter') {
+      if (w.kind === 'sexton') {
+        once(0, 0, () => { this.jolt(0.5); this.chips(x, y + 0.3, 24, 0, 6.283, 2.2); });
+        once(1, 0.4, () => { this.jolt(0.35); this.ring(x, y + 0.3, 1.6, 700, [0.5, 0.36, 0.2]); });
+        once(2, 0.82, () => { for (let k = 0; k < 3; k++) this.ring(x, y - 0.6, 1.6 + k * 1.3, 700 + k * 220, w.color); burst(30, 1.2); });
+      } else if (w.kind === 'drownedSun') {
+        once(0, 0, () => { this.jolt(0.8); this.ring(x, y + 0.3, 2.4, 1100, [0.25, 0.6, 0.6]); });
+        once(1, 0.35, () => { this.jolt(0.6); this.ring(x, y + 0.3, 3.4, 1100, [0.25, 0.6, 0.6]); });
+        once(2, 0.84, () => { this.jolt(1.1); this.ring(x, y - 0.6, 9, 1100, w.color); this.ring(x, y - 0.6, 5, 800, w.color); this.flash = 1; this.flashColor = [0.24, 0.08, 0.02]; burst(60, 2.4); });
+      } else {
+        once(0, 0.62, () => { this.jolt(0.45); this.ring(x, y + 0.3, 2, 620, w.color); this.chips(x, y + 0.3, 12, 0, 6.283, 2); burst(26, 1.5); });
+      }
+    } else if (w.what === 'emerge') {
+      once(0, 0, () => { this.jolt(0.45); this.chips(x, y + 0.3, 18, 0, 6.283, 2.2); });
+    } else if (w.what === 'mourn') {
+      once(0, 0.7, () => { this.jolt(0.7); this.ring(x, y - 0.6, 3, 800, w.color); burst(44, 1.8); });
+    } else if (w.what === 'death') {
+      if (w.kind === 'drownedSun') {
+        once(0, 0, () => { this.jolt(0.7); });
+        once(1, 0.24, () => { this.jolt(0.9); this.ring(x, y - 0.6, 2, 500, w.color); });
+        once(2, BOSS.blast, () => {
+          this.jolt(1.6);
+          this.flash = 1;
+          this.flashColor = [0.36, 0.2, 0.06];
+          for (let k = 0; k < 3; k++) this.ring(x, y - 0.6, 5 + k * 3, 900 + k * 250, w.color);
+          this.fx.emit(x, y, { mode: FX.chip, count: 70, life: 1.6, size: 0.075, speed: 4.4, lift: 3, gravity: 6, drag: 1, color: [0.9, 0.55, 0.2], jitter: 0.5, z: 0.8 });
+          burst(110, 3);
+        });
+      } else if (w.kind === 'sexton') {
+        once(0, 0, () => { this.jolt(0.9); this.ring(x, y - 0.4, 2.4, 700, w.color); });
+        once(1, 0.3, () => { this.ring(x, y - 0.4, 3.2, 900, w.color); this.chips(x, y + 0.3, 22, 0, 6.283, 2); });
+        once(2, 0.62, () => { this.ring(x, y - 0.2, 4, 1100, w.color); this.jolt(0.5); this.chips(x, y + 0.3, 26, 0, 6.283, 2.2); });
+      } else {
+        once(0, 0, () => { this.jolt(0.9); this.ring(x, y - 0.4, 3, 900, w.color); burst(50, 1.4); });
+        once(1, 0.55, () => { this.ring(x, y - 1.2, 2, 800, w.color); });
+      }
+    }
+  }
+
+  /** The steady part of a sequence. */
+  private trickle(w: Show, t: number): void {
+    const { fx } = this;
+    const x = w.x + 0.5;
+    const y = w.y + 0.5;
+    const earth = (n: number): void => {
+      fx.emit(x, y + 0.32, { mode: FX.chip, count: n, life: 0.6, size: 0.055, speed: 1.3, lift: 2.2, gravity: 8, color: [0.3, 0.22, 0.16], jitter: 0.5 });
+      fx.emit(x, y + 0.36, { count: 1, life: 0.9, size: 0.22, speed: 0.7, lift: 0.4, color: [0.17, 0.14, 0.12], alpha: 0.5, jitter: 0.5, grow: 0.25 });
+    };
+    const rising = (n: number): void => fx.emit(x, y + 0.2, { count: n, life: 1.2, size: 0.05, speed: 0.3, lift: 1.9, gravity: -0.4, color: w.color, jitter: 0.55 });
+    if (w.what === 'enter' || w.what === 'emerge') {
+      if (w.kind === 'sexton') { if (t < 0.75) earth(4); } else if (w.kind === 'drownedSun') {
+        if (t < 0.8) fx.emit(x, y + 0.3, { count: 7, life: 0.7, size: 0.06, speed: 1.6, lift: 3, gravity: 8, color: [0.3, 0.7, 0.72], alpha: 0.8, jitter: 0.7 });
+      } else if (t < 0.65) rising(4);
+    } else if (w.what === 'death') {
+      if (w.kind === 'sexton') { if (t > 0.3) earth(5); } else if (w.kind === 'drownedSun') {
+        if (t < BOSS.blast) fx.emit(x, y - 0.5, { count: 6, life: 0.6, size: 0.06, speed: 2.4, lift: 1.4, gravity: 3, color: w.color, jitter: 0.6, z: 0.4 });
+        else rising(5);
+      } else rising(8);
+    } else if (w.what === 'mourn') {
+      // The dead twin's light crosses the floor to the one that is left. x, y is the survivor; tick source is `from`.
+      const from = this.mournFrom;
+      const k = clamp01(t / 0.7);
+      if (k < 1) for (let i = 0; i < 3; i++) {
+        const q = clamp01(k + (i - 1) * 0.06);
+        fx.emit(lerp(from.x, w.x, q) + 0.5, lerp(from.y, w.y, q) + 0.4 - Math.sin(q * Math.PI) * 0.9, { count: 3, life: 0.7, size: 0.08, speed: 0.25, lift: 0.3, color: bossColor(w.kind === 'saintA' ? 'saintB' : 'saintA'), jitter: 0.12 });
+      }
+    } else rising(3);
+  }
+  private readonly mournFrom = { x: 0, y: 0 };
 
   private chips(x: number, y: number, n: number, angle = 0, spread = 6.283, speed = 2.4): void {
     this.fx.emit(x, y, { mode: FX.chip, count: n, life: 0.55, size: 0.05, speed, angle, spread, lift: 2, gravity: 9, drag: 1.5, color: STONE_CHIP, z: 0.35, jitter: 0.15 });
@@ -363,9 +505,14 @@ export class Scene {
         const a = this.actors.get(ev.target);
         const [x, y] = mid(ev.from);
         const ang = Math.atan2(dy, dx);
-        if (ev.result === 'moved' || ev.result === 'pit') {
-          if (a) this.glide(a, ev.to.x, ev.to.y, 120, 0);
-          if (a) a.flip = a.flip || 1;
+        const tiles = tilesBetween(ev.from, ev.to);
+        if (tiles) {
+          if (a) {
+            const { flip } = a;
+            this.glide(a, ev.to.x, ev.to.y, slideMs(tiles), 0);
+            a.flip = flip;
+            a.slide = ev.result === 'collide' ? 2 : 1;
+          }
           fx.emit(x, y + 0.3, { count: 12, life: 0.7, size: 0.16, speed: 1.1, angle: ang + Math.PI, spread: 1.8, lift: 0.5, color: [0.2, 0.18, 0.16], alpha: 0.55, grow: 0.22 });
           this.chips(x, y + 0.2, 5, ang + Math.PI, 1.6, 1.6);
         } else {
@@ -381,7 +528,12 @@ export class Scene {
         if (!a) break;
         const far = Math.abs(ev.to.x - ev.from.x) + Math.abs(ev.to.y - ev.from.y) > 1;
         const floats = a.kind === 'moth' || a.kind === 'eclipse' || a.kind === 'wraith' || a.kind === 'drownedSun';
-        if (far && a.sinkAt > this.now - 400) { this.glide(a, ev.to.x, ev.to.y, 0, 0); a.spawnAt = this.now; }
+        if (far && a.sinkAt > this.now - 400) {
+          this.ghosts.push({ kind: a.kind, x: a.x, y: a.y, flip: a.flip, stone: a.stone > 0.5, at: this.now, dur: 420, pit: false, seed: a.seed, wind: false, lit: a.lit, bury: true });
+          this.glide(a, ev.to.x, ev.to.y, 0, 0);
+          a.sinkAt = NEVER;
+          this.show('emerge', a.id, a.kind, ev.to.x, ev.to.y, 0, BOSS.emerge);
+        }
         else this.glide(a, ev.to.x, ev.to.y, a.kind === 'lurcher' ? 90 : 130, floats ? 0 : a.kind === 'brute' ? 0.05 : 0.13);
         if (a.kind === 'brute' || a.kind === 'sexton') { fx.emit(ev.to.x + 0.5, ev.to.y + 0.8, { count: 5, life: 0.5, size: 0.13, speed: 0.8, lift: 0.3, color: [0.2, 0.18, 0.16], alpha: 0.5, grow: 0.2 }); this.jolt(0.12); }
         break;
@@ -448,11 +600,11 @@ export class Scene {
       case 'enemyDeath': {
         const a = this.actors.get(ev.id);
         const [x, y] = mid(ev.at);
-        const boss = ev.kind === 'sexton' || ev.kind === 'saintA' || ev.kind === 'saintB' || ev.kind === 'drownedSun';
+        const boss = isBoss(ev.kind);
         const stone = a ? a.stone > 0.5 : false;
         if (a) {
           if (this.ghosts.length > 24) this.ghosts.shift();
-          this.ghosts.push({ kind: a.kind, x: a.toX, y: a.toY, flip: a.flip, stone, at: this.now, dur: boss ? 1700 : ev.cause === 'pit' ? 420 : 480, pit: ev.cause === 'pit', seed: a.seed, wind: a.wind, lit: a.lit });
+          this.ghosts.push({ kind: a.kind, x: a.toX, y: a.toY, flip: a.flip, stone, at: this.now, dur: boss ? BOSS.death : ev.cause === 'pit' ? 420 : 480, pit: ev.cause === 'pit', seed: a.seed, wind: a.wind, lit: a.lit, bury: ev.kind === 'sexton' });
           this.actors.delete(ev.id);
         }
         if (ev.cause === 'pit') {
@@ -462,7 +614,14 @@ export class Scene {
           fx.emit(x, y, { count: boss ? 90 : 22, life: boss ? 1.7 : 0.9, size: 0.07, speed: 1.1, lift: 1.7, gravity: -0.7, color: EMBER, jitter: boss ? 0.6 : 0.3, z: 0.3 });
           fx.emit(x, y, { mode: FX.leaf, count: boss ? 60 : 14, life: 1.3, size: 0.06, speed: 0.7, lift: 1, gravity: 0.6, color: ASH, jitter: 0.3, z: 0.4 });
         }
-        if (boss) { this.jolt(1.3); this.ring(x, y, 4, 900, [1.4, 0.8, 0.35]); }
+        if (boss) {
+          this.show('death', ev.id, ev.kind, ev.at.x, ev.at.y, 0, BOSS.death);
+          for (const o of this.actors.values()) if (isBoss(o.kind)) {
+            this.mournFrom.x = ev.at.x;
+            this.mournFrom.y = ev.at.y;
+            this.show('mourn', o.id, o.kind, o.toX, o.toY, 250, BOSS.change);
+          }
+        }
         break;
       }
       case 'enemySpawn': {
@@ -518,6 +677,14 @@ export class Scene {
         this.chips(x, y, 16, 0, 6.283, 2.2);
         fx.emit(x, y, { count: 30, life: 1.4, size: 0.06, speed: 0.4, lift: 1.7, color: [1.6, 1.1, 0.5], jitter: 0.4 });
         this.jolt(0.4);
+        const all = this.state!.floor.braziers.filter((b) => b.lit);
+        // It starts at the fire that did it, and every other fire answers.
+        const last = all.reduce<(typeof all)[number] | null>((a, b) => (!a || (this.brazierAt.get(b.id) ?? -1) > (this.brazierAt.get(a.id) ?? -1) ? b : a), null);
+        const from = last ?? ev.at;
+        this.wave = { x: from.x + 0.5, y: from.y + 0.5, at: this.now };
+        for (const b of all) {
+          fx.emit(b.x + 0.5, b.y + 0.4, { count: 14, life: 1.1, size: 0.07, speed: 0.9, lift: 2.4, gravity: 0.5, color: EMBER, jitter: 0.2, z: 0.3 });
+        }
         break;
       }
       case 'pickup': {
@@ -571,6 +738,7 @@ export class Scene {
     switch (ev.name) {
       case 'sink':
         if (a) a.sinkAt = this.now;
+        this.jolt(0.4);
         this.fx.emit(x, y + 0.3, { mode: FX.chip, count: 24, life: 0.7, size: 0.06, speed: 1.8, lift: 2.4, gravity: 8, color: [0.3, 0.22, 0.16], jitter: 0.4 });
         break;
       case 'toll':
@@ -585,10 +753,32 @@ export class Scene {
         this.ring(x, y - 0.6, 1.8, 600, [1.4, 0.5, 0.2]);
         this.fx.emit(x, y, { count: 40, life: 1, size: 0.08, speed: 1.6, lift: 2, color: [1.7, 0.6, 0.2], jitter: 0.4 });
         this.jolt(0.7);
+        if (a) this.show('change', a.id, a.kind, a.toX, a.toY, 0, BOSS.change);
+        break;
+      case 'gutter': {
+        // The boss drinks a fire: its light runs along the floor to whoever took it.
+        for (let i = 0; i < 5; i++) this.fx.emit(x, y - 0.3, { count: 5, life: 0.4 + i * 0.12, size: 0.07, speed: 0.4, lift: 1.4, color: EMBER, jitter: 0.5 });
+        this.ring(x, y - 0.5, 1, 420, [1.3, 0.62, 0.2]);
+        break;
+      }
+      case 'shade': {
+        // A dying keeper's shade crosses to the bearer.
+        const p = this.player;
+        for (let i = 0; i <= 12; i++) {
+          const q = i / 12;
+          this.fx.emit(lerp(x, p.toX + 0.5, q), lerp(y, p.toY + 0.5, q) - 0.3 - Math.sin(q * Math.PI) * 0.7, { count: 4, life: 0.5 + q * 1.1, size: 0.075, speed: 0.2, lift: 0.4, color: [0.7, 0.5, 1.5], jitter: 0.14 });
+        }
+        this.ring(p.toX + 0.5, p.toY + 0.5, 1.2, 900, [0.7, 0.5, 1.5]);
+        return;
+      }
+      case 'crumble': this.chips(x, y, 22, 0, 6.283, 1.6); return;
+      case 'tideTurning':
+        for (let i = 0; i < 3; i++) this.ring(x, y - 0.6, 1.4 + i, 500 + i * 240, isInverted(this.state!) ? [1.4, 0.8, 0.3] : [0.4, 1.2, 1.1]);
         break;
       case 'highTide': case 'lowTide':
         this.ring(x, y - 0.6, 9, 1000, ev.name === 'highTide' ? [0.4, 1.2, 1.1] : [1.4, 0.8, 0.3]);
         this.ring(x, y - 0.6, 6, 800, ev.name === 'highTide' ? [0.4, 1.2, 1.1] : [1.4, 0.8, 0.3]);
+        if (a) this.show('change', a.id, a.kind, a.toX, a.toY, 0, BOSS.change, ev.name === 'highTide' ? [0.4, 1.3, 1.15] : [1.5, 0.8, 0.3]);
         this.flash = 1;
         this.flashColor = ev.name === 'highTide' ? [0.03, 0.2, 0.2] : [0.25, 0.12, 0.03];
         this.jolt(1.1);
@@ -598,6 +788,25 @@ export class Scene {
         this.ring(x, y - 0.4, 1.6, 600, [1.2, 0.55, 0.3]);
     }
     if (a && ev.name !== 'sink') a.hitAt = this.now - 60;
+  }
+
+  /** Sparks and grit behind a sliding creature, and the blow when it stops. */
+  private grindAlong(a: Actor, m: number): void {
+    const x = a.x + 0.5;
+    const y = a.y + 0.78;
+    const back = Math.atan2(a.fromY - a.toY, a.fromX - a.toX);
+    if (m < 1) {
+      this.fx.emit(x, y, { mode: FX.chip, count: 2, life: 0.4, size: 0.04, speed: 1.8, angle: back, spread: 1.2, lift: 1.5, gravity: 8, color: STONE_CHIP, jitter: 0.15 });
+      this.fx.emit(x, y, { count: 1, life: 0.7, size: 0.15, speed: 0.5, angle: back, spread: 1, lift: 0.3, color: [0.2, 0.18, 0.16], alpha: 0.5, jitter: 0.2, grow: 0.25 });
+      if (a.stone > 0.5) this.fx.emit(x, y, { count: 1, life: 0.3, size: 0.045, speed: 2.2, angle: back, spread: 0.9, lift: 0.8, gravity: 5, color: EMBER, jitter: 0.1 });
+      return;
+    }
+    const far = Math.abs(a.toX - a.fromX) + Math.abs(a.toY - a.fromY);
+    const hard = a.slide === 2 ? 1 : 0.45;
+    a.slide = 0;
+    this.chips(x - Math.cos(back) * 0.4, y - 0.3 - Math.sin(back) * 0.4, 8 + hard * 12, back, 2.4);
+    this.jolt((0.3 + Math.min(5, far) * 0.08) * hard + 0.1);
+    if (hard === 1) this.ring(x - Math.cos(back) * 0.4, y - 0.3 - Math.sin(back) * 0.4, 0.9, 280, [0.9, 0.7, 0.45]);
   }
 
   private lungePlayer(dx: number, dy: number): void {
@@ -638,8 +847,10 @@ export class Scene {
     p.flame += ((p.deadAt > NEVER ? 0 : p.open ? 1 : 0) - p.flame) * approach(p.deadAt > NEVER ? 4 : 18, dt);
     for (const a of this.actors.values()) {
       const m = a.moveDur > 0 ? clamp01((this.now - a.moveAt) / a.moveDur) : 1;
-      a.x = lerp(a.fromX, a.toX, inOut(m));
-      a.y = lerp(a.fromY, a.toY, inOut(m));
+      const at = a.slide ? m : inOut(m);
+      a.x = lerp(a.fromX, a.toX, at);
+      a.y = lerp(a.fromY, a.toY, at);
+      if (a.slide) this.grindAlong(a, m);
       const step = dt * 4.6;
       a.stone = a.stoneTo > a.stone ? Math.min(1, a.stone + step) : Math.max(0, a.stone - step * 1.2);
       a.lit += (a.litTo - a.lit) * approach(16, dt);
@@ -651,9 +862,21 @@ export class Scene {
     this.reveal = this.reducedMotion ? Math.min(1, this.reveal + dt * 5) : Math.min(1, this.reveal + dt * (0.25 + this.reveal * 1.5));
     this.shake *= Math.exp(-dt * 11);
     this.flash *= Math.exp(-dt * 7);
+    this.runShows();
+    this.occupy(s);
     this.easeMask(dt);
     this.ambientFx(dt, s);
     this.fx.update(dt);
+  }
+
+  /** Tell the shader where somebody stands, so that nothing tall hides them. */
+  private occupy(s: GameState): void {
+    const { width: w, height: h } = s.floor;
+    const to = this.maskTo;
+    for (let i = 3; i < to.length; i += 4) to[i] = 0;
+    const at = (x: number, y: number): void => { if (x >= 0 && y >= 0 && x < w && y < h) to[(Math.round(y) * w + Math.round(x)) * 4 + 3] = 1; };
+    for (const a of this.actors.values()) at(a.toX, a.toY);
+    at(this.player.toX, this.player.toY);
   }
 
   private easeMask(dt: number): void {

@@ -12,19 +12,6 @@ One table per development round, appended after each worker's round.
 | 2026-12-27 | Lead | Web search for the title found no existing game of that name | Title: Vesperstone | Names both halves of the rule: evening light and stone |
 | 2026-12-27 | Lead | Three workers start at once | Freeze `src/core/types.ts` as the contract before any feature work | Renderer, UI and simulation can be built in parallel and meet cleanly |
 
-## Round 1 — Worker B: rendering and sound
-
-| Date | Agent | Data | Decision | Reasoning |
-|---|---|---|---|---|
-| 2026-12-27 | Worker B | Sampled floor luminance on 6 boards in 3 strata (25 lit, 228 dark tiles; tiles beside the bearer or behind tall props left out): dimmest lit 54/255, brightest dark 50/255; at least 12 apart within each of the 5 boards that had lit samples | Smooth light is gated by the rules' own tile map and keeps a floor of brightness, plus an engraved outline on the border | Pretty light may never contradict who is stone |
-| 2026-12-27 | Worker B | First pass sampled the map bilinearly and drew diagonal borders between tiles | Sharpen the sampling so that the border follows tile edges with small round corners | The player has to count tiles, not guess at curves |
-| 2026-12-27 | Worker B | Full-screen red on a hit hid the board for about 100 ms in frame captures | Damage colour only at the screen's edge, at 40% of the first strength; none with reduced motion | The next decision is made while the effect still plays |
-| 2026-12-27 | Worker B | 512 angles x 12 lights = 6144 shadow fragments a frame, solved exactly per angle | One-dimensional shadow maps instead of marching every pixel | Soft shadows from many lights at a price an integrated GPU can pay |
-| 2026-12-27 | Worker B | Software GL at 1366x768: high 212 ms, low 58 ms a frame; Worker C had measured low as no faster than high | Low draws the lit scene at 0.62 scale, with cheaper shaders, two bloom steps and no reflections; never under 38 px a tile | A cheap path has to be cheap where it is needed, and still readable on a phone |
-| 2026-12-27 | Worker B | 57 effects rendered offline: first pass scattered from -13 to -46 dBFS peak; after trims all within 1 dB of target, worst-case pile-up peaks at -3.9 dBFS with no clipped sample | Per-sound trims from measurement, then limiter and soft ceiling | The bench cannot listen, so levels are set by numbers |
-| 2026-12-27 | Worker B | A test with 16 events in one turn dropped the player's own hurt sound at the cap of 9 | Three ranks of sounds; life-and-death ones are never dropped | Sound has to carry the most important fact of the turn |
-| 2026-12-27 | Worker B | Turn timeline tested with 14 creatures moving twice: ends within 340 ms | Creatures act together after the player's deed; a new input fast-forwards the rest | Input is never blocked by animation |
-
 ## Round 1 — Worker A: core simulation
 
 Runs are from `npm run balance` at vigil 0 unless noted. "Lookahead" searches 5 actions deep and keeps 8 lines; "naive" looks one move ahead.
@@ -40,3 +27,63 @@ Runs are from `npm run balance` at vigil 0 unless noted. "Lookahead" searches 5 
 | 2026-12-27 | Worker A | Vigil 8: lookahead 10/80 (12.5%) | Keep the eight vigil rules as they are | Hard, still winnable; Votive suffers most there (1 of 20) |
 | 2026-12-27 | Worker A | Exhaustive search of tutorial floors 1-4 (all reachable states) | Each lesson is a small locked puzzle | Search finds a solution, no trapped state, and no solution once the lesson's move is forbidden |
 | 2026-12-27 | Worker A | 1200 generated floors in tests; an early template left a sealed tile and hung generation, and the spawn list could run dry | Hand-drawn templates with symmetric tile groups, validated, with an open fallback | Floors read as designed and every one can be finished |
+
+## Round 1 — Worker B: rendering and sound
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-27 | Worker B | Sampled floor luminance on 6 boards in 3 strata (25 lit, 228 dark tiles; tiles beside the bearer or behind tall props left out): dimmest lit 54/255, brightest dark 50/255; at least 12 apart within each of the 5 boards that had lit samples | Smooth light is gated by the rules' own tile map and keeps a floor of brightness, plus an engraved outline on the border | Pretty light may never contradict who is stone |
+| 2026-12-27 | Worker B | First pass sampled the map bilinearly and drew diagonal borders between tiles | Sharpen the sampling so that the border follows tile edges with small round corners | The player has to count tiles, not guess at curves |
+| 2026-12-27 | Worker B | Full-screen red on a hit hid the board for about 100 ms in frame captures | Damage colour only at the screen's edge, at 40% of the first strength; none with reduced motion | The next decision is made while the effect still plays |
+| 2026-12-27 | Worker B | 512 angles x 12 lights = 6144 shadow fragments a frame, solved exactly per angle | One-dimensional shadow maps instead of marching every pixel | Soft shadows from many lights at a price an integrated GPU can pay |
+| 2026-12-27 | Worker B | Software GL at 1366x768: high 212 ms, low 58 ms a frame; Worker C had measured low as no faster than high | Low draws the lit scene at 0.62 scale, with cheaper shaders, two bloom steps and no reflections; never under 38 px a tile | A cheap path has to be cheap where it is needed, and still readable on a phone |
+| 2026-12-27 | Worker B | 57 effects rendered offline: first pass scattered from -13 to -46 dBFS peak; after trims all within 1 dB of target, worst-case pile-up peaks at -3.9 dBFS with no clipped sample | Per-sound trims from measurement, then limiter and soft ceiling | The bench cannot listen, so levels are set by numbers |
+| 2026-12-27 | Worker B | A test with 16 events in one turn dropped the player's own hurt sound at the cap of 9 | Three ranks of sounds; life-and-death ones are never dropped | Sound has to carry the most important fact of the turn |
+| 2026-12-27 | Worker B | Turn timeline tested with 14 creatures moving twice: ends within 340 ms | Creatures act together after the player's deed; a new input fast-forwards the rest | Input is never blocked by animation |
+
+## Round 1 — Worker C: interface, app shell and end-to-end tests
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-27 | Worker C | Browser tests import `src/core` and compare the page's state with `step()` after every key press, click, tap, swipe and pad button | Test input against the exact expected state, not against "something changed" | A lost, doubled or misread input fails on the turn it happens |
+| 2026-12-27 | Worker C | The renderer needs about 0.25 s to animate a turn | Hold one input while animating; a second one fast-forwards the first | Nine unpaced presses give exactly nine turns in the test |
+| 2026-12-27 | Worker C | A relic can catch the last blow, so damage >= hearts is not the same as dying; checked on more than 1500 actions | The fatal warning asks the simulation whether the run ends | A false alarm would teach players to ignore the warning |
+| 2026-12-27 | Worker C | `step()` costs about 0.03 ms | Describe what a creature will do by simulating a wait, not with separate prose rules | The description cannot drift from the rules when balance changes |
+| 2026-12-27 | Worker C | At 844x390 the board needs the full height; at 360x640 it needs the full width | Three layouts (rails, side rails with pad, stacked) chosen from the window's shape; the renderer gets the free rectangle as insets | The board keeps the scarce dimension at every size |
+| 2026-12-27 | Worker C | Software drawing at 1366x768 ran at 8 frames per second | Detail setting with an automatic step down, and covered or still scenes drawn only now and then | Slow machines stay playable and dialogs do not drain a battery |
+| 2026-12-27 | Worker C | The page is served network-first and only content-hashed files cache-first; tested offline and with a changed page | Ship the service worker | It cannot hide an update, which was the condition for having one |
+| 2026-12-27 | Worker C | Starting the lessons replaced the single saved descent | Lessons are never written to disk and the descent waits | Looking something up must not cost a run |
+| 2026-12-27 | Worker C | 13 relics and 4 tools of 40 start locked, 17 relics and 6 tools are open | Deeds add lanterns, vigils and kinds of offer, never strength; the daily opens everything | More choice for returning players, equal terms for shared scores |
+| 2026-12-27 | Worker C | On the touch screenshot the inspect card covered the tile that it described | A card opens in the half of the board that the tile is not in | Reading about a tile must not hide it |
+| 2026-12-27 | Worker C | Boss endings play for 2.3 s, and the summary covered them at once | Leave the last blow on screen for up to 2.1 s; any input skips the wait | The end of a descent should be seen, never enforced |
+| 2026-12-27 | Worker C | Core 65b89e7 sells further boons, counts the bell twice as fast in the dark and gives shades for the second ending | Show prices on the second offer, "×2" beside the bell, a banner per shade, and a first hint chalked before floor 4 | A rule the player cannot see is a trap |
+
+## Round 2 — Worker B: legibility, bosses, resources and phones
+
+| Date | Agent | Data | Decision | Reasoning |
+| --- | --- | --- | --- | --- |
+| 2026-12-27 | Worker B | The round 1 lantern sheet had put the bearer inside a glass pane, which the rules forbid; but wraiths do enter pillars and glass, and bosses covered the whole tile behind them | Furniture, brutes and bosses thin to a line drawing over any tile somebody stands on, read from an occupancy channel in the light mask | One rule covers props, wide creatures and bosses, and needs no list of special cases |
+| 2026-12-27 | Worker B | First measured run: 11 of 579 cases under 70% visible, the worst 44% (partly the probe's own error, since corrected). Now the least is 74%, the mean 96% | `node tests/visual/run.mjs` draws each figure in white and in black and counts what changes, behind and inside furniture and round every wide creature | Checks the real picture, not an estimate from bounding boxes |
+| 2026-12-27 | Worker B | 350 crowded boards: with corners and teeth alone a struck tile kept as little as 48% of its frame; with a full line, at least 78%, mean 87% | The strike frame is drawn a second time over everything; two blows on one tile are one mark, and a live one outranks a held one | The player must never lose a telegraph behind a body |
+| 2026-12-27 | Worker B | Nine or more life marks were wider than the owner's tile | Long lives wrap into two rows inside the tile | A boss no longer covers its neighbours' marks |
+| 2026-12-27 | Worker B | Frame strips of every entrance, change and ending | Sexton hauls itself out of the ground, saints come down in shafts of light and the survivor takes the dead twin's light, the Sun cracks and bursts; 1.7 s in, 2.3 s out | None of it counts as busy, and acting cuts an entrance to 0.16 s, so input never waits |
+| 2026-12-27 | Worker B | Offline levels of the eight new boss sounds before trimming: -6.8 to -21.1 dBFS peak | Trimmed by the difference to their targets; picture and sound share one set of times | The blast is scheduled for the moment it is drawn |
+| 2026-12-27 | Worker B | Longest frame script on a first floor, software GL: 372 to 571 ms before; now 24 to 45 ms at best of up to three cold starts, with single runs up to 67 ms on a busy machine | Sprites are painted a cell at a time: behind the title, then what the floor needs, then the rest in quiet frames | No single wait, and one unforeseen creature costs one cell |
+| 2026-12-27 | Worker B | Per frame before and after: 34 draw calls to 16, 942 KB of buffers to 4 KB | One batch per layer, uploading only what is used | The old buffers were re-created at full size at every switch between figures and effects |
+| 2026-12-27 | Worker B | Texture reads per pixel of the board shader, all braziers lit: mean 13 to 15, dearest 62; low quality mean 8 to 10 | Leave the lighting as it is | The cost is modest, and cutting shadow samples would show |
+| 2026-12-27 | Worker B | 50 floors: GL objects constant (13 textures, 6 framebuffers, 15 buffers), heap 3.2 to 3.4 MB. 4,500 turns: heap rises to about 4.5 MB by turn 2,000 and stays between 4.47 and 4.61 | The leak check compares after the warm-up | Nothing accumulates |
+| 2026-12-27 | Worker B | 390 px wide, 11 columns: tiles 38.4 px before, 41.5 px now | On small screens the outer wall may run off by 0.8 of a tile instead of 0.42, and painted windows and an undercroft fill the bands above and below | Larger tiles without turning the board or its directions |
+| 2026-12-27 | Worker B | The core now slides shoved creatures up to about ten tiles; the longest slide takes 230 ms and its crash still ends inside the 340 ms turn (unit test, 1 to 11 tiles) | Slides run at constant speed with grit and sparks behind them; crash, damage and sound wait for the arrival, and creatures answer after it | The commonest kill has to read as one throw and one blow |
+
+## Round 2 — Worker C: clarity, Stations, first-time help, faster browser tests
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-27 | Worker C | With the mouse on a far husk the heading said "Wait one turn" though a click walks; now checked on every tile of 4 runs, turning or not | One pure function decides what a click does and what the heading says; with nothing pointed at it reads "If you wait" | Words and deeds cannot drift apart when both come from the same answer |
+| 2026-12-27 | Worker C | Keys-only play showed only the outcome of waiting; a scripted beginner spent 33 turns shoving stone that could not move | Say what lies straight ahead, which steps hurt, and that a stuck shove spends the turn | Keyboard players get the same warning as mouse players |
+| 2026-12-27 | Worker C | A tap straight after a swipe was swallowed by the browser; found when tests ran faster | Buttons of the board act when the finger lands | A lost move is the worst fault a turn-based game can have |
+| 2026-12-27 | Worker C | Full browser run: about 15 minutes; nearly all of it drawing pixels in software | Skip draw calls except while a picture is taken, and share the tests over 4 processes: 200 to 320 s in full, 30 s for the smoke selection | Tests that are quick get run |
+| 2026-12-27 | Worker C | `app.ts` had 993 lines | Split into session, play, stage, point and pointer; the browser suite passed unchanged before anything else was altered | Each part can be read alone |
+| 2026-12-27 | Worker C | Stations cost one heart and have exact pars | Unlimited undo, no fatal-move question, nothing written to ledger or saved descent | A puzzle invites trying; caution belongs to the descent |
+| 2026-12-27 | Worker C | A scripted beginner met pits, the bell, shrines and six kinds of creature without a word | One short hint at the first meeting, once ever, gone after 6 actions, can be turned off | Help at the moment it matters, never twice |
+| 2026-12-27 | Worker C | Swapping keys can leave a command without one | Rebinding trades keys between commands; arrows, Enter and Escape are fixed | Nobody can lock themselves out |

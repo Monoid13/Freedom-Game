@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { GameEvent } from '../../src/core/index';
+import type { Enemy, EnemyKind, GameEvent } from '../../src/core/index';
 import { newRun } from '../../src/core/index';
 import type { MusicScene } from '../../src/audio/index';
 import { MAX_HITS, collect } from '../../src/audio/sfx';
+import { BOSS } from '../../src/render/timeline';
 import { softCeiling } from '../../src/audio/engine';
 import { SCORES, STEPS, layerLevel, planBar } from '../../src/audio/theory';
 
@@ -42,6 +43,24 @@ describe.each(scenes)('music for %s', (scene) => {
     const list = bars(scene);
     for (let i = 1; i < list.length; i++) {
       list[i]!.chord.forEach((n, k) => expect(Math.abs(n - list[i - 1]!.chord[k]!)).toBeLessThanOrEqual(7));
+    }
+  });
+
+  it('has a form: whole sections, rests, and no two bars worn out', () => {
+    for (const part of score.form) { expect(part.chords).toHaveLength(8); expect(part.song).toHaveLength(4); }
+    const list = bars(scene, score.form.length * 8);
+    const cells = Array.from({ length: list.length / 2 }, (_, i) => JSON.stringify([list[i * 2]!, list[i * 2 + 1]!].map((b) => b.melody.map((m) => [m.step, m.midi]))));
+    const sung = cells.filter((c) => c !== '[[],[]]');
+    for (const c of sung) expect(sung.filter((x) => x === c).length).toBeLessThanOrEqual(2);
+    for (let i = 1; i < cells.length; i++) if (cells[i] !== '[[],[]]') expect(cells[i]).not.toBe(cells[i - 1]);
+  });
+
+  it('lets no held note rub against its chord', () => {
+    const list = bars(scene);
+    for (const [i, b] of list.entries()) for (const [k, m] of b.melody.entries()) {
+      const next = b.melody[k + 1]?.step ?? STEPS + (list[i + 1]?.melody[0]?.step ?? STEPS);
+      if (next - m.step < 3) continue;
+      for (const n of b.chord) expect([1, 11]).not.toContain(Math.abs(n - m.midi) % 12);
     }
   });
 
@@ -88,5 +107,42 @@ describe('ceiling', () => {
     expect(Math.max(...c)).toBeLessThan(0.98);
     expect(c[1024]).toBe(0);
     expect(c[1024 + 512]).toBeCloseTo(0.5, 5);
+  });
+});
+
+describe('slides', () => {
+  const state = newRun({ seed: 'slide', lantern: 'hooded' }).state;
+  it('grind along and crash where they stop', () => {
+    const shove = (x: number, result: 'moved' | 'collide' | 'blocked' | 'pit'): GameEvent => ({ type: 'shove', target: 1, from: { x: 2, y: 2 }, to: { x, y: 2 }, result });
+    const ids = (e: GameEvent): string[] => collect([e], state).map((h) => h.id);
+    expect(ids(shove(8, 'collide'))).toEqual(['grind', 'crash']);
+    expect(ids(shove(2, 'collide'))).toEqual(['crash']);
+    expect(ids(shove(5, 'moved'))).toEqual(['grind', 'bump']);
+    expect(ids(shove(5, 'pit'))).toEqual(['grind']);
+    expect(ids(shove(2, 'blocked'))).toEqual(['bump']);
+    const [a, b] = collect([shove(8, 'collide')], state);
+    expect(b!.at).toBeGreaterThan(a!.at + 0.15);
+  });
+});
+
+describe('bosses', () => {
+  const state = newRun({ seed: 'boss', lantern: 'hooded' }).state;
+  const at = { x: 3, y: 3 };
+  const foe = (id: number, kind: EnemyKind): Enemy => ({ id, kind, x: 3, y: 3, hp: 5, maxHp: 5, dir: 2, windup: null, data: {} });
+  const ids = (events: GameEvent[], enemies: Enemy[]): string[] => collect(events, { ...state, enemies }).map((h) => h.id);
+  const enter: GameEvent = { type: 'floorEnter', index: 4, stratum: 'cloister', boss: true };
+
+  it('each arrive with their own sound, in time with the picture', () => {
+    for (const [kind, id] of [['sexton', 'sextonRise'], ['saintA', 'saintsDescend'], ['drownedSun', 'sunRise']] as const) {
+      const hits = collect([enter], { ...state, enemies: [foe(1, kind)] });
+      expect(hits.find((h) => h.id === id)?.at).toBeCloseTo(BOSS.enterAfter / 1000, 5);
+    }
+    expect(ids([{ ...enter, boss: false }], [foe(1, 'husk')])).toEqual(['enter']);
+  });
+
+  it('are mourned only while a twin is left', () => {
+    const death: GameEvent = { type: 'enemyDeath', id: 1, kind: 'saintA', at, cause: 'strike' };
+    expect(ids([death], [foe(2, 'saintB')])).toEqual(['saintDeath', 'mourn']);
+    expect(ids([death], [])).toEqual(['saintDeath']);
   });
 });

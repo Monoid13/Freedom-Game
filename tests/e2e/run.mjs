@@ -1,0 +1,988 @@
+/**
+ * End to end: build, serve, and play the real page in Chromium with real keys, clicks, touches and a gamepad.
+ * The simulation is imported here as well, so every input is checked against the exact state it must lead to:
+ * an input that is lost, doubled or misread fails at once. Waits are on conditions, never on time.
+ *   node tests/e2e/run.mjs [pattern]        everything whose name matches, shared out over the processor cores
+ *     --jobs 1                              one after the other, in this process
+ *     --shard 2/4                           one share of the tests, for running shares on separate machines
+ *     --smoke                               the short selection for continuous integration
+ *   DETAIL=high photographs the screens at full detail (slow in software).
+ *   The browser: CHROME_PATH if set, else Playwright's own Chromium, else the Chrome that is installed on the machine.
+ */
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { availableParallelism } from 'node:os';
+import { extname, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { build } from 'vite';
+import { playRun } from '../../tools/bots.ts';
+import { explore } from '../../tools/solve.ts';
+import { legalActions, newStation, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
+
+const require = createRequire(import.meta.url);
+/** `playwright` or `playwright-core`, from the project or installed globally. */
+const load = () => {
+  const global = execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim();
+  for (const at of ['playwright', 'playwright-core', join(global, 'playwright'), join(global, 'playwright-core')]) {
+    try { return require(at); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
+  }
+  throw new Error('End-to-end tests need the npm package playwright-core (or playwright).');
+};
+async function launch() {
+  const { chromium } = load();
+  const options = { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] };
+  if (process.env.CHROME_PATH) return chromium.launch({ ...options, executablePath: process.env.CHROME_PATH });
+  if (existsSync(chromium.executablePath())) return chromium.launch(options);
+  return chromium.launch({ ...options, channel: 'chrome' });
+}
+const root = resolve(import.meta.dirname, '../..');
+const shots = join(root, 'artifacts');
+/** Its own copy of the build, so that other work in the folder cannot change it mid-run. */
+const dist = process.env.E2E_SITE ?? join(shots, `site-${process.pid}`);
+const args = process.argv.slice(2);
+const option = (name) => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
+const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i >= 0; };
+const shard = option('--shard')?.split('/').map(Number) ?? null;
+const jobs = Number(option('--jobs') ?? Math.min(4, availableParallelism()));
+const smoke = flag('--smoke');
+const filter = args[0] ?? '';
+
+const assert = (ok, message) => { if (!ok) throw new Error(message); };
+const equal = (a, b, message) => { if (!isDeepStrictEqual(a, b)) throw new Error(`${message}\n  got      ${JSON.stringify(a)?.slice(0, 600)}\n  expected ${JSON.stringify(b)?.slice(0, 600)}`); };
+
+// ------------------------------------------------------------------ server
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+let rewrite = (_path, body) => body;
+const server = createServer((req, res) => {
+  const path = new URL(req.url, 'http://x').pathname;
+  const file = join(dist, path.endsWith('/') ? `${path}index.html` : path);
+  try {
+    const body = rewrite(path, readFileSync(file));
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(body);
+  } catch { res.writeHead(404).end(); }
+});
+
+// ------------------------------------------------------------------ a page under test
+
+const VIEWPORTS = [
+  { name: '360x640', width: 360, height: 640, touch: true },
+  { name: '844x390', width: 844, height: 390, touch: true },
+  { name: '1366x768', width: 1366, height: 768, touch: false },
+  { name: '2560x1440', width: 2560, height: 1440, touch: false },
+];
+let browser;
+let url;
+
+async function visit(view, options = {}) {
+  const context = await browser.newContext({
+    viewport: { width: view.width, height: view.height }, hasTouch: view.touch, isMobile: view.touch, reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
+  });
+  const problems = [];
+  // Drawing in software is slow, so tests about rules run with little detail. Screens are photographed in full.
+  // Computing pixels without a graphics card takes nearly all of the time, and most steps are not about the picture:
+  // the game runs in full, but its draw calls only reach the driver while a picture is taken, or when a test asks for it.
+  if (!options.drawn) await context.addInitScript(() => {
+    window.__draw = false;
+    const gl = WebGL2RenderingContext.prototype;
+    for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+      const real = gl[name];
+      gl[name] = function (...a) { if (window.__draw) { window.__drawn = true; real.apply(this, a); } };
+    }
+  });
+  if (options.init) await context.addInitScript(options.init);
+  if (!options.detail) await context.addInitScript(() => {
+    try {
+      const profile = JSON.parse(localStorage['vesperstone.profile'] ?? '{"version":2}');
+      if (profile.settings) return;
+      localStorage['vesperstone.profile'] = JSON.stringify({ ...profile, settings: { quality: 'low', motion: 'reduced' } });
+    } catch { /* storage is blocked or damaged on purpose */ }
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  page.on('pageerror', (e) => problems.push(`page error: ${e.stack}`));
+  page.on('console', (m) => {
+    if (/GL Driver Message.*ReadPixels/.test(m.text())) return; // the headless compositor copying the canvas, not the game
+    if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text()}`);
+  });
+  page.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) problems.push(`outside request: ${r.url()}`); });
+  const t = {
+    page, view, context,
+    state: () => page.evaluate(() => window.__vesper.state),
+    screen: () => page.evaluate(() => window.__vesper.screen),
+    settled: () => page.waitForFunction(() => window.__vesper?.settled),
+    on: (name) => page.waitForFunction((n) => window.__vesper?.screen === n && window.__vesper.settled, name),
+    press: (key) => page.keyboard.press(key),
+    async click(name) {
+      // Playwright does not know about inert, so look only at what is on top.
+      const layer = (await page.evaluate(() => window.__vesper.screen === 'play')) ? '.hud' : '.layers > :last-child';
+      const el = page.locator(layer).getByRole('button', { name }).first();
+      if (view.touch) await el.tap(); else await el.click();
+    },
+    async point(v) {
+      const p = await page.evaluate((q) => window.__vesper.tile(q.x, q.y), v);
+      return { x: p.x, y: p.y };
+    },
+    async shot(name) {
+      await page.waitForFunction(() => window.__vesper.ready);
+      if (!options.drawn) await page.evaluate(async () => {
+        window.__draw = true;
+        // A still scene is drawn only now and then: wait for frames that were drawn, not for frames.
+        for (let drawn = 0; drawn < 2;) {
+          window.__drawn = false;
+          await new Promise((r) => requestAnimationFrame(r));
+          if (window.__drawn) drawn++;
+        }
+      });
+      await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => !(a.effect?.target?.closest?.('.banner'))).map((a) => a.finished.catch(() => 0))));
+      await page.screenshot({ path: join(shots, `${view.name}-${name}.png`) });
+      await page.evaluate(() => { window.__draw = false; });
+      await t.fits(name);
+    },
+    /** Nothing scrolls the page, nothing is cut off, and everything meant for a finger is big enough for one. */
+    async fits(name) {
+      const bad = await page.evaluate((touch) => {
+        const out = [];
+        const d = document.documentElement;
+        if (d.scrollWidth > innerWidth || d.scrollHeight > innerHeight) out.push(`page is ${d.scrollWidth}x${d.scrollHeight}`);
+        const visible = (e) => e.offsetParent !== null && !e.closest('[inert]') && getComputedStyle(e).visibility !== 'hidden';
+        for (const e of document.querySelectorAll('.btn, .act, .offer-card, .lantern, .station, .keycap, .place, .vitals, .tutor, .card, .tip, .banner, .forecast, .sheet-body, .panel, .boss')) {
+          if (!visible(e)) continue;
+          if (e.scrollWidth > e.clientWidth + 1) out.push(`${e.className} is cut off sideways: "${e.textContent.slice(0, 40)}"`);
+          if (!e.matches('.sheet-body, .panel') && e.scrollHeight > e.clientHeight + 1) out.push(`${e.className} is cut off below: "${e.textContent.slice(0, 60)}"`);
+        }
+        const box = (e) => e.getBoundingClientRect();
+        for (const e of document.querySelectorAll('.rail > *, .pad, .card, .tip')) {
+          if (!visible(e) || e.matches('.log') || !box(e).width) continue;
+          const r = box(e);
+          if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`${e.className} is off the page`);
+        }
+        const pad = document.querySelector('.pad');
+        if (pad && visible(pad)) {
+          for (const e of document.querySelectorAll('.tutor, .rail.left .relics, .vitals, .boss')) {
+            if (!visible(e) || !e.childElementCount) continue;
+            const a = box(e), b = box(pad);
+            if (a.bottom > b.top + 1 && a.top < b.bottom && a.right > b.left && a.left < b.right) out.push(`${e.className} is under the direction pad`);
+          }
+        }
+        if (touch) for (const e of document.querySelectorAll('button, input')) {
+          if (!visible(e) || e.matches('.relic, .omen')) continue;
+          const r = box(e);
+          if (r.width && (r.width < 43.5 || r.height < 43.5)) out.push(`${e.className || e.id} "${e.textContent}" is ${r.width.toFixed()}x${r.height.toFixed()}`);
+        }
+        return out;
+      }, view.touch);
+      equal(bad, [], `${view.name} ${name}`);
+    },
+    /** Do something and insist on the exact state that the action must produce. */
+    async expectAction(action, how) {
+      const want = step(await t.state(), action).state;
+      await page.evaluate(() => { window.__before = window.__vesper.state; });
+      await how();
+      const got = await page.waitForFunction(() => window.__vesper.settled && window.__vesper.state !== window.__before && { state: window.__vesper.state }).catch((e) => { throw new Error(`nothing came of ${JSON.stringify(action)}: ${e.message}`); });
+      equal((await got.jsonValue()).state, want, `after ${JSON.stringify(action)}`);
+      return want;
+    },
+    async done() {
+      equal(problems, [], 'the browser console must stay clean');
+      await context.close();
+    },
+  };
+  await page.goto(url);
+  await t.on('title');
+  return t;
+}
+
+const DIR_KEYS = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'];
+const WASD = ['w', 'd', 's', 'a'];
+
+/** Skip the lessons and stand on floor 1. */
+async function descend(t, seed) {
+  await t.click(/^Descend/);
+  if ((await t.screen()) === 'offer') await t.click('Skip them');
+  await t.on('lantern');
+  if (seed) await t.page.fill('#seed', seed);
+  await t.click('Descend');
+  await t.on('play');
+}
+
+/** A careful, dull player: never takes damage when it can avoid it, prefers progress. Deterministic. */
+function sensible(state, turn) {
+  let best = null;
+  let bestScore = -Infinity;
+  for (const a of legalActions(state)) {
+    if (a.type === 'tool') continue;
+    const { state: s, events } = step(state, a);
+    let v = ((turn * 31 + JSON.stringify(a).length * 17 + (a.dir ?? 5) * 7) % 11) / 11;
+    for (const e of events) {
+      if (e.type === 'playerHurt') v -= 100;
+      if (e.type === 'enemyDeath') v += 6;
+      if (e.type === 'brazier' && e.lit) v += 9;
+      if (e.type === 'phase' && e.phase === 'boon') v += 50;
+    }
+    const goals = s.floor.stairsOpen ? [s.floor.stairs] : s.floor.braziers.filter((b) => !b.lit);
+    if (s.phase === 'play' && goals.length) v -= Math.min(...goals.map((g) => Math.abs(g.x - s.player.x) + Math.abs(g.y - s.player.y))) * 0.8;
+    if (threatenedTiles(s).some((q) => q.x === s.player.x && q.y === s.player.y)) v -= 20;
+    if (a.type !== 'move') v -= 1.5;
+    if (v > bestScore) { bestScore = v; best = a; }
+  }
+  return best;
+}
+
+async function pressAction(t, a, turn) {
+  if (a.type === 'move') await t.press(turn % 3 ? DIR_KEYS[a.dir] : WASD[a.dir]);
+  else if (a.type === 'face') await t.press(`Shift+${DIR_KEYS[a.dir]}`);
+  else if (a.type === 'shutter') await t.press('f');
+  else await t.press('Space');
+}
+
+/** Best-first search for the end of a lesson. */
+function solve(state) {
+  const key = (s) => JSON.stringify([s.player.x, s.player.y, s.player.dir, s.player.hp, s.player.shutterOpen, s.enemies.map((e) => [e.x, e.y, e.hp, e.dir, e.windup, e.data]), s.floor.braziers.map((b) => b.lit)]);
+  const cost = (s, turns) => {
+    const cold = s.floor.braziers.filter((b) => !b.lit);
+    const goals = cold.length ? cold : [s.floor.stairs];
+    return turns + cold.length * 12 + 2 * Math.min(...goals.map((g) => Math.abs(g.x - s.player.x) + Math.abs(g.y - s.player.y)));
+  };
+  const seen = new Set([key(state)]);
+  const buckets = [[{ s: state, path: [] }]];
+  for (let c = 0; c < buckets.length; c++) {
+    for (let node = buckets[c]?.pop(); node; node = buckets[c].pop()) {
+      for (const a of legalActions(node.s)) {
+        const r = step(node.s, a);
+        if (r.events.some((e) => e.type === 'playerHurt')) continue;
+        const path = [...node.path, a];
+        if (r.state.phase === 'won' || r.state.floor.index > state.floor.index) return path;
+        const k = key(r.state);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        (buckets[Math.max(c, cost(r.state, path.length))] ??= []).push({ s: r.state, path });
+      }
+    }
+  }
+  throw new Error(`lesson ${state.floor.index} has no solution`);
+}
+
+const edit = (t, change) => t.page.evaluate((src) => {
+  const run = JSON.parse(localStorage['vesperstone.run']);
+  new Function('s', 'run', src)(run.state, run);
+  localStorage['vesperstone.run'] = JSON.stringify(run);
+}, change);
+const reload = async (t) => { await t.page.reload(); await t.on('title'); };
+const resume = async (t, screen = 'play') => { await t.click(/^Continue/); await t.on(screen); };
+
+// ------------------------------------------------------------------ tests
+
+const tests = [];
+/** `cost` is a rough number of seconds, for sharing the work out evenly. */
+const test = (name, cost, run) => tests.push({ name, cost, run });
+/** Every way of playing once, saving, and one whole descent: about a minute and a half of work, shared over the cores. */
+const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal|a whole|keyboard focus|the operating|offline)/;
+const DESK = VIEWPORTS[2];
+/** For rules rather than looks: small, because every pixel is drawn in software here. */
+const SMALL = { name: 'small', width: 640, height: 480, touch: false };
+
+test('lessons: offered once, playable to the end with the keyboard', 45, async () => {
+  const t = await visit(SMALL);
+  await t.press('Enter');
+  await t.on('offer');
+  await t.press('Enter');
+  await t.on('play');
+  for (let floor = 1; floor <= TUTORIAL.length; floor++) {
+    const s = await t.state();
+    equal(s.floor.index, floor, 'lesson number');
+    const plan = solve(s);
+    for (const [i, a] of plan.entries()) {
+      if (floor === TUTORIAL.length && i === plan.length - 1) await pressAction(t, a, i);
+      else await t.expectAction(a, () => pressAction(t, a, i));
+    }
+  }
+  await t.on('title');
+  assert(await t.page.getByText('The lessons are done').isVisible(), 'a word on finishing');
+  await t.press('Enter');
+  await t.on('lantern');
+  await t.done();
+});
+
+test('keyboard: sixty turns match the simulation, then reload and resume exactly', 50, async () => {
+  const t = await visit(SMALL);
+  await descend(t, 'e2e keys');
+  let turns = 0;
+  for (; turns < 60 && (await t.screen()) === 'play'; turns++) {
+    const s = await t.state();
+    const a = sensible(s, turns);
+    if (step(s, a).state.phase !== 'play') break;
+    await t.expectAction(a, () => pressAction(t, a, turns));
+      }
+  assert(turns >= 24, `only ${turns} turns were played`);
+  const before = await t.state();
+  await t.press('Escape');
+  await t.click('Save and leave');
+  await t.click('Lessons');
+  await t.on('play');
+  await t.press('Space');
+  await t.press('Escape');
+  await t.click('End the lessons');
+  await t.on('title'); // the lessons do not touch the descent in progress
+  await reload(t);
+  await t.shot('title-continue');
+  await resume(t);
+  equal(await t.state(), before, 'a resumed run must be identical');
+  await t.done();
+});
+
+test('keyboard: presses during animation are neither lost nor doubled', 7, async () => {
+  const t = await visit(SMALL);
+  await descend(t, 'e2e burst');
+  const before = await t.state();
+  const plan = [];
+  let s = before;
+  for (let i = 0; i < 9; i++) {
+    const a = i % 3 === 2 ? { type: 'wait' } : { type: 'shutter' };
+    s = step(s, a).state;
+    plan.push(a);
+  }
+  for (const [i, a] of plan.entries()) await pressAction(t, a, i); // no waiting in between
+  await t.page.waitForFunction((n) => window.__vesper.settled && window.__vesper.state.stats.turns >= n, plan.length);
+  equal(await t.state(), s, 'nine quick presses are nine turns');
+  await t.done();
+});
+
+test('mouse: click to act, right click to turn, click far to walk, hover to read', 15, async () => {
+  const t = await visit(SMALL, { drawn: true }); // the one long test with every frame drawn
+  await descend(t, 'e2e mouse');
+  const { mouse } = t.page;
+  const first = await t.state();
+  const e = await t.point(first.enemies[0]);
+  await mouse.move(e.x, e.y);
+  await t.page.locator('.card', { hasText: 'If you wait' }).waitFor({ state: 'attached' });
+  const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  for (let i = 0; i < 25; i++) {
+    const s = await t.state();
+    const a = sensible(s, i);
+    if (step(s, a).state.phase !== 'play') break;
+    if (a.type !== 'move' && a.type !== 'face') { await t.expectAction(a, () => pressAction(t, a, i)); continue; }
+    const p = await t.point({ x: s.player.x + D[a.dir][0], y: s.player.y + D[a.dir][1] });
+    await t.expectAction(a, () => mouse.click(p.x, p.y, { button: a.type === 'face' ? 'right' : 'left' }));
+  }
+  await t.done();
+});
+
+test('mouse: a far click walks one exact step at a time and stops for danger', 10, async () => {
+  const t = await visit(SMALL);
+  await descend(t, 'e2e walk');
+  await edit(t, 's.enemies = [];');
+  await reload(t);
+  await resume(t);
+  const before = await t.state();
+  const { width } = before.floor;
+  const free = before.floor.tiles.flatMap((k, i) => (k === 'floor' ? [{ x: i % width, y: Math.floor(i / width) }] : []));
+  const far = free.map((v) => ({ v, d: Math.abs(v.x - before.player.x) + Math.abs(v.y - before.player.y) })).filter((o) => o.d >= 4 && o.d <= 6)[0].v;
+  const p = await t.point(far);
+  await t.page.mouse.click(p.x, p.y);
+  await t.page.waitForFunction((v) => window.__vesper.settled && window.__vesper.state.player.x === v.x && window.__vesper.state.player.y === v.y, far);
+  const after = await t.state();
+  assert(after.stats.turns >= 4 && after.player.hp === before.player.hp, 'walked there a turn at a time');
+  await t.done();
+});
+
+for (const view of VIEWPORTS.slice(0, 2)) {
+  test(`touch at ${view.name}: buttons, taps and swipes match the simulation`, 25, async () => {
+    const t = await visit(view);
+    await descend(t, 'e2e touch');
+    const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    const names = ['north', 'east', 'south', 'west'];
+    const cdp = await t.context.newCDPSession(t.page);
+    const touch = async (from, to) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+      if (to) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [to] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    let turns = 0;
+    for (; turns < 24; turns++) {
+      const s = await t.state();
+      const a = sensible(s, turns);
+      if (step(s, a).state.phase !== 'play') break;
+      await t.expectAction(a, async () => {
+        if (a.type === 'wait') return t.page.getByRole('button', { name: 'Wait' }).tap();
+        if (a.type === 'shutter') return t.page.getByRole('button', { name: /shutter/ }).tap();
+        const at = await t.point(s.player);
+        const go = await t.point({ x: s.player.x + D[a.dir][0], y: s.player.y + D[a.dir][1] });
+        if (a.type === 'face') { await t.page.getByRole('button', { name: 'Turn' }).tap(); return t.page.touchscreen.tap(go.x, go.y); }
+        if (turns % 3 === 0) return t.page.getByRole('button', { name: `Move ${names[a.dir]}` }).tap();
+        if (turns % 3 === 1) return t.page.touchscreen.tap(go.x, go.y);
+        return touch({ x: at.x, y: at.y }, { x: at.x + D[a.dir][0] * 60, y: at.y + D[a.dir][1] * 60 });
+      });
+    }
+    assert(turns >= 12, `only ${turns} touch turns were played`);
+    await t.shot('touch-play');
+    // press and hold reads a tile without taking a turn
+    const s = await t.state();
+    const p = await t.point(s.enemies[0] ?? s.player);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+    await t.page.locator('.card.floating').waitFor();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await t.shot('touch-inspect');
+    assert(await t.page.locator('.card.floating').isVisible(), 'the card stays until the next touch');
+    equal(await t.state(), s, 'inspecting costs nothing');
+    await t.done();
+  });
+}
+
+test('gamepad: menus and turns', 8, async () => {
+  const t = await visit(SMALL, { init: () => {
+    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+    window.__pad = pad;
+    navigator.getGamepads = () => [pad];
+  } });
+  const push = async (...buttons) => {
+    const set = (on) => t.page.evaluate(([list, v]) => new Promise((done) => {
+      for (const b of list) window.__pad.buttons[b].pressed = v;
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    }), [buttons, on]);
+    await set(true);
+    await set(false);
+  };
+  await push(0);
+  await t.on('offer');
+  await push(15);
+  await push(0);
+  await t.on('lantern');
+  await push(1);
+  await t.on('title');
+  await descend(t, 'e2e pad');
+  await t.expectAction({ type: 'shutter' }, () => push(2));
+  await t.expectAction({ type: 'wait' }, () => push(0));
+  const s = await t.state();
+  const turn = [0, 1, 2, 3].find((d) => d !== s.player.dir);
+  await t.expectAction({ type: 'face', dir: turn }, () => push(4, [12, 15, 13, 14][turn]));
+  await push(9);
+  await t.on('pause');
+  await push(1);
+  await t.on('play');
+  await t.done();
+});
+
+/** Take a tool action the way a player does: pick the tool, bring the marker to the target, confirm. */
+async function useTool(t, a) {
+  await t.press(String(a.slot + 1));
+  if (!a.target) return;
+  const p = await t.point(a.target);
+  await t.page.mouse.move(p.x, p.y);
+  await t.page.mouse.click(p.x, p.y);
+}
+
+test('stations: solved with known answers, taken back to the exact earlier state, never recorded', 25, async () => {
+  const t = await visit(SMALL);
+  await descend(t, 'e2e parked');
+  await t.expectAction({ type: 'wait' }, () => t.press('Space'));
+  const parked = await t.state();
+  await t.press('Escape');
+  await t.click('Save and leave');
+  const ledger = () => t.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); return [p.totals, p.history, p.killsByKind, localStorage['vesperstone.run']]; });
+  const before = await ledger();
+  await t.click('Stations');
+  await t.on('stations');
+  await t.page.getByRole('button', { name: /^1\. / }).click();
+  await t.on('play');
+  for (const index of [0, 1, 9]) {
+    if (index === 9) {
+      await t.click('All stations');
+      await t.on('stations');
+      await t.page.getByRole('button', { name: /^10\. / }).click();
+      await t.on('play');
+    }
+    const start = newStation(index).state;
+    equal(await t.state(), start, `station ${index + 1} begins as the simulation says`);
+    const { solution } = explore(start, undefined, 400_000, true);
+    // Wander off first, then take every step back.
+    const seen = [start];
+    for (const a of legalActions(start).filter((x) => x.type !== 'tool').slice(0, 3)) {
+      const now = await t.state();
+      const r = step(now, a);
+      if (!r.ok || r.state.phase !== 'play') break;
+      await t.expectAction(a, () => pressAction(t, a, 0));
+      seen.push(r.state);
+    }
+    assert(seen.length > 2, 'something was done that can be taken back');
+    for (const earlier of seen.slice(0, -1).reverse()) {
+      await t.press('z');
+      equal(await t.state(), earlier, 'undo gives back the exact earlier state');
+    }
+    for (const [i, a] of solution.entries()) {
+      const take = () => (a.type === 'tool' ? useTool(t, a) : pressAction(t, a, i));
+      if (i < solution.length - 1) await t.expectAction(a, take); else await take();
+    }
+    await t.on('solved');
+    assert((await t.page.locator('.solved .lead').innerText()).includes('cannot be done in fewer'), 'par is recognised');
+    if (index === 0) await t.press('Enter'); // the next station
+    if (index === 0) await t.on('play');
+  }
+  await t.click('Again');
+  await t.on('play');
+  equal(await t.state(), newStation(9).state, 'again means from the start');
+  // Fall, and take it back.
+  await t.press('Escape');
+  await t.click('All stations');
+  await t.page.getByRole('button', { name: /^2\. / }).click();
+  await t.on('play');
+  await t.press('Shift+ArrowLeft');
+  let last;
+  for (let i = 0; i < 12; i++) {
+    await t.settled();
+    last = await t.state();
+    const { phase } = step(last, { type: 'wait' }).state;
+    await t.press('Space');
+    if (phase === 'dead') break;
+  }
+  await t.on('fallen');
+  await t.click('Undo');
+  await t.on('play');
+  equal(await t.state(), last, 'the last action before the fall is taken back');
+  await t.press('Escape');
+  await t.click('All stations');
+  await t.press('Escape');
+  await t.on('title');
+  equal(await ledger(), before, 'stations leave no trace in the ledger or in the saved descent');
+  equal(await t.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']).stations), { 0: STATIONS[0].par, 1: STATIONS[1].par, 9: STATIONS[9].par }, 'the best results are kept');
+  await resume(t);
+  equal(await t.state(), parked, 'the descent waited');
+  await t.done();
+});
+
+test('keys: any command can move to another key, and nothing is ever without one', 12, async () => {
+  const t = await visit(SMALL);
+  await t.click('Settings');
+  await t.click('Change keys');
+  await t.on('keys');
+  await t.page.getByRole('button', { name: /^Shutter:/ }).click();
+  await t.press('Space'); // belonged to waiting, which gets F in exchange
+  await t.page.getByRole('button', { name: 'Wait: F' }).waitFor();
+  await t.page.getByRole('button', { name: /^Look around:/ }).click();
+  await t.press('Enter');
+  await t.page.getByRole('status').filter({ hasText: 'taken by the game' }).waitFor();
+  await t.press('Escape');
+  await t.on('keys');
+  await t.press('Escape');
+  await t.press('Escape');
+  await reload(t);
+  await descend(t, 'e2e rebound');
+  await t.expectAction({ type: 'shutter' }, () => t.press('Space'));
+  await t.expectAction({ type: 'wait' }, () => t.press('f'));
+  assert(await t.page.locator('.act.wait kbd', { hasText: 'F' }).count(), 'the button shows the new key');
+  await t.done();
+});
+
+test('a fatal move needs a second press, unless the player turned that off', 16, async () => {
+  const t = await visit(DESK);
+  await descend(t, 'e2e fatal');
+  const doom = `const p = s.player; p.hp = 1; p.relics = [];
+    const D = [[0,-1],[1,0],[0,1],[-1,0]];
+    const spot = D.map(([x, y]) => ({ x: p.x + x, y: p.y + y })).find((v) => s.floor.tiles[v.y * s.floor.width + v.x] === 'floor');
+    s.enemies = [{ id: s.nextId++, kind: 'husk', x: spot.x, y: spot.y, hp: 1, maxHp: 1, dir: 0, data: {}, windup: { tiles: [{ x: p.x, y: p.y }], damage: 1 } }];
+    p.shutterOpen = false; s.floor.lights = [];`;
+  await edit(t, doom);
+  await reload(t);
+  await resume(t);
+  const s = await t.state();
+  await t.press('Space');
+  await t.page.locator('.fc-hint', { hasText: 'This costs your last heart' }).waitFor();
+  equal(await t.state(), s, 'the first press only warns');
+  await t.shot('fatal-warning');
+  await t.press('Space');
+  await t.on('summary');
+  await t.shot('death');
+  await t.click('Copy result');
+  await t.page.getByRole('status').filter({ hasText: /Copied|refused/ }).waitFor();
+  assert((await t.page.evaluate(() => localStorage['vesperstone.run'])) === undefined, 'a finished run is gone from storage');
+  await t.done();
+});
+
+test('tools: aim with keys, use, cancel', 20, async () => {
+  const t = await visit(DESK);
+  await descend(t, 'e2e tools');
+  await edit(t, `s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }, { id: 'bell', charges: 1, maxCharges: 2 }, { id: 'lens', charges: 0, maxCharges: 1 }]; s.player.relics = ['mirror_shard', 'far_lens', 'second_wick'];`);
+  await reload(t);
+  await resume(t);
+  const s = await t.state();
+  await t.press('1');
+  await t.shot('aim');
+  await t.press('Escape');
+  equal(await t.screen(), 'play', 'escape puts the tool away first');
+  equal(await t.state(), s, 'aiming is free');
+  await t.press('1');
+  await t.press('Enter');
+  await t.page.waitForFunction(() => window.__vesper.settled && window.__vesper.state.player.tools[0].charges === 1);
+  const after = await t.state();
+  assert(toolTargets(s, 0).some((target) => isDeepStrictEqual(step(s, { type: 'tool', slot: 0, target }).state, after)), 'the candle went to a legal tile');
+  await t.expectAction({ type: 'tool', slot: 1 }, () => t.press('2'));
+  await t.press('x');
+  await t.press('ArrowUp');
+  await t.shot('look');
+  await t.press('Escape');
+  const creature = await t.point((await t.state()).enemies[0]);
+  await t.page.mouse.move(creature.x, creature.y);
+  await t.page.locator('.card', { hasText: 'If you wait' }).waitFor();
+  await t.shot('hover');
+  await t.done();
+});
+
+/** Someone who has played before, so that every page has something on it. */
+const veteran = () => {
+  if (localStorage['vesperstone.profile']) return;
+  const names = ['husk', 'lurcher', 'moth', 'cantor', 'brute'];
+  localStorage['vesperstone.profile'] = JSON.stringify({
+    version: 2, tutorialAsked: true, seenEnemies: names, seenRelics: ['mirror_shard', 'pike', 'glass_heart'], seenTools: ['flare'], readInscriptions: ['c1', 'c2'], feats: ['pair'],
+    totals: { runs: 3, wins: 1, kills: 41, braziers: 26, deepest: 12, pitKills: 5, turns: 900, shoved: 9 }, vigilWon: 0, winsByLantern: { hooded: 1 }, bestByLantern: { hooded: 12 }, killsByKind: { husk: 20, sexton: 1 }, daily: { '2026-01-01': { score: 640, floor: 5, won: false, tries: 2 } },
+    history: [{ at: '2026-01-02T10:00:00Z', kind: 'normal', seed: 'bellmoor-duskivy-12', lantern: 'hooded', vigil: 0, won: true, left: false, ending: 'dawn', floor: 12, turns: 400, kills: 30, ash: 40, score: 3000, killedBy: null },
+      { at: '2026-01-01T10:00:00Z', kind: 'daily', seed: 'daily-2026-01-01', lantern: 'janus', vigil: 0, won: false, left: false, ending: null, floor: 5, turns: 150, kills: 11, ash: 14, score: 640, killedBy: 'cantor' }],
+  });
+};
+for (const view of VIEWPORTS) {
+  test(`menus at ${view.name}: all open, fit and close`, view.width > 2000 ? 90 : 35, async () => {
+    const t = await visit(view, { detail: process.env.DETAIL === 'high', init: veteran });
+    const { page } = t;
+    const closed = async () => { await t.press('Escape'); await t.on('title'); };
+    await t.shot('title');
+    for (const [name, screen] of [['Codex', 'codex'], ['Ledger', 'records']]) {
+      await t.click(name);
+      await t.on(screen);
+      for (const tab of await page.getByRole('tab').all()) {
+        await (view.touch ? tab.tap() : tab.click());
+        await t.shot(`${screen}-${(await tab.innerText()).toLowerCase()}`);
+      }
+      await closed();
+    }
+    await t.click('Settings');
+    await t.shot('settings');
+    await t.click('Change keys');
+    await t.shot('keys');
+    await t.press('Escape');
+    await closed();
+    await t.click('Stations');
+    await t.shot('stations');
+    await t.page.getByRole('button', { name: /^10\. / }).click();
+    await t.on('play');
+    await t.press('Shift+ArrowUp');
+    await t.shot('station');
+    await t.click('Menu');
+    await t.shot('station-pause');
+    await t.click('All stations');
+    await t.page.getByRole('button', { name: /^1\. / }).click();
+    await t.on('play');
+    for (const a of explore(await t.state(), undefined, 400_000, true).solution) await page.evaluate((x) => window.__vesper.dispatch(x), a);
+    await t.on('solved');
+    await t.shot('station-solved');
+    await t.click('All stations');
+    await t.press('Escape');
+    await t.on('title');
+    await t.click('Credits');
+    await t.shot('credits');
+    await t.click('Back');
+    await t.on('title');
+    await t.done();
+  });
+  test(`choices and endings at ${view.name}: all open, fit and close`, view.width > 2000 ? 110 : 40, async () => {
+    const t = await visit(view, { detail: process.env.DETAIL === 'high', init: veteran });
+    const { page } = t;
+    await t.click(/^Descend/);
+    await t.on('lantern');
+    await t.shot('lantern');
+    await page.fill('#seed', 'e2e screens');
+    await t.click('Descend');
+    await t.on('play');
+    await t.shot('banner');
+    await t.click('Menu');
+    await t.on('pause');
+    await t.shot('pause');
+    await t.click('Settings');
+    await t.on('settings');
+    await t.press('Escape');
+    await t.on('pause');
+    await t.click('Codex');
+    await t.on('codex');
+    await t.press('Escape');
+    await t.press('Escape');
+    await t.on('play');
+
+    const items = `s.player.relics = ['mirror_shard', 'far_lens', 'glass_heart', 'tallow_hands', 'pike', 'second_wick']; s.player.tools = [{ id: 'flare', charges: 2, maxCharges: 2 }, { id: 'hook', charges: 0, maxCharges: 2 }, { id: 'mirror', charges: 1, maxCharges: 2 }];`;
+    await edit(t, `${items} s.phase = 'boon'; s.player.ash = 20; s.floor.stairsOpen = true; s.offers = [{ id: 'reapers_arc', type: 'relic', cost: 0 }, { id: 'blind_saint', type: 'relic', cost: 0 }, { id: 'flare', type: 'tool', cost: 0 }];`);
+    await reload(t);
+    await resume(t, 'boon');
+    await t.shot('boon');
+    await t.expectAction({ type: 'choose', index: 1 }, () => (view.touch ? page.locator('.offer-card').nth(1).tap() : page.locator('.offer-card').nth(1).click()));
+    if (await t.screen() === 'boon') { // enough ash for another
+      await t.shot('boon-again');
+      await t.click('Go on');
+    }
+    await t.on('path');
+    await t.shot('path');
+    await t.expectAction({ type: 'choose', index: 0 }, () => t.press('Enter'));
+    await t.on('play');
+    equal((await t.state()).floor.index, 2, 'one floor down');
+    await t.press('f');
+    await t.press('f');
+    await t.shot('floor-2');
+
+    const stock = `[{ id: 'heal', type: 'heal', cost: 5 }, { id: 'oil', type: 'oil', cost: 4 }, { id: 'salt', type: 'tool', cost: 7 }, { id: 'pike', type: 'relic', cost: 12 }, { id: 'maxhp', type: 'maxhp', cost: 14 }]`;
+    await edit(t, `s.phase = 'shrine'; s.player.ash = 9; s.player.hp = 2; s.player.relics = []; s.offers = ${stock}; s.floor.shrineStock = ${stock};`);
+    await reload(t);
+    await resume(t, 'shrine');
+    await t.shot('shrine');
+    await t.expectAction({ type: 'choose', index: 0 }, () => t.press('Enter'));
+    await t.on('shrine');
+    await t.expectAction({ type: 'choose', index: -1 }, () => t.click('Leave'));
+    await t.on('play');
+    for (const [name, change] of [['ending-dawn', "s.ending = 'dawn';"], ['ending-dusk', "s.ending = 'dusk'; s.shades = 3;"]]) {
+      await edit(t, `s.phase = 'won'; s.enemies = []; s.floor.index = 12; ${change}`);
+      await reload(t);
+      await resume(t, 'summary');
+      await t.shot(name);
+      await t.click('Title');
+      await t.on('title');
+      await t.click(/^Descend/);
+      await t.click('Descend');
+      await t.on('play');
+    }
+    await t.click('Menu');
+    await t.click('Abandon this descent');
+    await t.on('confirm');
+    await t.shot('confirm');
+    await t.click('Abandon');
+    await t.on('summary');
+    await t.press('Escape');
+    await t.on('title');
+    await t.done();
+  });
+}
+
+for (const view of VIEWPORTS) {
+  test(`later floors and bosses at ${view.name}`, view.width > 2000 ? 90 : 30, async () => {
+    const t = await visit(view, { detail: process.env.DETAIL === 'high' });
+    await descend(t, 'e2e deep');
+    for (const floor of [4, 5, 8, 9, 12]) {
+      // Reach the floor through the game's own door: a boon declined on the floor above.
+      await edit(t, `s.phase = '${[4, 8, 12].includes(floor) ? 'boon' : 'path'}'; s.floor.index = ${floor - 1}; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }]; s.player.hp = 5; s.player.relics = ['mirror_shard', 'weathervane'];`);
+      await reload(t);
+      await resume(t, [4, 8, 12].includes(floor) ? 'boon' : 'path');
+      await t.press('Enter');
+      if ([4, 8, 12].includes(floor)) await t.page.waitForFunction((f) => window.__vesper.state.floor.index === f, floor);
+      await t.on('play');
+      await t.press('Space');
+      await t.shot(`floor-${floor}`);
+    }
+    await t.done();
+  });
+}
+
+test('a whole descent, from the first floor to the ending', 18, async () => {
+  // The search bot from tools/ plays a run it wins. The page replays it and must show the same states and the right screens.
+  const seed = ['whole0', 'whole1', 'whole3', 'whole4', 'whole6', 'whole7', 'whole8'];
+  let log;
+  let actions;
+  for (const s of seed) {
+    actions = [];
+    log = playRun('lookahead', 'hooded', s, 0, { depth: 5, width: 8 }, (_before, action) => actions.push(action));
+    if (log.won) break;
+  }
+  equal(actions.length, log.steps, 'every step of the bot was recorded');
+  assert(log.won, 'the bot found no win: the balance has changed, choose other seeds');
+  const t = await visit(SMALL, { init: () => {
+    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { deepest: 12, pitKills: 8 } });
+  } });
+  await descend(t, log.seed);
+  const seen = await t.page.evaluate(async (list) => {
+    const v = window.__vesper;
+    const screens = new Set();
+    for (const [i, a] of list.entries()) {
+      const phase = v.state.phase;
+      if (!v.dispatch(a)) throw new Error(`action ${i} was refused: ${JSON.stringify(a)}`);
+      if (v.state?.phase !== phase) while (!v.settled) await new Promise((r) => requestAnimationFrame(r));
+      screens.add(v.screen);
+    }
+    return [...screens];
+  }, actions);
+  await t.on('summary');
+  for (const s of ['boon', 'path', 'play', 'summary']) assert(seen.includes(s), `the ${s} screen was never shown`);
+  const profile = await t.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']));
+  equal([profile.history[0].won, profile.history[0].turns, profile.history[0].kills, profile.vigilWon], [true, log.turns, log.stats.kills, 0], 'the ledger');
+  assert(/afternoon|evening/i.test(await t.page.locator('.summary h1').innerText()), 'an ending is told');
+  await t.shot('won');
+  await t.done();
+});
+
+for (const view of VIEWPORTS) {
+  test(`lessons at ${view.name}: every page fits`, view.width > 2000 ? 60 : 20, async () => {
+    const t = await visit(view, { detail: process.env.DETAIL === 'high' });
+    await t.click('Lessons');
+    await t.on('play');
+    for (let floor = 1; floor <= TUTORIAL.length; floor++) {
+      await t.shot(`lesson-${floor}`);
+      if (floor < TUTORIAL.length) {
+        const plan = solve(await t.state());
+        await t.page.evaluate((acts) => acts.forEach((a) => window.__vesper.dispatch(a)), plan);
+      }
+    }
+    await t.done();
+  });
+}
+
+test('settings persist and take effect', 34, async () => {
+  const t = await visit(DESK);
+  await t.click('Settings');
+  await t.page.locator('#set-music').fill('0.25');
+  await t.page.locator('#set-textScale').fill('1.5');
+  await t.page.locator('#set-contrast').click();
+  await t.page.getByRole('radio', { name: 'Reduced' }).click();
+  await t.page.getByRole('radio', { name: 'Always' }).click();
+  await reload(t);
+  const read = () => t.page.evaluate(() => ({ cls: document.documentElement.className, scale: getComputedStyle(document.documentElement).getPropertyValue('--scale') }));
+  const now = await read();
+  assert(/contrast/.test(now.cls) && /still/.test(now.cls) && /with-pad/.test(now.cls) && now.scale === '1.5', `settings were lost: ${JSON.stringify(now)}`);
+  await t.click('Settings');
+  equal(await t.page.locator('#set-music').inputValue(), '0.25', 'music volume');
+  await t.shot('large-settings');
+  await t.press('Escape');
+  await descend(t, 'e2e large');
+  await t.shot('large-play');
+  await t.done();
+  const small = await visit(VIEWPORTS[0], { init: () => { localStorage['vesperstone.profile'] = JSON.stringify({ version: 2, tutorialAsked: true, settings: { textScale: 1.5, contrast: true } }); } });
+  await small.shot('large-title');
+  await descend(small, 'e2e large');
+  await small.press('Shift+ArrowLeft');
+  await small.shot('large-play');
+  await small.done();
+});
+
+test('the operating system can ask for reduced motion', 1, async () => {
+  const t = await visit(DESK, { reducedMotion: 'reduce' });
+  assert(await t.page.evaluate(() => document.documentElement.classList.contains('still')), 'reduced motion is respected');
+  await t.done();
+});
+
+test('damaged saves are explained, set aside and survived', 25, async () => {
+  const t = await visit(DESK);
+  await t.page.evaluate(() => { localStorage['vesperstone.run'] = '{"version":1,"state":{"phase":'; localStorage['vesperstone.profile'] = '\u0000garbage'; });
+  await reload(t);
+  assert(await t.page.getByRole('status').isVisible(), 'the player is told');
+  await t.shot('damaged');
+  equal(await t.page.evaluate(() => localStorage['vesperstone.profile.unreadable']), '\u0000garbage', 'the old text is kept');
+  await descend(t, 'e2e damaged');
+  await edit(t, 's.player.x = 900;');
+  await reload(t);
+  assert((await t.page.getByRole('button', { name: /^Continue/ }).count()) === 0, 'an impossible run is not offered');
+  await t.done();
+  const blocked = await visit(DESK, { init: () => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } }); } });
+  await descend(blocked, 'e2e blocked');
+  await blocked.expectAction({ type: 'shutter' }, () => blocked.press('f'));
+  await blocked.done();
+});
+
+test('keyboard focus: never lost, never trapped', 10, async () => {
+  const t = await visit(DESK);
+  for (let i = 0; i < 12; i++) {
+    await t.press('ArrowDown');
+    assert(await t.page.evaluate(() => document.activeElement?.tagName === 'BUTTON'), 'arrows keep a button focused');
+  }
+  await t.click('Settings');
+  const inside = new Set();
+  for (let i = 0; i < 30; i++) {
+    await t.press('Tab');
+    inside.add(await t.page.evaluate(() => (document.activeElement === document.body ? 'body' : document.activeElement?.closest('.screen')?.className ?? 'elsewhere')));
+  }
+  assert(![...inside].some((c) => /title|elsewhere/.test(c)), `focus went behind the dialog: ${[...inside]}`);
+  await t.press('Escape');
+  equal(await t.page.evaluate(() => document.activeElement?.textContent), 'Settings', 'focus returns to where it was');
+  await t.done();
+});
+
+test('offline: plays without a network, and an update is never hidden', 9, async () => {
+  const t = await visit(DESK);
+  await t.page.waitForFunction(async () => {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const cache = await caches.open('vesperstone');
+    const urls = (await cache.keys()).map((r) => r.url);
+    return reg?.active && urls.some((u) => u.endsWith('.js')) && urls.some((u) => u.endsWith('.css')) && (await cache.match(location.href));
+  });
+  await t.context.setOffline(true);
+  await reload(t);
+  await descend(t, 'e2e offline');
+  await t.context.setOffline(false);
+  rewrite = (path, body) => (path.endsWith('/') ? Buffer.from(String(body).replace('<title>Vesperstone', '<title>Vesperstone (updated)')) : body);
+  try {
+    await reload(t);
+    equal(await t.page.title(), 'Vesperstone (updated)', 'the newest page wins as soon as there is a network');
+  } finally { rewrite = (_path, body) => body; }
+  await t.context.close();
+});
+
+// ------------------------------------------------------------------ run
+
+const chosen = tests.filter((t) => (!smoke || SMOKE.test(t.name)) && new RegExp(filter).test(t.name));
+/** Longest first, each to the share with the least to do. The same everywhere, so shares never overlap or miss a test. */
+function shares(n) {
+  const out = Array.from({ length: n }, () => ({ cost: 0, tests: [] }));
+  for (const t of [...chosen].sort((a, b) => b.cost - a.cost || (a.name < b.name ? -1 : 1))) {
+    const to = out.reduce((a, b) => (b.cost < a.cost ? b : a));
+    to.cost += t.cost;
+    to.tests.push(t);
+  }
+  return out.map((o) => o.tests);
+}
+
+/** Run a list of tests in one browser. Returns how many failed. */
+async function perform(list) {
+  await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+  url = `http://localhost:${server.address().port}/`;
+  browser = await launch();
+  let failed = 0;
+  for (const { name, run } of list) {
+    const from = performance.now();
+    try {
+      await run();
+      console.log(`ok    ${name} (${((performance.now() - from) / 1000).toFixed(1)} s)`);
+    } catch (e) {
+      failed++;
+      console.log(`FAIL  ${name}\n${e.stack ?? e}`);
+    }
+    for (const c of browser.contexts()) await c.close();
+  }
+  await browser.close();
+  server.close();
+  return failed;
+}
+
+const from = performance.now();
+if (!chosen.length) { console.log(`no test matches "${filter}"`); process.exit(1); }
+if (shard && !(shard.length === 2 && shard[0] >= 1 && shard[0] <= shard[1])) { console.log('--shard wants something like 2/4'); process.exit(1); }
+const child = !!process.env.E2E_SITE;
+if (!child) {
+  if (!shard) rmSync(shots, { recursive: true, force: true });
+  mkdirSync(shots, { recursive: true });
+  await build({ root, logLevel: 'warn', build: { outDir: dist } });
+}
+let failed = 0;
+const parts = Math.min(jobs, chosen.length);
+if (shard) failed = await perform(shares(shard[1])[shard[0] - 1]);
+else if (parts <= 1) failed = await perform(chosen);
+else {
+  const passOn = [...(filter ? [filter] : []), ...(smoke ? ['--smoke'] : [])];
+  const codes = await Promise.all(Array.from({ length: parts }, (_, i) => new Promise((done) => {
+    const p = spawn(process.execPath, [import.meta.filename, ...passOn, '--shard', `${i + 1}/${parts}`], { env: { ...process.env, E2E_SITE: dist }, stdio: ['ignore', 'pipe', 'inherit'] });
+    let text = '';
+    p.stdout.setEncoding('utf8');
+    // Whole lines only, so that the shares do not write into each other.
+    p.stdout.on('data', (d) => { text += d; const end = text.lastIndexOf('\n') + 1; process.stdout.write(text.slice(0, end)); text = text.slice(end); });
+    // The exit code is the number of failures; anything else that ends a share counts as one.
+    p.on('close', (code) => { process.stdout.write(text); done(code ?? 1); });
+  })));
+  failed = codes.reduce((a, b) => a + b, 0);
+}
+if (!child) {
+  rmSync(dist, { recursive: true, force: true });
+  const total = shard ? shares(shard[1])[shard[0] - 1].length : chosen.length;
+  console.log(`${failed ? `${failed} of ${total} failed` : `all ${total} passed`} in ${((performance.now() - from) / 1000).toFixed(0)} s`);
+}
+process.exit(child ? failed : failed ? 1 : 0);

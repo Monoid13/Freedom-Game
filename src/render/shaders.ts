@@ -1,3 +1,5 @@
+import { SURROUND } from './art/surround';
+
 export const MAX_LIGHTS = 12;
 export const MAX_BODIES = 32;
 export const SHADOW_RES = 512;
@@ -14,7 +16,7 @@ export const FX_STRIDE = 12;
 export const FX = {
   dot: 0, flame: 1, strike: 2, held: 3, ring: 4, pip: 5, pipEmpty: 6, chip: 7, slash: 8, bracket: 9, step: 10,
   eyeOpen: 11, eyeShut: 12, skull: 13, tileGlow: 14, shadow: 15, leaf: 16, gloom: 17, warn: 18, pool: 19, streak: 20,
-  target: 21, plinth: 22, want: 23, smoke: 24,
+  target: 21, plinth: 22, want: 23, smoke: 24, rim: 25,
 } as const;
 
 const NOISE = `
@@ -151,7 +153,11 @@ void main(){ vW = aCorner*(uBoard+40.)-20.; gl_Position = toClip(vW); }`;
 
 export const BOARD_FS = `
 in vec2 vW; out vec4 o;
-uniform sampler2D uAlbedo, uMaterial, uMask, uReflect; uniform vec2 uBoard, uTexel; uniform vec4 uScreen;
+uniform sampler2D uAlbedo, uMaterial, uMask, uReflect, uSurround; uniform float uGlow;
+uniform vec4 uWave; // the last brazier: centre, age 0..1, strength
+float wave(vec2 p){ if (uWave.w <= 0.) return 0.; float d = distance(p, uWave.xy) - uWave.z*17.; return (exp(-d*d*.55)*1.5 + smoothstep(0., -5., d)*.4*(1.-uWave.z))*(1.-uWave.z)*uWave.w; }
+const vec2 SUR = vec2(${SURROUND.w}., ${SURROUND.h}.);
+ uniform vec2 uBoard, uTexel; uniform vec4 uScreen;
 uniform float uTime, uHdr, uPredict, uContrast, uWater, uReveal, uDust, uTide; uniform vec3 uPit, uFog, uRim;
 ${NOISE}${LIGHT}${MASK}
 float contour(float v, float width){ float w = max(fwidth(v), 1e-4)*width; return (1. - smoothstep(w*.4, w, abs(v-.5)))*step(1e-3, fwidth(v)); }
@@ -164,7 +170,18 @@ void main(){
 #define BGN fbm
 #endif
   vec3 bg = uFog*uFog*(.05+.2*vnoise(vW*.5+vec2(uTime*.03, uTime*.017)))*exp(-max(outside,0.)*.16);
-  if (outside > 0.) { o = vec4(bg*uHdr, 1.); return; }
+  if (outside > 0.) {
+    float far = max(-vW.y, vW.y-uBoard.y);
+    if (far > 0. && far < SUR.y) {
+      vec2 q = vec2((vW.x-uBoard.x*.5)/SUR.x+.5, vW.y < 0. ? .5-far/SUR.y*.5 : .5+far/SUR.y*.5);
+      vec3 a = texture(uSurround, q).rgb;
+      // It takes its light from the board: the lantern below the windows, and little of that.
+      float near = exp(-far*.34), hem = smoothstep(0., .35, far)*smoothstep(SUR.y, SUR.y*.55, far)*smoothstep(.5, .4, abs(q.x-.5));
+      vec2 d = vW-uFill.xy; float warm = uFill.z*exp(-dot(d,d)*.035);
+      bg += a*a*(uFog*(.36+.7*near) + uAmbient*.5 + vec3(.34,.17,.07)*warm*uGlow + vec3(1.5,.86,.4)*wave(vW))*hem*uReveal;
+    }
+    o = vec4(bg*uHdr, 1.); return;
+  }
   vec4 m = texture(uMaterial, uv); float cls = m.b;
   vec2 tile = floor(vW);
   bool isTop = cls > .75, isFace = !isTop && cls > .38, isPit = !isFace && !isTop && cls > .12, isFloor = cls < .12;
@@ -189,6 +206,7 @@ void main(){
   if (isTop) { li = uAmbient*.8 + (li-uAmbient)*.13; scatter = vec3(0.); }
   vec3 col = alb*alb*li;
   col += alb*alb*m.r*(isFace ? 2.6 : 5.)*(.8+.2*sin(uTime*1.3+vW.x*2.1+vW.y));
+  col += alb*alb*vec3(1.15,.68,.3)*wave(vW)*(isTop ? .3 : 1.);
   if (isPit) {
     float mist = BGN(vW*1.5+vec2(uTime*.07, -uTime*.05))*BGN(vW*3.1-uTime*.04);
     col = col*.5 + uPit*uPit*mist*2.6;
@@ -196,7 +214,7 @@ void main(){
   if (isFloor && wet > .02) {
     vec2 rip = vec2(vnoise(vW*5.+vec2(0.,uTime*.7)), vnoise(vW*5.+vec2(9.,-uTime*.6)))-.5;
     vec3 refl = texture(uReflect, gl_FragCoord.xy*uScreen.zw + rip*.012*vec2(1.,1.6)).rgb;
-    col = mix(col, col*.72 + refl*.62, wet*.85);
+    col = mix(col, col*.72 + refl*.45, wet*.85);
     // Slow caustic net on the standing water.
     float ca = 1.-abs(vnoise(vW*3.2+uTime*.22)+vnoise(vW*4.1-uTime*.19)-1.); ca = pow(ca, 9.);
     col += (uRim*.02 + scatter*.10)*ca*smoothstep(.4, 1., wet);
@@ -224,7 +242,6 @@ void main(){
       col = mix(col, vec3(1.25,1.05,.72), contour(edge.b, 3.4)*dash*uPredict*.95);
     }
   }
-  if (!isTop && mask.a > .01) col *= 1. - mask.a*.55;
   // Floor entry: the board condenses out of the dark, outwards from the player.
   if (uReveal < 1.) {
     float dr = distance(vW, uFill.xy) + vnoise(vW*2.)*2.2;
@@ -247,7 +264,7 @@ layout(location=6) in vec4 aGate;  // gate (-1 = read the mask), glow, dissolve,
 layout(location=7) in vec4 aRim;   // rgb, lift
 layout(location=8) in vec4 aMisc;  // foot offset, flat, seed, height scale
 ${VIEW} uniform float uMirror;
-out vec2 vUvA, vUvB, vLocal, vGp, vCorner; flat out vec4 vForm, vTint, vGate, vRim, vMisc; flat out vec3 vCell;
+out vec2 vUvA, vUvB, vLocal, vGp, vWorld; flat out vec2 vFoot; flat out vec4 vForm, vTint, vGate, vRim, vMisc; flat out vec3 vCell;
 void main(){
   float sy = aForm.w*aMisc.w, sx = 2. - aForm.w;
   float x = (aCorner.x-.5)*aPos.z*sx, y = (aCorner.y*aPos.w - aMisc.x)*sy;
@@ -255,17 +272,31 @@ void main(){
   vec2 p = vec2(aPos.x + x, uMirror > .5 ? aPos.y - (y - aRim.w)*.82 : aPos.y + y - aRim.w);
   float cx = aForm.y < 0. ? 1.-aCorner.x : aCorner.x;
   vUvA = aUvA.xy + vec2(cx, aCorner.y)*aUvA.zw; vUvB = aUvB.xy + vec2(cx, aCorner.y)*aUvB.zw;
-  vLocal = vec2(x, y); vCorner = aCorner;
-  vGp = aMisc.y > .5 ? p : aPos.xy + vec2(x*.3, -.3);
+  vLocal = vec2(x, y); vWorld = p; vFoot = aPos.xy;
+  vGp = aMisc.y > .5 && aMisc.y < 1.5 ? p : aPos.xy + vec2(x*.3, -.3);
   vForm = aForm; vTint = aTint; vGate = aGate; vRim = aRim; vMisc = aMisc; vCell = vec3(aUvA.zw, aPos.z);
   gl_Position = toClip(p);
 }`;
 
 export const SPRITE_FS = `
-in vec2 vUvA, vUvB, vLocal, vGp, vCorner; flat in vec4 vForm, vTint, vGate, vRim, vMisc; flat in vec3 vCell;
+in vec2 vUvA, vUvB, vLocal, vGp, vWorld; flat in vec2 vFoot; flat in vec4 vForm, vTint, vGate, vRim, vMisc; flat in vec3 vCell;
 out vec4 o;
-uniform sampler2D uSprites, uGlow, uMask; uniform vec2 uBoard; uniform float uTime, uHdr, uReveal, uContrast;
+uniform sampler2D uSprites, uGlow, uMask; uniform vec2 uBoard; uniform float uTime, uHdr, uReveal, uContrast, uMirror;
 ${NOISE}${LIGHT}
+/** 1 where this sprite would hide someone standing behind it, beside it or (furniture) inside it. */
+float hiding(){
+  ivec2 own = ivec2(floor(vFoot)); bool prop = vMisc.y < 2.5; float k = 0.;
+  int c = int(floor(vWorld.x)); int side = fract(vWorld.x) < .5 ? -1 : 1;
+  for (int j=0; j<(prop ? 3 : 6); j++) {
+    ivec2 t = ivec2(j > 2 ? c+side : c, own.y-j%3);
+    if (t.x < 0 || t.y < 0 || t.x >= int(uBoard.x) || (t == own && !prop)) continue;
+    float here = texelFetch(uMask, t, 0).a;
+    if (here < .01) continue;
+    vec2 q = (vWorld - vec2(t) - vec2(.5,.13))/vec2(prop ? .56 : .74,.78);
+    k = max(k, here*smoothstep(1.05, .8, max(length(q), max(abs(q.x), abs(q.y))*.96)));
+  }
+  return k;
+}
 void main(){
   float up = -vLocal.y/ max(.6, vMisc.x);
   // Only figures in the middle of a change pay for noise.
@@ -279,11 +310,13 @@ void main(){
   vec3 glow = texture(uGlow, vUvA).rgb*(1.-st)*vGate.y;
   float alpha = c.a;
   if (alpha < .004) discard;
+  // Coming out of the ground or going into it: nothing shows below the feet.
+  if (vMisc.y > 3.5 && vWorld.y > vFoot.y + .05 + .04*sin(vWorld.x*19.)) discard;
   vec2 e = vCell.xy*.036/vCell.z;
   float lod = 2.4;
   float l = textureLod(uSprites, vUvA-vec2(e.x,0.), lod).a, r = textureLod(uSprites, vUvA+vec2(e.x,0.), lod).a;
   float t = textureLod(uSprites, vUvA-vec2(0.,e.y), lod).a, d = textureLod(uSprites, vUvA+vec2(0.,e.y), lod).a;
-  bool flatOne = vMisc.y > .5;
+  bool flatOne = vMisc.y > .5 && vMisc.y < 1.5;
   vec3 n = flatOne ? vec3(0.,0.,1.) : normalize(vec3((r-l)*-1.1*sign(vForm.y), (d-t)*-1.1 + .16, .8));
   vec2 gp = vGp;
   vec4 mask = texture(uMask, gp/uBoard);
@@ -306,6 +339,8 @@ void main(){
   }
   float dr = distance(gp, uFill.xy) + 1.; float seen = smoothstep(uReveal*26., uReveal*26.-2.4, dr);
   float m = seen*vGate.w;
+  // Thin to a line drawing: the shape is still there, and so is whoever it stood in front of.
+  if (vMisc.y > 1.5 && uMirror < .5) { float h = hiding(); if (h > .003) { float line = smoothstep(.75, .35, min(min(l,r),min(t,d))); m *= mix(1., mix(.1, .5, line), h); } }
   o = vec4(col*uHdr*m, alpha*m);
 }`;
 
@@ -408,6 +443,12 @@ void main(){
   else if (m == 23) { // a flame that is not there yet
     float h = (1.-p.y)*.5; float w = .62*sqrt(max(h,0.)+.02)*pow(max(1.-h,0.), .72)*1.55; float d = abs(p.x)-w;
     a = aa(abs(d)-.09)*step(.02,h)*step(.35, fract(h*4.5-uTime*.4)); }
+  else if (m == 25) { // frame, corners and teeth of a strike, over whatever stands on it. a: 1 = held
+    vec2 q = abs(p); float ap = max(q.x,q.y), lo = min(q.x,q.y);
+    float corner = max(ap-.97, max(.80-ap, .60-lo));
+    float tooth = max(ap-.97, (.97-ap)*.62 + lo - .15);
+    float s = vArg.z > .5 ? max(corner, .68-lo) : min(min(corner, tooth), max(ap-.97, .89-ap));
+    a = max(aa(s), aa(s-.05)*.85); c = mix(ink, c*(vArg.z > .5 ? 1. : .85+.25*sin(uTime*5.5)), aa(s)); }
   a *= A;
   o = vec4(c*a*uHdr, a*(1.-add));
 }`;

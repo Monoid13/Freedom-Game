@@ -1,4 +1,5 @@
 /** Public API of the renderer. Other folders import only from here. */
+import { type EndingKind, buildEnding } from './ending';
 import { buildRenderer } from './renderer';
 import { buildTitle } from './title';
 import type { Renderer, TitleScene } from './types';
@@ -13,11 +14,14 @@ export const createRenderer = (
 ): Renderer => buildRenderer(canvas, opts);
 
 /**
- * Animated title backdrop. In landscape the figure stands on the right third and the left half stays quiet for a menu;
- * in portrait they stand in the middle, so keep text near the top and bottom.
+ * Animated title backdrop, composed round the menu: in landscape window and figures fill the right 60% and the left
+ * column stays quiet; in portrait the window sits at a third of the height and the figures' heads clear the lower 48%.
+ * With `scene` it shows one of the endings instead: tower and lamplighter stand in the right 40% in landscape, and in
+ * the upper half in portrait, over ground that is dark enough for text.
+ * `from` starts it some seconds in, for still pictures.
  * Give it its own canvas, or dispose it before creating a renderer on the same one.
  */
 export const createTitleScene = (
   canvas: HTMLCanvasElement,
-  opts?: { reducedMotion?: boolean; quality?: 'high' | 'low' },
-): TitleScene => buildTitle(canvas, opts);
+  opts: { reducedMotion?: boolean; quality?: 'high' | 'low'; scene?: 'title' | EndingKind; from?: number } = {},
+): TitleScene => (opts.scene === 'dawn' || opts.scene === 'dusk' ? buildEnding(canvas, opts.scene, opts) : buildTitle(canvas, opts));
