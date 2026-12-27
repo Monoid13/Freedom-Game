@@ -31,11 +31,13 @@ export function setText(el: Element, text: string): void {
 }
 
 /**
- * A page inside another page may not take the focus before somebody has touched it: the browser refuses, and complains.
+ * A page inside another page may not take the focus before somebody has touched it: it would take the keys from whatever is around it.
  * Until then nothing is focused, and the first key or touch puts that right.
  */
-const mayFocus = (): boolean => window.parent === window || document.hasFocus() || !!navigator.userActivation?.hasBeenActive;
-export function focusOn(el: HTMLElement | null | undefined): void { if (el && mayFocus()) el.focus({ preventScroll: true }); }
+let mayFocus = window.parent === window;
+// Only what somebody did counts. Some browsers let a frame take the focus by itself, and would not refuse.
+if (!mayFocus) for (const sign of ['focus', 'pointerdown', 'keydown']) window.addEventListener(sign, () => { mayFocus = true; }, { capture: true, once: true });
+export function focusOn(el: HTMLElement | null | undefined): void { if (el && mayFocus) el.focus({ preventScroll: true }); }
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], textarea, [tabindex="0"]';
 export const focusables = (root: Element): HTMLElement[] =>
