@@ -1,6 +1,10 @@
 /** Dev-only bench for the renderer and the audio engine. Not part of the production build. */
 import type { Action, Enemy, EnemyKind, GameState, LanternId, Stratum } from '../core/index';
 import { ENEMIES, computeLight, legalActions, newRun, previewAction, step } from '../core/index';
+import { Mixer } from '../audio/engine';
+import { SOUNDS, type SoundId } from '../audio/sfx';
+import { SCORES } from '../audio/theory';
+import type { MusicScene } from '../audio/index';
 import { buildAtlas } from './art/atlas';
 import { createRenderer, createTitleScene } from './index';
 
@@ -115,4 +119,52 @@ if (page === 'atlas') {
     r.setOverlay(v ? { hover: v, preview: previewAction(s, { type: 'move', dir }) } : null);
   });
 }
+
+/** Render offline and measure, because the bench cannot listen. */
+async function measure(seconds: number, fill: (m: Mixer) => void, volumes = { master: 0.8, music: 0.7, sfx: 0.85 }): Promise<Record<string, number>> {
+  const sr = 44100;
+  const ctx = new OfflineAudioContext(2, seconds * sr, sr);
+  const m = new Mixer(ctx);
+  m.setVolumes(volumes, false);
+  fill(m);
+  const buf = await ctx.startRendering();
+  let peak = 0;
+  let sum = 0;
+  let bad = 0;
+  let dc = 0;
+  let jump = 0;
+  let loud = 0;
+  let clipped = 0;
+  const win = Math.floor(sr * 0.4);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    let w = 0;
+    for (let i = 0; i < d.length; i++) {
+      const v = d[i]!;
+      if (!Number.isFinite(v)) { bad++; continue; }
+      peak = Math.max(peak, Math.abs(v));
+      if (Math.abs(v) > 0.97) clipped++;
+      sum += v * v;
+      dc += v;
+      w += v * v;
+      if (i >= win) w -= d[i - win]! ** 2;
+      loud = Math.max(loud, w / win);
+      if (i) jump = Math.max(jump, Math.abs(v - d[i - 1]!));
+    }
+  }
+  const n = buf.length * 2;
+  let tail = 0;
+  for (let i = buf.length - 200; i < buf.length; i++) tail = Math.max(tail, Math.abs(buf.getChannelData(0)[i]!));
+  const db = (x: number): number => Math.round(20 * Math.log10(Math.max(1e-6, x)) * 10) / 10;
+  return { peak: db(peak), rms: db(Math.sqrt(sum / n)), loudest: db(Math.sqrt(Math.max(0, loud))), dc: Math.abs(dc / n), jump, bad, clipped, tail: db(tail) };
+}
+lab.audio = {
+  sounds: Object.keys(SOUNDS), scenes: Object.keys(SCORES),
+  sound: (id: SoundId, count = 1) => measure(id === 'bossDeath' || id === 'death' || id === 'victory' || id === 'toll' ? 10 : 6, (m) => m.play(id, 0.05, 0, count)),
+  music: (scene: MusicScene, level: number, seconds = 40) => measure(seconds, (m) => m.piece(scene, 0, level).run(seconds, 0)),
+  storm: () => measure(8, (m) => {
+    m.piece('boss', 0, 1).run(8, 0);
+    ['hurt', 'crash', 'bossDeath', 'toll', 'wrath', 'swing', 'ignite', 'stairs', 'crumble'].forEach((id) => m.play(id as SoundId, 3, 0, 3));
+  }, { master: 1, music: 1, sfx: 1 }),
+};
 lab.labReady = true;

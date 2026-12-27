@@ -1,0 +1,239 @@
+import type { GameEvent, GameState } from '../core/index';
+import { schedule } from '../render/timeline';
+import { type Kit, bell, choir, crackle, drop, hiss, thump, tone } from './synth';
+import type { UiSound } from './types';
+import { hz } from './theory';
+
+export type SoundId =
+  | 'step' | 'splash' | 'turn' | 'open' | 'close' | 'slash' | 'cut' | 'grind' | 'bump' | 'crash' | 'fall' | 'dissolve'
+  | 'crumble' | 'scuttle' | 'heavy' | 'flutter' | 'windup' | 'swing' | 'chant' | 'freeze' | 'wake' | 'spawn' | 'hurt' | 'heal' | 'oil' | 'lowOil'
+  | 'lampOut' | 'ash' | 'ignite' | 'snuff' | 'stairs' | 'pickup' | 'treasure' | 'tool' | 'flare' | 'fade' | 'gather' | 'relic' | 'toll'
+  | 'raise' | 'wrath' | 'tideHigh' | 'tideLow' | 'omen' | 'bossDeath' | 'death' | 'victory' | 'chime' | 'enter' | 'deny'
+  | `ui_${UiSound}`;
+
+/** A sound to play: when (seconds from now), where (-1 left .. 1 right) and how many events it stands for. */
+export interface Hit { id: SoundId; at: number; pan: number; count: number }
+
+/** What gives way when too much happens at once. */
+const MINOR: ReadonlySet<SoundId> = new Set(['step', 'splash', 'turn', 'scuttle', 'flutter', 'oil', 'ash', 'freeze', 'fade']);
+const RINGING: ReadonlySet<SoundId> = new Set([
+  'toll', 'gather', 'stairs', 'bossDeath', 'death', 'victory', 'enter', 'chant', 'wrath', 'tideHigh', 'tideLow', 'fall', 'heal', 'lampOut',
+]);
+export const MAX_HITS = 9;
+
+const SPECIALS: Record<string, SoundId> = { toll: 'toll', raise: 'raise', sink: 'raise', wrath: 'wrath', highTide: 'tideHigh', lowTide: 'tideLow' };
+
+/** Turn a turn's events into a short list of sounds: same sound at about the same time becomes one. */
+export function collect(events: readonly GameEvent[], state: GameState): Hit[] {
+  const w = Math.max(2, state.floor.width);
+  const hits: Hit[] = [];
+  const kinds = new Map(state.enemies.map((e) => [e.id, e.kind]));
+  for (const e of events) if (e.type === 'enemyDeath' || e.type === 'enemySpawn') kinds.set(e.id, e.kind);
+  const add = (id: SoundId | null, ms: number, x?: number): void => {
+    if (!id) return;
+    const at = ms / 1000;
+    const pan = x === undefined ? 0 : Math.max(-0.6, Math.min(0.6, ((x + 0.5) / w - 0.5) * 1.3));
+    const same = hits.find((h) => h.id === id && Math.abs(h.at - at) < 0.075);
+    if (same) {
+      same.pan = (same.pan * same.count + pan) / (same.count + 1);
+      same.count++;
+    } else hits.push({ id, at, pan, count: 1 });
+  };
+  for (const { ev, at } of schedule(events)) {
+    switch (ev.type) {
+      case 'playerMove': add(Math.abs(ev.to.x - ev.from.x) + Math.abs(ev.to.y - ev.from.y) > 1 ? 'tool' : state.floor.stratum === 'cistern' ? 'splash' : 'step', at, ev.to.x); break;
+      case 'playerFace': add('turn', at, state.player.x); break;
+      case 'shutter': add(ev.open ? 'open' : 'close', at); break;
+      case 'strike': add('slash', at, ev.at.x); break;
+      case 'shove': add(ev.result === 'blocked' ? 'bump' : ev.result === 'collide' ? 'crash' : 'grind', at, ev.to.x); break;
+      case 'enemyMove': {
+        const k = kinds.get(ev.id);
+        add(k === 'moth' ? 'flutter' : k === 'brute' || k === 'sexton' ? 'heavy' : k === 'wraith' || k === 'eclipse' || k === 'drownedSun' ? null : 'scuttle', at, ev.to.x);
+        break;
+      }
+      case 'enemyWindup': add('windup', at, ev.tiles[0]?.x); break;
+      case 'enemyStrike': {
+        const k = kinds.get(ev.id);
+        add(k === 'cantor' || k === 'saintB' ? 'chant' : 'swing', at, ev.tiles[0]?.x);
+        break;
+      }
+      case 'enemyFrozen': add('freeze', at); break;
+      case 'enemyFreed': add('wake', at); break;
+      case 'enemyHurt': if (ev.hp > 0) add('cut', at, ev.at.x); break;
+      case 'enemyDeath': {
+        const boss = ev.kind === 'sexton' || ev.kind === 'saintA' || ev.kind === 'saintB' || ev.kind === 'drownedSun';
+        add(boss ? 'bossDeath' : ev.cause === 'pit' ? 'fall' : ev.cause === 'collide' ? 'crumble' : 'dissolve', at, ev.at.x);
+        break;
+      }
+      case 'enemySpawn': add('spawn', at, ev.at.x); break;
+      case 'enemySpecial': add(SPECIALS[ev.name] ?? 'omen', at, ev.at.x); break;
+      case 'playerHurt': add('hurt', at); break;
+      case 'playerHeal': add('heal', at); break;
+      case 'oil':
+        if (ev.delta > 1) add('oil', at);
+        else if (ev.delta < 0 && state.player.oil > 0 && state.player.oil <= 5) add('lowOil', at);
+        break;
+      case 'lampOut': add('lampOut', at); break;
+      case 'ash': if (ev.delta > 0) add('ash', at); break;
+      case 'brazier': add(ev.lit ? 'ignite' : 'snuff', at, ev.at.x); break;
+      case 'stairsOpen': add('stairs', at, ev.at.x); break;
+      case 'pickup': add(ev.kind === 'tool' || ev.kind === 'heart' ? 'treasure' : 'pickup', at, ev.at.x); break;
+      case 'tool': add('tool', at, ev.target?.x); break;
+      case 'lightAdded': add('flare', at, ev.at.x); break;
+      case 'lightExpired': add('fade', at, ev.at.x); break;
+      case 'gathering': add('gather', at); break;
+      case 'relicTrigger': add('relic', at); break;
+      case 'phase': add(ev.phase === 'dead' ? 'death' : ev.phase === 'won' ? 'victory' : ev.phase === 'play' ? null : 'chime', at); break;
+      case 'floorEnter': add('enter', at); break;
+      case 'invalid': add('deny', at); break;
+    }
+  }
+  if (hits.length <= MAX_HITS) return hits;
+  const major = hits.filter((h) => !MINOR.has(h.id));
+  return major.concat(hits.filter((h) => MINOR.has(h.id))).slice(0, MAX_HITS).sort((a, b) => a.at - b.at);
+}
+
+/** Wetness: big, distant and sacred things ring; footwork stays dry and close. */
+export const wetOf = (id: SoundId): number => (id.startsWith('ui_') || MINOR.has(id) ? 0.1 : RINGING.has(id) ? 0.6 : 0.24);
+
+type Play = (k: Kit, o: AudioNode, t: number, count: number) => void;
+
+const chord = (k: Kit, o: AudioNode, t: number, notes: readonly number[], gap: number, gain: number, decay: number): void =>
+  notes.forEach((n, i) => bell(k, o, t + i * gap, hz(n), gain, decay, 5));
+
+const refuse: Play = (k, o, t) => {
+  tone(k, o, t, hz(45), { type: 'triangle', gain: 0.13, decay: 0.09 });
+  tone(k, o, t + 0.07, hz(44), { type: 'triangle', gain: 0.11, decay: 0.11 });
+};
+
+/** Tuned parts ring in D, so effects sit inside the music instead of on top of it. */
+export const SOUNDS: Record<SoundId, Play> = {
+  step: (k, o, t) => { thump(k, o, t, 78, 0.13, 0.09); hiss(k, o, t, { freq: 1500, q: 0.8, gain: 0.05, decay: 0.05 }); },
+  splash: (k, o, t) => { hiss(k, o, t, { freq: 1100, to: 420, q: 1.2, gain: 0.13, decay: 0.16 }); drop(k, o, t + 0.05, 620, 0.05); },
+  turn: (k, o, t) => { hiss(k, o, t, { freq: 900, to: 1900, q: 1.4, gain: 0.055, attack: 0.03, decay: 0.1 }); tone(k, o, t + 0.03, 2350, { gain: 0.012, decay: 0.07 }); },
+  open: (k, o, t) => {
+    tone(k, o, t, 1900, { type: 'square', gain: 0.035, decay: 0.03, lowpass: 3800 });
+    hiss(k, o, t + 0.02, { freq: 260, to: 1500, q: 0.8, gain: 0.2, attack: 0.05, decay: 0.32 });
+    bell(k, o, t + 0.05, hz(74), 0.05, 0.7, 4);
+  },
+  close: (k, o, t) => {
+    hiss(k, o, t, { freq: 1300, to: 200, q: 0.8, gain: 0.17, attack: 0.01, decay: 0.2 });
+    tone(k, o, t + 0.06, 1350, { type: 'square', gain: 0.045, decay: 0.035, lowpass: 3000 });
+    thump(k, o, t + 0.06, 96, 0.13, 0.1);
+  },
+  slash: (k, o, t) => { hiss(k, o, t, { freq: 700, to: 4200, q: 1.3, gain: 0.24, attack: 0.035, decay: 0.1 }); tone(k, o, t + 0.05, 3100, { gain: 0.022, decay: 0.2 }); },
+  cut: (k, o, t) => { thump(k, o, t, 92, 0.3, 0.16); hiss(k, o, t, { freq: 1900, q: 0.8, gain: 0.2, decay: 0.09 }); },
+  grind: (k, o, t) => {
+    hiss(k, o, t, { type: 'lowpass', freq: 520, q: 3, gain: 0.34, attack: 0.02, decay: 0.24, rate: 0.5 });
+    crackle(k, o, t + 0.02, { count: 7, span: 0.2, freq: 900, gain: 0.26 });
+    thump(k, o, t, 60, 0.2, 0.16);
+  },
+  bump: (k, o, t) => { thump(k, o, t, 74, 0.32, 0.14); crackle(k, o, t, { count: 3, span: 0.05, freq: 1400, gain: 0.2 }); },
+  crash: (k, o, t) => {
+    thump(k, o, t, 58, 0.44, 0.24);
+    crackle(k, o, t, { count: 11, span: 0.24, freq: 1700, gain: 0.42 });
+    hiss(k, o, t, { freq: 900, to: 300, q: 0.6, gain: 0.26, decay: 0.26 });
+  },
+  fall: (k, o, t) => {
+    tone(k, o, t, 330, { type: 'triangle', to: 58, bend: 0.62, gain: 0.13, attack: 0.03, decay: 0.7, lowpass: 900 });
+    thump(k, o, t + 0.62, 40, 0.3, 0.5);
+    crackle(k, o, t + 0.62, { count: 5, span: 0.2, freq: 480, gain: 0.2 });
+  },
+  dissolve: (k, o, t, n) => {
+    thump(k, o, t, 70, 0.26, 0.2);
+    hiss(k, o, t + 0.02, { freq: 2600, to: 320, q: 0.9, gain: 0.23, attack: 0.02, decay: 0.42 });
+    crackle(k, o, t + 0.08, { count: 8, span: 0.36, freq: 3200, gain: 0.16 });
+    bell(k, o, t + 0.03, hz(n > 1 ? 69 : 62), 0.09, 0.9, 4);
+  },
+  crumble: (k, o, t) => { thump(k, o, t, 50, 0.4, 0.3); crackle(k, o, t, { count: 16, span: 0.46, freq: 1200, gain: 0.44, decay: 0.05 }); },
+  scuttle: (k, o, t, n) => { for (let i = 0; i < Math.min(4, 1 + n); i++) hiss(k, o, t + i * 0.034, { freq: 1050 + i * 170, q: 3, gain: 0.07, attack: 0.002, decay: 0.035 }); },
+  heavy: (k, o, t) => { thump(k, o, t + 0.08, 46, 0.36, 0.26); crackle(k, o, t + 0.09, { count: 3, span: 0.08, freq: 700, gain: 0.12 }); },
+  flutter: (k, o, t) => { for (let i = 0; i < 5; i++) hiss(k, o, t + i * 0.03, { freq: 1900, q: 1.1, gain: 0.05, attack: 0.008, decay: 0.022 }); },
+  windup: (k, o, t, n) => {
+    // A second that wants to resolve and is not allowed to.
+    tone(k, o, t, hz(57), { type: 'sawtooth', gain: 0.06, attack: 0.09, decay: 0.32, lowpass: 1100 });
+    tone(k, o, t, hz(58), { type: 'sawtooth', gain: 0.05, attack: 0.12, decay: 0.3, lowpass: 1100 });
+    if (n > 1) tone(k, o, t, hz(51), { type: 'sawtooth', gain: 0.05, attack: 0.09, decay: 0.34, lowpass: 800 });
+  },
+  swing: (k, o, t) => { hiss(k, o, t, { freq: 340, to: 1500, q: 1, gain: 0.26, attack: 0.05, decay: 0.12 }); thump(k, o, t + 0.075, 62, 0.28, 0.18); },
+  chant: (k, o, t) => { for (const m of [62, 63, 69]) choir(k, o, t, m, 0.09, 0.32); hiss(k, o, t + 0.06, { freq: 800, to: 2600, q: 0.8, gain: 0.11, attack: 0.05, decay: 0.2 }); },
+  freeze: (k, o, t, n) => { crackle(k, o, t, { count: 4 + Math.min(4, n), span: 0.16, freq: 2100, gain: 0.17 }); tone(k, o, t + 0.02, hz(86), { to: hz(81), bend: 0.12, gain: 0.028, decay: 0.24 }); },
+  wake: (k, o, t, n) => {
+    crackle(k, o, t, { count: 6 + Math.min(4, n), span: 0.18, freq: 1000, gain: 0.26 });
+    hiss(k, o, t + 0.03, { freq: 320, to: 850, q: 2.4, gain: 0.12, attack: 0.14, decay: 0.2 });
+  },
+  spawn: (k, o, t) => { hiss(k, o, t, { freq: 240, to: 1300, q: 1.7, gain: 0.19, attack: 0.24, decay: 0.12 }); tone(k, o, t, 74, { to: 104, bend: 0.3, gain: 0.17, attack: 0.18, decay: 0.24 }); },
+  hurt: (k, o, t) => {
+    thump(k, o, t, 44, 0.6, 0.38);
+    hiss(k, o, t, { freq: 760, q: 0.6, gain: 0.3, decay: 0.12 });
+    tone(k, o, t, hz(50), { type: 'sawtooth', gain: 0.1, to: hz(44), bend: 0.4, decay: 0.5, lowpass: 750 });
+    tone(k, o, t, hz(56), { type: 'sawtooth', gain: 0.07, to: hz(50), bend: 0.4, decay: 0.42, lowpass: 900 });
+  },
+  heal: (k, o, t) => { chord(k, o, t, [62, 66, 69, 74], 0.07, 0.13, 1.4); hiss(k, o, t, { freq: 500, to: 1500, q: 0.7, gain: 0.07, attack: 0.15, decay: 0.4 }); },
+  oil: (k, o, t) => { for (let i = 0; i < 3; i++) drop(k, o, t + i * 0.07, 330 + i * 95, 0.1); },
+  lowOil: (k, o, t) => { hiss(k, o, t, { freq: 3400, q: 1.6, gain: 0.07, decay: 0.05 }); hiss(k, o, t + 0.09, { freq: 2700, q: 1.6, gain: 0.05, decay: 0.05 }); tone(k, o, t, hz(81), { gain: 0.022, decay: 0.12 }); },
+  lampOut: (k, o, t) => {
+    crackle(k, o, t, { count: 6, span: 0.24, freq: 3000, gain: 0.2 });
+    hiss(k, o, t + 0.16, { freq: 1700, to: 180, q: 0.7, gain: 0.25, attack: 0.02, decay: 0.7 });
+    bell(k, o, t + 0.2, hz(45), 0.24, 2.6);
+  },
+  ash: (k, o, t) => tone(k, o, t + 0.04, hz(86), { gain: 0.035, decay: 0.3 }),
+  ignite: (k, o, t) => {
+    hiss(k, o, t, { freq: 180, to: 1500, q: 0.6, gain: 0.38, attack: 0.07, decay: 0.6 });
+    thump(k, o, t, 54, 0.26, 0.3);
+    crackle(k, o, t + 0.16, { count: 9, span: 0.6, freq: 2500, gain: 0.13 });
+    chord(k, o, t + 0.05, [57, 62, 66], 0.055, 0.15, 2.4);
+  },
+  snuff: (k, o, t) => { hiss(k, o, t, { freq: 2900, to: 240, q: 0.7, gain: 0.27, attack: 0.01, decay: 0.55 }); tone(k, o, t, hz(57), { to: hz(50), bend: 0.4, gain: 0.1, decay: 0.55 }); },
+  stairs: (k, o, t) => {
+    hiss(k, o, t, { type: 'lowpass', freq: 380, q: 3, gain: 0.42, attack: 0.1, decay: 0.8, rate: 0.4 });
+    crackle(k, o, t + 0.05, { count: 12, span: 0.7, freq: 700, gain: 0.26 });
+    chord(k, o, t + 0.22, [62, 69, 74, 78], 0.12, 0.17, 2.8);
+  },
+  pickup: (k, o, t) => chord(k, o, t, [74, 81], 0.06, 0.12, 0.7),
+  treasure: (k, o, t) => chord(k, o, t, [69, 74, 78, 81], 0.065, 0.13, 1.4),
+  tool: (k, o, t) => { hiss(k, o, t, { freq: 600, to: 3000, q: 1.1, gain: 0.16, attack: 0.02, decay: 0.16 }); tone(k, o, t + 0.02, hz(69), { type: 'triangle', to: hz(81), bend: 0.12, gain: 0.08, decay: 0.24 }); },
+  flare: (k, o, t) => { hiss(k, o, t, { type: 'highpass', freq: 2300, q: 0.6, gain: 0.13, attack: 0.01, decay: 0.6 }); hiss(k, o, t, { freq: 420, to: 1300, q: 0.6, gain: 0.2, attack: 0.03, decay: 0.3 }); },
+  fade: (k, o, t) => hiss(k, o, t, { freq: 1500, to: 300, q: 0.8, gain: 0.1, attack: 0.02, decay: 0.4 }),
+  gather: (k, o, t) => {
+    // A horn from under the floor.
+    for (const [m, g] of [[38, 0.16], [39, 0.075], [45, 0.09]] as const) tone(k, o, t, hz(m), { type: 'sawtooth', gain: g, attack: 0.32, decay: 1.5, lowpass: 420 });
+    hiss(k, o, t, { freq: 180, q: 0.8, gain: 0.16, attack: 0.4, decay: 1 });
+  },
+  relic: (k, o, t) => chord(k, o, t, [81, 86], 0.05, 0.065, 0.9),
+  toll: (k, o, t) => { bell(k, o, t, hz(38), 0.62, 4.5); thump(k, o, t, 48, 0.3, 0.3); },
+  raise: (k, o, t) => { crackle(k, o, t, { count: 13, span: 0.4, freq: 520, gain: 0.36, decay: 0.05 }); tone(k, o, t, 62, { to: 98, bend: 0.4, gain: 0.2, attack: 0.1, decay: 0.42 }); },
+  wrath: (k, o, t) => { for (const m of [50, 56, 62, 65]) choir(k, o, t, m, 0.12, 0.7); thump(k, o, t, 42, 0.44, 0.6); },
+  tideHigh: (k, o, t) => {
+    tone(k, o, t, 42, { to: 128, bend: 0.9, gain: 0.34, attack: 0.1, decay: 1.2 });
+    hiss(k, o, t, { freq: 180, to: 2400, q: 0.7, gain: 0.3, attack: 0.6, decay: 0.8 });
+    for (const m of [50, 51, 57]) choir(k, o, t + 0.2, m, 0.1, 1.1, true);
+  },
+  tideLow: (k, o, t) => {
+    tone(k, o, t, 128, { to: 38, bend: 0.9, gain: 0.34, attack: 0.03, decay: 1.3 });
+    hiss(k, o, t, { freq: 2300, to: 160, q: 0.7, gain: 0.3, attack: 0.05, decay: 1.1 });
+    for (const m of [50, 57, 62]) choir(k, o, t + 0.2, m, 0.1, 1.1);
+  },
+  omen: (k, o, t) => { bell(k, o, t, hz(51), 0.24, 1.8); tone(k, o, t, hz(57), { gain: 0.09, attack: 0.05, decay: 0.8 }); },
+  bossDeath: (k, o, t) => {
+    thump(k, o, t, 36, 0.62, 0.9);
+    crackle(k, o, t, { count: 22, span: 1.3, freq: 1000, gain: 0.36, decay: 0.06 });
+    hiss(k, o, t, { freq: 1700, to: 140, q: 0.6, gain: 0.32, attack: 0.02, decay: 1.6 });
+    chord(k, o, t + 0.5, [50, 57, 62, 66, 74], 0.14, 0.2, 3.6);
+  },
+  death: (k, o, t) => {
+    hiss(k, o, t, { freq: 1500, to: 120, q: 0.6, gain: 0.3, attack: 0.03, decay: 1.3 });
+    [62, 57, 53, 50].forEach((m, i) => bell(k, o, t + 0.25 + i * 0.36, hz(m), 0.2, 2.8, 6));
+    tone(k, o, t + 0.2, hz(26), { gain: 0.3, attack: 0.2, decay: 2.4 });
+  },
+  victory: (k, o, t) => { chord(k, o, t, [62, 66, 69, 74, 78, 81], 0.13, 0.17, 3.6); for (const m of [50, 57, 62, 66]) choir(k, o, t + 0.2, m, 0.09, 2.4); },
+  chime: (k, o, t) => chord(k, o, t + 0.05, [69, 74], 0.1, 0.12, 1.6),
+  enter: (k, o, t) => { thump(k, o, t, 40, 0.36, 0.6); hiss(k, o, t, { type: 'lowpass', freq: 300, q: 1, gain: 0.2, attack: 0.15, decay: 1 }); bell(k, o, t + 0.12, hz(50), 0.2, 2.8, 6); },
+  deny: refuse,
+  ui_deny: refuse,
+  ui_hover: (k, o, t) => tone(k, o, t, hz(81), { gain: 0.03, decay: 0.05 }),
+  ui_click: (k, o, t) => { tone(k, o, t, hz(74), { gain: 0.08, decay: 0.12 }); hiss(k, o, t, { freq: 2300, q: 1.2, gain: 0.07, decay: 0.03 }); },
+  ui_back: (k, o, t) => { tone(k, o, t, hz(69), { gain: 0.07, decay: 0.1 }); tone(k, o, t + 0.05, hz(62), { gain: 0.06, decay: 0.12 }); },
+  ui_open: (k, o, t) => { hiss(k, o, t, { freq: 600, to: 1500, q: 0.9, gain: 0.07, attack: 0.04, decay: 0.12 }); tone(k, o, t + 0.02, hz(62), { gain: 0.06, decay: 0.16 }); tone(k, o, t + 0.07, hz(69), { gain: 0.06, decay: 0.2 }); },
+  ui_boon: (k, o, t) => { chord(k, o, t, [62, 69, 74, 78], 0.08, 0.15, 2.2); hiss(k, o, t, { freq: 400, to: 1900, q: 0.7, gain: 0.1, attack: 0.2, decay: 0.4 }); },
+};
