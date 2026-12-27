@@ -11,12 +11,12 @@ Prompt: @PROMPT.md
 
 The lead updates this section whenever responsibilities change.
 
-| Agent | Responsibility | Owns | Current branch | Round 1 assignment |
+| Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
-| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Foundation, design, integration of the three workers |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Rules, light, enemies and bosses, floor generation, relics, tools, tutorial floors, balance bots |
-| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-audio` | WebGL2 lighting renderer, creature art, animation, procedural music and effects |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-app` | Menus, HUD, input, saves, progression, narrative, accessibility, browser tests |
+| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Round 1 integration, round 2 planning |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 1: Rules, light, enemies and bosses, floor generation, relics, tools, tutorial floors, balance bots |
+| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-audio` | Round 2: keep every creature visible behind props, boss sequences, memory and speed proof, phone portrait |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-app` | Round 1: Menus, HUD, input, saves, progression, narrative, accessibility, browser tests |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.
