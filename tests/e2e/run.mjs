@@ -10,13 +10,15 @@
  *   The browser: CHROME_PATH if set, else Playwright's own Chromium, else the Chrome that is installed on the machine.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { inflateRawSync } from 'node:zlib';
 import { build } from 'vite';
+import { filesOf, onePage, zip } from '../../scripts/release.mjs';
 import { playRun } from '../../tools/bots.ts';
 import { explore } from '../../tools/solve.ts';
 import { legalActions, newStation, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
@@ -279,7 +281,7 @@ const tests = [];
 /** `cost` is a rough number of seconds, for sharing the work out evenly. */
 const test = (name, cost, run) => tests.push({ name, cost, run });
 /** Every way of playing once, saving, and one whole descent: about a minute and a half of work, shared over the cores. */
-const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal|a whole|keyboard focus|the operating|offline)/;
+const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal|a whole|keyboard focus|the operating|offline|release)/;
 const DESK = VIEWPORTS[2];
 /** For rules rather than looks: small, because every pixel is drawn in software here. */
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
@@ -1026,6 +1028,71 @@ test('offline: plays without a network, and an update is never hidden', 9, async
     equal(await t.page.title(), 'Vesperstone (updated)', 'the newest page wins as soon as there is a network');
   } finally { rewrite = (_path, body) => body; }
   await t.context.close();
+});
+
+/** The release as it is handed out: made from the same build as the pages under test. */
+const oneFile = join(shots, `one-page-${process.pid}.html`);
+test('release: one file plays from disk, and in a sandbox without storage', 14, async () => {
+  writeFileSync(oneFile, onePage(dist));
+  try {
+    const listen = (page, problems) => {
+      page.on('pageerror', (e) => problems.push(e.stack));
+      page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GL Driver Message/.test(m.text())) problems.push(m.text()); });
+      page.on('request', (r) => { if (!/^(data|blob|about):/.test(r.url()) && r.url() !== `file://${oneFile}` && r.url() !== `${url}frame`) problems.push(`request: ${r.url()}`); });
+    };
+    const play = async (page, frame) => {
+      const state = () => frame.evaluate(() => window.__vesper.state);
+      const on = (name) => frame.waitForFunction((n) => window.__vesper?.screen === n && window.__vesper.settled, name);
+      await on('title');
+      await frame.getByRole('button', { name: /^Descend/ }).click();
+      await on('offer');
+      await frame.getByRole('button', { name: 'Skip them' }).click();
+      await on('lantern');
+      await page.keyboard.press('Enter');
+      await frame.getByRole('button', { name: 'Descend' }).click();
+      await on('play');
+      const want = step(await state(), { type: 'shutter' }).state;
+      await page.keyboard.press('f');
+      await frame.waitForFunction(() => window.__vesper.settled && window.__vesper.state.stats.turns === 1);
+      equal(await state(), want, 'a key reaches the game');
+    };
+    const disk = await browser.newPage({ viewport: { width: 900, height: 600 } });
+    let problems = [];
+    listen(disk, problems);
+    await disk.goto(`file://${oneFile}`);
+    await play(disk, disk.mainFrame());
+    await disk.reload();
+    await disk.getByRole('button', { name: /^Continue/ }).waitFor();
+    equal(problems, [], 'from disk: the console stays clean and nothing else is asked for');
+    await disk.close();
+
+    const host = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    problems = [];
+    listen(host, problems);
+    const html = readFileSync(oneFile, 'utf8');
+    await host.route('**/frame', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title><iframe sandbox="allow-scripts" width="960" height="640"></iframe>' }));
+    await host.goto(`${url}frame`);
+    await host.evaluate((text) => { document.querySelector('iframe').srcdoc = text; }, html);
+    await host.waitForFunction(() => frames.length === 1);
+    const frame = host.frames()[1];
+    await frame.waitForFunction(() => window.__vesper?.screen === 'title');
+    assert(await frame.getByRole('status').filter({ hasText: 'nothing is kept' }).isVisible(), 'the player is told that nothing is saved');
+    equal(await host.evaluate(() => document.activeElement.tagName), 'BODY', 'the page around it keeps its focus');
+    await play(host, frame);
+    equal(problems, [], 'in a sandbox: the console stays clean and nothing else is asked for');
+    await host.close();
+    // Every file comes back out of the zip.
+    const files = filesOf(dist);
+    const packed = zip(files);
+    assert(files.some((f) => f.name === 'index.html') && files.some((f) => f.name === 'sw.js'), 'the zip holds the whole site');
+    let at = 0;
+    for (const f of files) {
+      const [size, name] = [packed.readUInt32LE(at + 18), packed.readUInt16LE(at + 26)];
+      equal(packed.toString('utf8', at + 30, at + 30 + name), f.name, 'names in the zip');
+      assert(inflateRawSync(packed.subarray(at + 30 + name, at + 30 + name + size)).equals(f.data), `${f.name} comes out of the zip as it went in`);
+      at += 30 + name + size;
+    }
+  } finally { rmSync(oneFile, { force: true }); }
 });
 
 // ------------------------------------------------------------------ run

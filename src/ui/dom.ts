@@ -30,6 +30,13 @@ export function setText(el: Element, text: string): void {
   if (el.textContent !== text) el.textContent = text;
 }
 
+/**
+ * A page inside another page may not take the focus before somebody has touched it: the browser refuses, and complains.
+ * Until then nothing is focused, and the first key or touch puts that right.
+ */
+const mayFocus = (): boolean => window.parent === window || document.hasFocus() || !!navigator.userActivation?.hasBeenActive;
+export function focusOn(el: HTMLElement | null | undefined): void { if (el && mayFocus()) el.focus({ preventScroll: true }); }
+
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], textarea, [tabindex="0"]';
 export const focusables = (root: Element): HTMLElement[] =>
   [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((e) => e.offsetParent !== null);

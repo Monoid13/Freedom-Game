@@ -2,7 +2,7 @@
 import { createAudio, type GameAudio, type MusicScene } from '../audio/index';
 import { previewAction, RELICS, threatenedTiles } from '../core/index';
 import type { Action, GameState, LanternId, Vec } from '../core/index';
-import { moveFocus } from '../ui/dom';
+import { focusOn, moveFocus } from '../ui/dom';
 import { createHud, type Hud, type HudCommand } from '../ui/hud';
 import { deathLine } from '../ui/story';
 import * as views from '../ui/views';
@@ -22,6 +22,9 @@ import { distance } from './telling';
 
 const PHASE_SCREEN = { play: 'play', boon: 'boon', path: 'path', shrine: 'shrine', dead: 'summary', won: 'summary' } as const;
 const IN_RUN: readonly Screen[] = ['play', 'boon', 'path', 'shrine', 'summary'];
+
+/** A page inside another page may be forbidden to look for gamepads. */
+function gamepads(): readonly (Gamepad | null)[] { try { return navigator.getGamepads?.() ?? []; } catch { return []; } }
 
 export class App {
   private session = new Session(openStore(() => window.localStorage));
@@ -101,8 +104,8 @@ export class App {
     if (under) under.inert = false;
     this.hud.root.inert = this.screen !== 'play';
     const focus = this.returnFocus.pop();
-    if (focus?.isConnected && focus !== document.body) focus.focus();
-    else if (this.screen === 'play') this.hud.board.focus();
+    if (focus?.isConnected && focus !== document.body) focusOn(focus);
+    else this.focusFirst();
   }
 
   /** Rebuild from the bottom of the stack. */
@@ -116,8 +119,7 @@ export class App {
     const ending = screen === 'summary' ? this.outcome?.record.ending : null;
     if (ending) this.stage.showEnding(ending); else if (inRun) this.stage.showBoard(this.state); else this.stage.showTitle();
     document.documentElement.dataset.ending = ending ?? '';
-    if (screen === 'play') this.hud.board.focus({ preventScroll: true });
-    else this.mount(screen);
+    if (screen === 'play') this.focusFirst(); else this.mount(screen);
     this.music();
   }
 
@@ -125,9 +127,15 @@ export class App {
     const el = this.view(screen);
     if (!el) return;
     this.layers.append(el);
+    this.focusFirst();
+  }
+
+  /** The board, or the most likely choice on whatever lies on top. */
+  private focusFirst(): void {
+    if (this.screen === 'play') { focusOn(this.hud.board); return; }
     for (const what of ['.lantern[aria-checked="true"]', '.offer-card', '.btn.primary', '.tabs button', 'button']) {
-      const first = el.querySelector<HTMLElement>(what);
-      if (first) { first.focus({ preventScroll: true }); break; }
+      const first = this.layers.lastElementChild?.querySelector<HTMLElement>(what);
+      if (first) { focusOn(first); break; }
     }
   }
 
@@ -332,7 +340,7 @@ export class App {
     this.audio.unlock();
     this.intent(c.type === 'dir' ? { ...c, turn: false } : c);
     // A button that was clicked must not swallow the next Space or Enter.
-    if (this.screen === 'play' && !this.hud.root.querySelector('.rail :focus-visible')) this.hud.board.focus({ preventScroll: true });
+    if (this.screen === 'play' && !this.hud.root.querySelector('.rail :focus-visible')) focusOn(this.hud.board);
   }
 
   private intent(i: Intent): void { if (this.screen === 'play') this.play.intent(i); else this.menuIntent(i); }
@@ -353,6 +361,11 @@ export class App {
     if (!intent) return;
     this.audio.unlock();
     this.play.forgetPointer();
+    if (this.screen !== 'play' && (!document.activeElement || document.activeElement === document.body)) {
+      // Nothing had the focus: the first key only shows where it is.
+      this.focusFirst();
+      if (intent.type === 'dir' || intent.type === 'confirm') { e.preventDefault(); return; }
+    }
     const el = document.activeElement;
     const typing = el instanceof HTMLInputElement && el.type === 'text' || el instanceof HTMLTextAreaElement;
     if (this.screen === 'play') {
@@ -430,7 +443,7 @@ export class App {
   private frame = (now: number): void => {
     if (this.dead) return;
     requestAnimationFrame(this.frame);
-    for (const pad of navigator.getGamepads?.() ?? []) {
+    for (const pad of gamepads()) {
       if (!pad?.connected || pad.mapping !== 'standard') continue;
       for (const i of this.pad.read(pad, now)) { this.audio.unlock(); this.intent(i); }
       break;

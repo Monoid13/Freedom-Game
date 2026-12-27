@@ -30,6 +30,7 @@ export class Session {
     this.run = saved.run;
     if (loaded.damaged) this.notice = 'Your saved progress could not be read. It has been set aside and a new record begun.';
     else if (saved.damaged) this.notice = 'The descent you left could not be read and has been set aside. Everything else is intact.';
+    else if (!store.durable) this.notice = 'This page may not save anything here. You can play, but nothing is kept when it closes.';
     if (this.run) this.lastLantern = this.run.state.player.lantern;
   }
 
