@@ -65,7 +65,7 @@ export class Particles {
       p[i + 10] = s.color[1];
       p[i + 11] = s.color[2];
       p[i + 12] = s.alpha ?? 1;
-      p[i + 13] = s.mode ?? FX.dot;
+      p[i + 13] = s.mode ?? (s.grow ? FX.smoke : FX.dot);
       p[i + 14] = Math.random() * 6.283;
       p[i + 15] = (Math.random() - 0.5) * 9;
       const j = c * EXTRA;

@@ -2,7 +2,7 @@
 import type { Action, Enemy, EnemyKind, GameState, LanternId, Stratum } from '../core/index';
 import { ENEMIES, computeLight, legalActions, newRun, previewAction, step } from '../core/index';
 import { buildAtlas } from './art/atlas';
-import { createRenderer } from './index';
+import { createRenderer, createTitleScene } from './index';
 
 const q = new URLSearchParams(location.search);
 const page = q.get('page') ?? 'board';
@@ -68,6 +68,14 @@ if (page === 'atlas') {
   c.style.background = q.get('bg') ?? '#4a4a55';
   document.body.append(c);
   document.body.style.overflow = 'auto';
+} else if (page === 'title') {
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'width:100vw;height:100vh';
+  document.body.append(canvas);
+  const t = createTitleScene(canvas, { quality: q.get('low') ? 'low' : 'high' });
+  t.resize(innerWidth, innerHeight, devicePixelRatio);
+  Object.assign(lab, { r: t });
+  if (!q.get('manual')) { const loop = (ms: number): void => { t.frame(ms); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
 } else if (page === 'board') {
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'width:100vw;height:100vh';
@@ -91,7 +99,8 @@ if (page === 'atlas') {
   let n = q.get('fast') ? 40 : 0;
   const loop = (t: number): void => { r.frame(n * 100 + t); n = n + 0; requestAnimationFrame(loop); };
   if (!q.get('manual')) requestAnimationFrame(loop);
-  Object.assign(lab, { r, act, step, legalActions, previewAction, computeLight, get s() { return s; }, setState(x: GameState) { s = x; r.reset(s); } });
+  Object.assign(lab, { r, act, step, legalActions, previewAction, computeLight, setState(x: GameState) { s = x; r.reset(s); } });
+  Object.defineProperty(lab, 's', { get: () => s });
   addEventListener('keydown', (e) => {
     const d = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[e.key];
     if (d !== undefined) act({ type: e.shiftKey ? 'face' : 'move', dir: d as 0 });

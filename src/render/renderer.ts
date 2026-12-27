@@ -398,7 +398,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     sp.rg = RIM_FLESH[1] * rim + pal.rim[1] * 0.13 * dark;
     sp.rb = RIM_FLESH[2] * rim + pal.rim[2] * 0.13 * dark;
     if (a.stone > 0.5) { const q = (contrast ? 0.3 : 0.1) * a.stone; sp.rr += q; sp.rg += q; sp.rb += q; }
-    if (hit > 0 && !scene.reducedMotion) { sp.tr = 1.7; sp.tg = 1.1; sp.tb = 0.8; sp.ta = hit * hit * 0.75; }
+    if (hit > 0 && !scene.reducedMotion) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = hit * hit * 0.8; }
     if (!mirror) {
       const r = isBoss(a.kind) ? 0.62 : a.kind === 'brute' ? 0.5 : 0.36;
       fx(g, FX.shadow, sp.x, y + 0.01, r * (1 - sp.lift * 0.5), r * 0.42, BLACK, 0.62 * born);
@@ -431,7 +431,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     sp.squash = 1 + 0.014 * Math.sin(time * 2.3) - hurt * 0.18 + 0.09 * Math.sin(m * Math.PI);
     sp.gate = Math.max(p.flame, scene.litAt(p.toX, p.toY));
     if (dead > 0) { sp.tall = 1 - 0.42 * outCubic(clamp01(dead * 1.3)); sp.lean = 0.16 * outCubic(dead); sp.dissolve = dead > 0.45 ? (dead - 0.45) * 1.25 : 0; }
-    if (hurt > 0 && !scene.reducedMotion) { sp.tr = 1.5; sp.tg = 0.12; sp.tb = 0.08; sp.ta = hurt * 0.6; }
+    if (hurt > 0 && !scene.reducedMotion) { sp.tr = 0.9; sp.tg = 0.06; sp.tb = 0.04; sp.ta = hurt * 0.6; }
     // The bearer always carries a warm rim, so the eye finds them first.
     const keep = 1 - dead;
     sp.rr = 0.5 * keep; sp.rg = 0.24 * keep; sp.rb = 0.07 * keep;
@@ -469,7 +469,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           sp.dissolve = 0.05 + t * 1.05;
           sp.squash = gh.stone ? 1 - 0.35 * t : 1 + 0.12 * t;
           sp.glow = (1 - t) * 1.6;
-          if (t < 0.25) { sp.tr = 1.6; sp.tg = 1; sp.tb = 0.7; sp.ta = (0.25 - t) * 2; }
+          if (t < 0.25) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = (0.25 - t) * 2.4; }
         }
         const fr = framesOf(gh.kind);
         const w = gh.wind ? 2 : 0;
@@ -642,7 +642,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (pv && pv.damage > 0) {
       const b = o?.hover && pv.verb === 'move' ? o.hover : s.player;
       const k = 0.24 * unit * (1 + 0.1 * Math.sin(time * 9));
-      fx(g, FX.skull, b.x + 0.5, b.y + 0.12, k, k, REDUI, 1);
+      fx(g, FX.skull, b.x + 0.5, b.y - 0.4, k, k, REDUI, 1);
     }
   }
   const alreadyThreatened = (v: Vec): boolean => {
@@ -863,7 +863,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     flushAll(g);
     gl.disable(gl.BLEND);
   }
-  const SLASH: RGB = [1.7, 1.35, 0.9];
+  const SLASH: RGB = [1.1, 0.85, 0.55];
 
   function clearFrames(): void { keyCache.clear(); creatureFrames.clear(); }
 
@@ -885,6 +885,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     apply(state: GameState, events: GameEvent[]) {
       const before = scene.state?.floor;
       scene.apply(state, events);
+      predictMix *= 0.25;
       if (before?.width !== state.floor.width || before.height !== state.floor.height) relayout();
     },
     setOverlay(o) {

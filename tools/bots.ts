@@ -34,7 +34,7 @@ export function evaluate(s: GameState, compass: Compass): number {
   if (s.phase === 'dead') return -1e6;
   if (s.phase === 'won') return 1e6;
   const p = s.player, f = s.floor;
-  let v = p.hp * 120 + Math.min(p.oil, 40) * 1.2 + p.oil * 0.3 + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
+  let v = p.hp * 80 + Math.min(p.oil, 40) * 1.2 + p.oil * 0.3 + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
   for (const t of p.tools) v += t.charges * 14;
   v += f.index * 1500;
   if (s.phase === 'boon' || s.phase === 'path') return v + 900;
@@ -43,12 +43,12 @@ export function evaluate(s: GameState, compass: Compass): number {
   const here = f.braziers.filter((b) => b.lit).length, states = creatureStates(s);
   if (f.boss) {
     for (const e of s.enemies) if (BOSSES.has(e.kind)) v -= e.hp * 70 + Math.min(9, near(e, p)) * 3 * hurry;
-    v += here * 6;
+    v += here * 3;
     if (f.stairsOpen) v += 200 - compass.field(s)[p.y * f.width + p.x]! * 4;
   } else v += here * 70 + (f.stairsOpen ? 80 : 0) - compass.field(s)[p.y * f.width + p.x]! * 4 * hurry;
   let beside = 0;
   for (const e of s.enemies) {
-    v -= e.data.hollow ? 5 : 3 + e.hp * 3;
+    v -= e.data.hollow ? 6 : 6 + e.hp * 6;
     const d = near(e, p), held = states[e.id]!.held;
     if (d === 1 && !held) beside++;
     if (e.windup && e.windup.damage && e.windup.tiles.some((t) => t.x === p.x && t.y === p.y)) v -= held ? 14 : 45 * e.windup.damage;
@@ -142,7 +142,7 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
     let a: Action;
     if (s.phase !== 'play') a = pickOffer(s, r);
     else {
-      const shop = s.floor.shrineStock.length && visited !== s.floor.index && s.floor.stairsOpen && s.player.ash >= 4 ? walkToShrine(s) : null;
+      const shop = s.floor.shrineStock.length && visited !== s.floor.index && s.floor.stairsOpen && s.player.ash >= 4 && s.floor.turn < 40 ? walkToShrine(s) : null;
       if (shop) a = shop;
       else a = bot === 'naive' ? naive(s, compass, r) : lookahead(s, compass, r, search);
     }

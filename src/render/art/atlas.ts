@@ -23,6 +23,18 @@ export const creatureKey = (kind: EnemyKind, pose: Pose, stone: boolean): string
 export const bearerKey = (l: LanternId, view: View, open: boolean): string => `${l}:${view}:${open ? 'o' : 'c'}`;
 
 const KINDS = Object.keys(CREATURES) as EnemyKind[];
+/** One creature on its own canvas pair, for scenes that do not need the whole sheet. */
+export function paintCreature(kind: EnemyKind, pose: Pose, stone: boolean, px: number): { albedo: HTMLCanvasElement; emissive: HTMLCanvasElement; w: number; foot: number } {
+  const spec = isBoss(kind) ? BIG : SMALL;
+  const a = makeCanvas(px, px);
+  const e = makeCanvas(px, px);
+  const k = px / spec.units;
+  for (const c of [a.ctx, e.ctx]) c.setTransform(k, 0, 0, k, px / 2, spec.foot * k);
+  CREATURES[kind](new Ink(a.ctx, e.ctx), pose === 'windup');
+  if (stone) petrify(a.ctx, px, k, spec.foot, kind.length * 7 + 3);
+  return { albedo: a.canvas, emissive: e.canvas, w: spec.units / 100, foot: spec.foot / 100 };
+}
+
 const LANTERN_IDS = Object.keys(BEARERS) as LanternId[];
 
 interface Cell { key: string; big: boolean; draw(k: Ink): void; stone: number; flat?: boolean }
