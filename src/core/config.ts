@@ -13,7 +13,7 @@ export const DECLINE_ASH = 2;
 /** A second boon from the same offering costs this much ash, a third twice as much. */
 export const BOON_PRICE = 15;
 export const MAX_TOOLS = 3;
-export const GATHER_FIRST = 44;
+export const GATHER_FIRST = 50;
 export const GATHER_NEXT = 10;
 export const GATHER_MIN = 3;
 /** From this visit on, each Gathering also takes a heart. */
@@ -44,7 +44,7 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */
-export const BUDGET = [0, 5, 9, 11, 0, 13, 14, 15, 0, 16, 17, 18, 0];
+export const BUDGET = [0, 5, 9, 11, 0, 12.5, 13.5, 14.5, 0, 16, 17, 18, 0];
 /** The most creatures a floor draws from its budget. Omens and relics add to it, up to CROWD in all. */
 export const CAST = 8;
 export const CROWD = 9;

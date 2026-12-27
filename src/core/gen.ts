@@ -176,7 +176,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   // Few bodies, well spent: the fewer places are left for the budget, the costlier the creatures that may fill them.
   while (budget >= 1 && cast.length < CAST) {
     const each = budget / (CAST - cast.length);
-    const open = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 8 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : 3));
+    const open = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 8 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : k.kind === 'brute' ? (index < 5 ? 1 : 2) : 3));
     const worthy = open.filter((k) => k.cost >= each - 0.75), kinds = worthy.length ? worthy : open;
     if (!kinds.length) break;
     const k = weighted(ro, kinds.map((x) => [x, x.weight] as const));
@@ -185,7 +185,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   }
   cast.splice(Math.max(0, CROWD - extras.length));
   cast.push(...extras);
-  const rp = stream(seed, 'place', index);
+  const rp = stream(seed, 'place', index), inFile = new Map<Enemy, boolean>();
   for (const kind of cast) {
     let spots = free(5);
     if (kind === 'cantor') { const off = spots.filter((v) => v.x !== start.x && v.y !== start.y); if (off.length) spots = off; }
@@ -193,6 +193,16 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
     if (index > 4 && (kind === 'brute' || kind === 'eclipse' || kind === 'cantor')) {
       const post = spots.filter((v) => floor.braziers.some((b) => (kind === 'cantor' ? (b.x === v.x || b.y === v.y) && manhattan(b, v) <= 5 : distSq(b, v) <= 4)));
       if (post.length) spots = post;
+    }
+    // From floor 3 on, some walk in file: whoever stands behind another is in its shadow when your light comes.
+    if (index > 2 && enemies.length % 2 && !(kind === 'moth' || kind === 'snuffer')) {
+      const file = spots.filter((v) => enemies.some((e) => manhattan(e, v) === 1 && field[v.y * floor.width + v.x]! > field[e.y * floor.width + e.x]! && inFile.get(e) === undefined && e.kind !== 'moth'));
+      if (file.length) {
+        const v = pick(rp, file), front = enemies.find((e) => manhattan(e, v) === 1 && inFile.get(e) === undefined)!;
+        place(vigil >= 8 && kind === 'husk' ? 'lurcher' : kind, v);
+        inFile.set(front, true); inFile.set(enemies.at(-1)!, true);
+        continue;
+      }
     }
     if (!spots.length) spots = free(3);
     if (!spots.length) break;

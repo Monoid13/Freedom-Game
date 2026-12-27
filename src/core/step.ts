@@ -2,7 +2,7 @@ import type { Action, GameEvent, Offer, GameState, NewRunOptions, Preview, StepR
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
-import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, killEnemy, type Ctx } from './engine.ts';
+import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, type Ctx } from './engine.ts';
 import { ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
 import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
 import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
@@ -318,7 +318,7 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (!has(s, 'blind_saint') && (!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
-  for (const e of s.enemies) if (e.data.loose) e.data.loose = 0;
+  for (const e of s.enemies) if (e.data.loose === 1) e.data.loose = 0;
   f.turn++;
   s.stats.turns++;
 
@@ -352,9 +352,8 @@ function baskInFire(c: Ctx, snap: Uint8Array): void {
     } else if (here & (HEARTH | GLOW) && isStoneIn(s, snap, e)) {
       e.data.bask = (e.data.bask ?? 0) + 1;
       if (e.data.bask < K.CRUMBLE) continue;
-      e.data.hollow = 1;
-      c.ev.push({ type: 'enemySpecial', id: e.id, name: 'crumble', at: at(e) });
-      killEnemy(c, e, 'other');
+      e.data.loose = 2;
+      c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) });
     }
   }
 }
