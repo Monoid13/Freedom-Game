@@ -32,10 +32,31 @@ export function readingCard(r: Reading, kind: string): Card {
   return { title: r.name, kicker: `${r.hp} health`, icon: kind, lines: [r.does, r.state, r.next], notes: r.traits };
 }
 
+/**
+ * A control of the game acts the moment a finger lands on it. Browsers withhold the click of a tap that follows a swipe
+ * closely, so waiting for the click would lose moves. Mouse, keyboard and assistive technology still click.
+ */
+function control(el: HTMLElement, act: () => void): void {
+  let landed = -Infinity;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' || (el as HTMLButtonElement).disabled) return;
+    landed = e.timeStamp;
+    act();
+  });
+  el.addEventListener('click', (e) => {
+    const same = e.detail > 0 && e.timeStamp - landed < 1500;
+    landed = -Infinity;
+    if (!same) act();
+  });
+}
+
 export function createHud(command: (c: HudCommand) => void): Hud {
-  const btn = (cls: string, label: string, key: string, name: string, c: () => HudCommand): HTMLButtonElement =>
-    h('button', { type: 'button', class: `act ${cls}`, 'aria-label': label, title: `${label} (${key})`, onclick: () => command(c()) },
+  const btn = (cls: string, label: string, key: string, name: string, c: () => HudCommand): HTMLButtonElement => {
+    const el = h('button', { type: 'button', class: `act ${cls}`, 'aria-label': label, title: `${label} (${key})` },
       icon(name), h('span', { class: 'act-label' }, label), h('kbd', { 'aria-hidden': 'true' }, key));
+    control(el, () => command(c()));
+    return el;
+  };
 
   // left: where you are and what you have
   const floorName = h('h2', { class: 'place-name' });
@@ -75,12 +96,16 @@ export function createHud(command: (c: HudCommand) => void): Hud {
     const count = h('span', { class: 'charges' });
     const label = h('span', { class: 'act-label' });
     const face = h('span', { class: 'tool-icon' });
-    const el = h('button', { type: 'button', class: 'act tool', 'aria-pressed': 'false', onclick: () => command({ type: 'tool', slot }) },
+    const el = h('button', { type: 'button', class: 'act tool', 'aria-pressed': 'false' },
       face, label, count, h('kbd', { 'aria-hidden': 'true' }, String(slot + 1)));
+    control(el, () => command({ type: 'tool', slot }));
     return { el, count, label, face, id: '' };
   });
-  const pad = h('div', { class: 'pad', role: 'group', 'aria-label': 'Move' }, ([0, 3, 1, 2] as Dir[]).map((dir) =>
-    h('button', { type: 'button', class: `pad-btn pad-${DIRS[dir]}`, 'aria-label': `Move ${DIRS[dir]}`, onclick: () => command({ type: 'dir', dir }) }, icon('arrow'))));
+  const pad = h('div', { class: 'pad', role: 'group', 'aria-label': 'Move' }, ([0, 3, 1, 2] as Dir[]).map((dir) => {
+    const el = h('button', { type: 'button', class: `pad-btn pad-${DIRS[dir]}`, 'aria-label': `Move ${DIRS[dir]}` }, icon('arrow'));
+    control(el, () => command({ type: 'dir', dir }));
+    return el;
+  }));
   const dock = h('div', { class: 'dock' }, pad, h('div', { class: 'acts' }, h('div', { class: 'tools' }, tools.map((t) => t.el)), h('div', { class: 'verbs' }, shutter, wait, turn, look, menu)));
 
   const board = h('div', { class: 'board', tabindex: 0, role: 'application', 'aria-roledescription': 'game board', 'aria-label': 'Board' });
