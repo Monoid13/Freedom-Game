@@ -227,7 +227,7 @@ export function createHud(command: (c: HudCommand) => void): Hud {
     card(card, floating, low = false) {
       cardEl.hidden = !card;
       cardEl.classList.toggle('floating', floating);
-      cardEl.classList.toggle('low', low);
+      cardEl.classList.toggle('below', low);
       const key = JSON.stringify(card);
       if (!card || cardEl.dataset.key === key) return;
       cardEl.dataset.key = key;

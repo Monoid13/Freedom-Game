@@ -449,5 +449,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .tide.high { color: var(--blood); }
 [data-layout='tall'] .boss-row { white-space: nowrap; }
 [data-layout='tall'] .tide { font-size: 0.8rem; margin: 0; }
-[data-layout='tall'] .card.low { top: auto; bottom: calc(var(--safe-b) + 6rem + 138px); }
-[data-layout='short'] .card.low { top: auto; bottom: 0.6rem; }
+[data-layout='tall'] .card.below { top: auto; bottom: calc(var(--safe-b) + 6rem + 138px); }
+[data-layout='short'] .card.below { top: auto; bottom: 0.6rem; }
+[data-layout='tall'] .rail.left { background: linear-gradient(rgb(6 5 9 / 0.78) 70%, transparent); padding-bottom: 0.7rem; }
+[data-layout='tall'] .rail.right { background: linear-gradient(transparent, rgb(6 5 9 / 0.72) 1.1rem); padding-top: 0.7rem; }
