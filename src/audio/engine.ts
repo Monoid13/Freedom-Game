@@ -114,8 +114,8 @@ export function buildAudio(): GameAudio {
     if (piece && piece.scene === wanted) { piece.setIntensity(intensity, now); return; }
     if (piece) {
       const old = piece;
-      old.end(now, wanted === 'boss' ? 0.7 : 1.8);
-      setTimeout(() => old.disconnect(), 9000);
+      old.end(now, wanted === 'boss' ? 0.9 : 3);
+      setTimeout(() => old.disconnect(), 12000);
       piece = null;
     }
     if (wanted) {

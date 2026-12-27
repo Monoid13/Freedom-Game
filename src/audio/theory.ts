@@ -88,7 +88,7 @@ export const SCORES: Record<MusicScene, Score> = {
       part([5, 6, 0, 0, 3, 5, 6, 0], VOICES, 'far', 'air', ['theme', 2], 'rest'),
       part([0, 0, 5, 5, 3, 3, 4, 0], BARE, 'rest', 'fall', 'air', 'answer'),
     ],
-    layers: { drone: [0, 0.9], pad: [0, 0.9], bell: [0.05, 0.85], choir: [0.35, 0.9], pulse: [0.55, 0.7], drum: [0.75, 0.7] },
+    layers: { drone: [0, 0.9], pad: [0, 0.8], bell: [0, 0.8], choir: [0.35, 0.9], pulse: [0.55, 0.7], drum: [0.75, 0.7] },
   },
   cistern: {
     root: 54, mode: MODES.dorian, bpm: 56, chatter: 0.7,
@@ -98,7 +98,7 @@ export const SCORES: Record<MusicScene, Score> = {
       part([0, 2, 3, 6, 0, 2, 4, 4], THIN, 'air', 'spiral', 'rest', 'echo'),
       part([0, 0, 3, 3, 6, 6, 0, 0], BARE, 'ripple', 'rest', 'fall', 'air'),
     ],
-    layers: { drone: [0, 0.8], pad: [0, 0.85], drop: [0, 0.9], bell: [0.25, 0.5], choir: [0.4, 0.8], pulse: [0.55, 0.65], drum: [0.8, 0.6] },
+    layers: { drone: [0, 0.8], pad: [0, 0.85], drop: [0, 1.1], bell: [0.25, 0.5], choir: [0.4, 0.8], pulse: [0.55, 0.65], drum: [0.8, 0.6] },
   },
   undersun: {
     root: 48, mode: MODES.phrygian, bpm: 64, chatter: 0.4,
@@ -108,7 +108,7 @@ export const SCORES: Record<MusicScene, Score> = {
       part([5, 5, 0, 0, 1, 1, 0, 0], BARE, 'far', 'chant', 'air', 'rest'),
       part([0, 6, 5, 1, 0, 6, 5, 0], THIN, 'fall', 'air', ['chant', 4], 'far'),
     ],
-    layers: { drone: [0, 1.1], choir: [0, 0.85], gong: [0, 0.7], bell: [0.2, 0.55], pad: [0.3, 0.6], pulse: [0.45, 0.8], drum: [0.65, 0.9] },
+    layers: { drone: [0, 1.1], choir: [0, 0.85], gong: [0, 0.7], bell: [0, 0.5], pad: [0.3, 0.6], pulse: [0.45, 0.8], drum: [0.65, 0.9] },
   },
   boss: {
     root: 50, mode: MODES.harmonic, bpm: 92, chatter: 0.55,
@@ -208,6 +208,8 @@ export function planBar(score: Score, index: number, previous: readonly number[]
       melody.push({ step, midi: degree(score, pick % 7, random() < 0.3 ? 2 : 1), velocity: 0.35 + random() * 0.25 });
     }
   } else {
+    // Where the harmony thins out the tune climbs an octave: small bells, far off.
+    const octave = section.texture === THIN ? 2 : 1;
     const notes: Cell = CELLS[id];
     for (const [i, [at, deg]] of notes.entries()) {
       if (at >> 3 !== (local & 1)) continue;
@@ -216,7 +218,7 @@ export function planBar(score: Score, index: number, previous: readonly number[]
       // A note that is held, or falls on the bar, belongs to the harmony. Quick ones may pass through.
       const raw = deg + shift;
       const target = step === 0 || (held && grates(score, raw, d)) ? nearestChordDegree(raw, d) : raw;
-      melody.push({ step, midi: degree(score, target, 1), velocity: step === 0 ? 0.9 : 0.62 });
+      melody.push({ step, midi: degree(score, target, octave), velocity: step === 0 ? 0.9 : 0.62 });
     }
   }
   return { chord, bass: lowBass(score, d), melody };
