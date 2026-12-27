@@ -48,6 +48,10 @@ stone or not. Into a wall, pillar, glass, brazier or shrine: it rests there unha
 Light every brazier to open the stair, then descend. A run is 12 floors in three strata, with a boss on 4, 8 and 12.
 After each floor come the boons (relics change rules; tools are active), then a choice of 2 descents with known omens.
 
+A floor opens with **at most 9 creatures**. Depth makes them costlier, not more numerous: up to 8 are drawn from the floor's budget, and
+omens and relics add theirs. From floor 5 on, Bellringers, Eclipses and Cantors start on watch over the braziers.
+The Gathering calls nothing more while 12 creatures stand.
+
 **Fixed light** (braziers of radius 2, moonbeams, candles, flares) is safe ground, but not for ever:
 - Creatures balk at its edge for 3 turns, then walk in and turn to stone.
 - Stone that stands in brazier or moonlight for 10 turns crumbles and pays nothing.

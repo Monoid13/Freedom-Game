@@ -87,3 +87,21 @@ Runs are from `npm run balance` at vigil 0 unless noted. "Lookahead" searches 5 
 | 2026-12-27 | Worker C | Stations cost one heart and have exact pars | Unlimited undo, no fatal-move question, nothing written to ledger or saved descent | A puzzle invites trying; caution belongs to the descent |
 | 2026-12-27 | Worker C | A scripted beginner met pits, the bell, shrines and six kinds of creature without a word | One short hint at the first meeting, once ever, gone after 6 actions, can be turned off | Help at the moment it matters, never twice |
 | 2026-12-27 | Worker C | Swapping keys can leave a command without one | Rebinding trades keys between commands; arrows, Enter and Escape are fixed | Nobody can lock themselves out |
+
+## Round 2 — Worker A: light as the best strategy, fair floors, the Stations
+
+Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless move in five) 57/500; lookahead (depth 5, width 8) 78/100. `npm run balance` prints tallies as it goes; `node tools/relics.ts` measures one relic at a time.
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-27 | Worker A | 40% of turns on floors 1-4 were spent with the shutter closed (8 runs); 44% of those had no creature near: closing was free oil | While the lantern is dark the Gathering comes twice as fast (the Votive, which must close to kill, is exempt) | One rule gives darkness a price. Closed turns fell to 9-20% on ordinary floors |
+| 2026-12-27 | Worker A | Removing the round 1 strike without warning changed closed turns only from 14% to 12% | Every blow is telegraphed again; a creature that reaches your side winds up in the same action | The rule was no longer needed, and it was the hardest one to explain |
+| 2026-12-27 | Worker A | Shoves of one tile rarely reached anything | Stone slides until something stops it; a fall pays double ash | Collisions now kill 24 and pits 4.5 creatures per lookahead run |
+| 2026-12-27 | Worker A | About 90 ash unspent late in a run | After the free boon a second costs 15 ash and a third 30 | Unspent ash after floor 11 is now 23 (lookahead) and 19 (learner) |
+| 2026-12-27 | Worker A | Learner deaths per arrival: at most 31% (floor 12, 83 arrivals); floor 4 19% (389 arrivals) | The Sexton has 4 hearts and, until first hurt, raises one husk at a time and never strikes | The first boss teaches shoving stone into it before it tests anything |
+| 2026-12-27 | Worker A | Bullseye learner won 3.2% (4/125) against 9.6-13.6% for the others | Bullseye begins with 6 hearts | 8.0% (20/250) after it, 10.4% (13/125) in the final sample |
+| 2026-12-27 | Worker A | Each relic given alone to the learner, 160 paired runs: Glass Heart +2.0 floors, Dripping Candle +1.7, Follow Through +1.3; Mirror Shard -0.3, Kindling Rite -0.1, Lidless Saint 0.0 | Top three weakened (no healing; 3 turns and rare; rare), bottom three given new effects | 240 runs after: +1.5, +1.8, +0.9; +0.5, +0.4, +0.2. The candle is still the strongest |
+| 2026-12-27 | Worker A | A floor 9 opened with 15 creatures, from a budget of 29 | At most 9 creatures at the start; depth makes them costlier, and slow or far-reaching ones guard the braziers; the Gathering stops at 12 | Mean 8.4, maximum 9 on floors 5-11 in 500 learner runs. Win rates did not fall |
+| 2026-12-27 | Worker A | 24 stations; exhaustive search confirms every par, and finds no solution once the turns that use the station's idea are forbidden | Drawings were found by a search tool, then chosen, ordered and named by hand | A puzzle whose idea can be skipped is not a puzzle |
+| 2026-12-27 | Worker A | A keeper killed while you stand in the dark leaves a shade; bots that do not aim for it end at dusk in 5/57 and 15/78 wins | Three shades change the ending to dusk | Rare by accident, readable from the state, and it asks for the central trick at each boss |
+| 2026-12-27 | Worker A | Vigil 8: lookahead 34/60 (57%); round 1 was 10/80 at other rules | Left as it is this round | The strongest vigil is now too mild for a perfect searcher; it needs its own round |
