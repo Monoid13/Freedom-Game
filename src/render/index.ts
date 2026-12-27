@@ -2,10 +2,13 @@
 import { type EndingKind, buildEnding } from './ending';
 import { buildRenderer } from './renderer';
 import { buildTitle } from './title';
+import { looksSlow } from './pace';
 import type { Renderer, TitleScene } from './types';
 
 export type { Insets, Overlay, Quality, Renderer, RendererOptions, TitleScene } from './types';
 export { WebGLUnavailableError } from './types';
+/** True once a title or ending has found that this device cannot draw a full screen in time: start the board in low quality. */
+export { looksSlow };
 
 /** Throws WebGLUnavailableError when the browser has no WebGL2. */
 export const createRenderer = (

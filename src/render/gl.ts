@@ -94,6 +94,25 @@ export function clearedTexture(gl: GL, w: number, h: number, levels: number, fil
   return tex;
 }
 
+/** For every cell of a grid over a picture: is anything painted there, and is all of it solid? */
+export function coverage(source: HTMLCanvasElement, cols: number, rows: number): { some: Uint8Array; all: Uint8Array } {
+  const { width: w, height: h } = source;
+  const px = new Uint32Array(source.getContext('2d')!.getImageData(0, 0, w, h).data.buffer);
+  const some = new Uint8Array(cols * rows);
+  const all = new Uint8Array(cols * rows).fill(1);
+  // Every second pixel is enough: nothing is painted that fine.
+  for (let y = 0; y < h; y += 2) {
+    const row = Math.floor((y * rows) / h) * cols;
+    for (let x = 0; x < w; x += 2) {
+      const a = px[y * w + x]! >>> 24;
+      const i = row + Math.floor((x * cols) / w);
+      if (a) some[i] = 1;
+      if (a < 255) all[i] = 0;
+    }
+  }
+  return { some, all };
+}
+
 export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number }
 
 export interface TargetFormat { internal: number; format: number; type: number; hdr: boolean }

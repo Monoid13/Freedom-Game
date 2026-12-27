@@ -98,6 +98,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   /* ---------- resources ---------- */
 
+  let linked = false;
   const defines = (): string => (quality === 'low' ? '#define LOW 1\n' : '');
 
   function build(): Gpu {
@@ -127,8 +128,15 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       shadowRt: target(gl, SHADOW_RES, MAX_LIGHTS, small, gl.NEAREST), hdr,
       main: null, reflect: null, mips: [], ups: [],
     };
-    for (const p of [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final]) p.finish();
+    linked = false;
     return g;
+  }
+
+  /** The driver compiles while the floor is painted. Asking for the result any earlier would only be waiting. */
+  function link(g: Gpu): void {
+    if (linked) return;
+    linked = true;
+    for (const p of [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final]) p.finish();
   }
 
   function freeTargets(g: Gpu): void {
@@ -1186,8 +1194,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           gl.deleteProgram(gpu.sprite.id);
           gpu.board = program(gl, BOARD_VS, defines() + BOARD_FS);
           gpu.sprite = program(gl, SPRITE_VS, defines() + SPRITE_FS);
-          gpu.board.finish();
-          gpu.sprite.finish();
+          linked = false;
         }
         sizeDirty = true;
         scene.boardDirty = true;
@@ -1222,6 +1229,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       dread += (near - dread) * Math.min(1, dt * 0.004);
       pain += (hurt - pain) * Math.min(1, dt * 0.004);
       uploadMask(gpu);
+      link(gpu);
       draw(gpu, s);
     },
     resize(cssW, cssH, dpr, ins) {
