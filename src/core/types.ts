@@ -39,12 +39,20 @@ export interface Player extends Vec {
   lantern: LanternId;
   relics: string[];
   tools: ToolSlot[];
+  /** Small counters used by relics and tools (mirror turns left, held breath...). Missing means 0. */
+  flags: Record<string, number>;
 }
 
 export interface ToolSlot { id: string; charges: number; maxCharges: number }
 
 /** Fixed light besides the lantern and lit braziers: flares, candles, moonbeams. ttl null = permanent. */
 export interface LightSource extends Vec { id: number; kind: 'flare' | 'candle' | 'moon' | 'sun'; radius: number; ttl: number | null }
+
+/** Pools of tool-made darkness. They unmake every light inside them except flares. */
+export interface DarkPool extends Vec { id: number; radius: number; ttl: number }
+
+/** Things drawn on the floor. Graves raise husks; salt cannot be crossed by creatures. ttl null = permanent. */
+export interface FloorMark extends Vec { id: number; kind: 'grave' | 'salt'; ttl: number | null }
 
 export interface Pickup extends Vec { id: number; kind: 'oil' | 'heart' | 'ash' | 'tool'; amount: number; toolId?: string }
 
@@ -66,6 +74,13 @@ export interface Floor {
   turn: number;
   /** Turns until the Gathering next spawns something. */
   gatherIn: number;
+  /** How many times the Gathering has already come on this floor. */
+  gatherings: number;
+  darks: DarkPool[];
+  marks: FloorMark[];
+  /** What the shrine on this floor still sells. Copied to GameState.offers while phase is 'shrine'. */
+  shrineStock: Offer[];
+  name: string;
 }
 
 export type Phase = 'play' | 'boon' | 'path' | 'shrine' | 'dead' | 'won';
@@ -89,9 +104,13 @@ export interface GameState {
   floor: Floor;
   offers: Offer[]; // meaningful in boon / path / shrine
   stats: RunStats;
+  /** True for the tutorial. It ends in phase 'won'. */
+  tutorial: boolean;
+  /** Relic and tool ids never offered in this run. */
+  locked: string[];
 }
 
-export interface NewRunOptions { seed: string; lantern: LanternId; vigil?: number; tutorial?: boolean }
+export interface NewRunOptions { seed: string; lantern: LanternId; vigil?: number; tutorial?: boolean; locked?: string[] }
 
 export type Action =
   | { type: 'move'; dir: Dir }
@@ -163,3 +182,5 @@ export interface RelicInfo { id: string; name: string; text: string; flavour: st
 export interface ToolInfo { id: string; name: string; text: string; charges: number; targeting: 'none' | 'tile' | 'dir'; range: number }
 export interface OmenInfo { id: string; name: string; text: string }
 export interface LanternInfo { id: LanternId; name: string; text: string }
+export interface VigilInfo { name: string; text: string }
+export interface TutorialInfo { title: string; text: string; goal: string }
