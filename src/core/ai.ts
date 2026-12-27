@@ -2,7 +2,7 @@ import type { Dir, Enemy, EnemyKind, Floor, GameState, Vec } from './types.ts';
 import { ahead, at, dirTo, DIRS, DX, DY, enemyAt, inside, manhattan, same, tileAt, turn } from './grid.ts';
 import { enemyStrike, gainOil, hurtPlayer, moveEnemy, type Ctx } from './engine.ts';
 import { makeEnemy, wraithCanEnter } from './gen.ts';
-import { isHeldIn } from './light.ts';
+import { GLOW, FLARE, HEARTH, isHeldIn, isInverted } from './light.ts';
 
 const FAR = 9999;
 let cost = new Int16Array(0), dist = new Int16Array(0), queue = new Int16Array(0), queued = new Uint8Array(0);
@@ -19,9 +19,11 @@ function canStand(f: Floor, kind: EnemyKind, x: number, y: number): boolean {
  */
 function stepToward(c: Ctx, e: Enemy, goals: Vec[], shunLight = false): boolean {
   const { s } = c, f = s.floor, n = f.tiles.length, w = f.width;
+  // Creatures know which lights do not move. They wait at the rim of one rather than walk in and turn to stone.
+  const fixed = e.kind === 'moth' || isInverted(s) ? 0 : e.kind === 'snuffer' ? GLOW | FLARE : GLOW | FLARE | HEARTH;
   if (cost.length !== n) { cost = new Int16Array(n); dist = new Int16Array(n); queue = new Int16Array(n * 64); queued = new Uint8Array(n); }
   for (let i = 0; i < n; i++) {
-    cost[i] = canStand(f, e.kind, i % w, (i / w) | 0) ? 1 + (shunLight && c.bits[i] ? 5 : 0) : 0;
+    cost[i] = canStand(f, e.kind, i % w, (i / w) | 0) ? 1 + (c.bits[i]! & fixed ? 12 : shunLight && c.bits[i] ? 5 : 0) : 0;
     dist[i] = FAR;
     queued[i] = 0;
   }
@@ -59,6 +61,7 @@ function stepToward(c: Ctx, e: Enemy, goals: Vec[], shunLight = false): boolean 
   const to = ahead(e, best as Dir);
   e.dir = best as Dir;
   if (same(to, s.player) || enemyAt(s, to.x, to.y) || f.marks.some((m) => m.kind === 'salt' && same(m, to))) return false;
+  if (c.bits[to.y * w + to.x]! & fixed) return false;
   moveEnemy(c, e, to);
   return true;
 }
@@ -66,6 +69,17 @@ function stepToward(c: Ctx, e: Enemy, goals: Vec[], shunLight = false): boolean 
 export function windUp(c: Ctx, e: Enemy, tiles: Vec[], damage: number): void {
   e.windup = { tiles, damage };
   c.ev.push({ type: 'enemyWindup', id: e.id, tiles: tiles.map(at) });
+}
+
+const unseen = (c: Ctx): boolean => !c.bits[c.s.player.y * c.s.floor.width + c.s.player.x];
+
+/**
+ * Your own light is what lets you see a blow coming. While the tile you stand on is dark,
+ * a creature strikes in the same action that brings it beside you, with no wind-up.
+ */
+function swing(c: Ctx, e: Enemy, tiles: Vec[], damage: number): void {
+  windUp(c, e, tiles, damage);
+  if (unseen(c)) { if (e.kind === 'moth') drain(c, e); else enemyStrike(c, e); }
 }
 
 const beside = (e: Vec, v: Vec): boolean => manhattan(e, v) === 1;
@@ -111,7 +125,7 @@ function melee(c: Ctx, e: Enemy, damage = 1): boolean {
   const p = c.s.player;
   if (!beside(e, p)) return false;
   e.dir = dirTo(e, p);
-  windUp(c, e, [at(p)], damage);
+  swing(c, e, [at(p)], damage);
   return true;
 }
 
@@ -140,7 +154,7 @@ export function act(c: Ctx, e: Enemy): void {
   }
   switch (e.kind) {
     case 'husk': case 'wraith':
-      if (!melee(c, e)) stepToward(c, e, [p]);
+      if (!melee(c, e) && stepToward(c, e, [p]) && unseen(c)) melee(c, e);
       return;
     case 'moth':
       if (!melee(c, e, 0)) stepToward(c, e, [p]);
@@ -148,16 +162,17 @@ export function act(c: Ctx, e: Enemy): void {
     case 'lurcher':
       if (melee(c, e)) return;
       if (stepToward(c, e, [p], true) && !beside(e, p)) stepToward(c, e, [p], true);
+      if (unseen(c)) melee(c, e);
       return;
     case 'brute':
-      if (!beside(e, p)) { stepToward(c, e, [p]); return; }
+      if (!beside(e, p) && !(stepToward(c, e, [p]) && unseen(c) && beside(e, p))) return;
       e.dir = dirTo(e, p);
-      windUp(c, e, arc(e), 2);
+      swing(c, e, arc(e), 2);
       return;
     case 'eclipse':
       if (melee(c, e)) return;
       e.data.beat = e.data.beat === 1 ? 0 : 1;
-      if (e.data.beat === 1) stepToward(c, e, [p]);
+      if (e.data.beat === 1 && stepToward(c, e, [p]) && unseen(c)) melee(c, e);
       return;
     case 'cantor': cantor(c, e); return;
     case 'snuffer': snuffer(c, e); return;
@@ -228,7 +243,7 @@ function sexton(c: Ctx, e: Enemy): void {
     return;
   }
   e.data.wait = Math.max(0, (e.data.wait ?? 0) - 1);
-  if (beside(e, p)) { e.dir = dirTo(e, p); windUp(c, e, arc(e), 1); return; }
+  if (beside(e, p)) { e.dir = dirTo(e, p); swing(c, e, arc(e), 1); return; }
   if (!e.data.wait && s.enemies.length < 5 && darkGraves(c).length) { e.data.toll = 1; special(c, e, 'toll'); return; }
   stepToward(c, e, [p]);
 }

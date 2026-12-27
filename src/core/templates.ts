@@ -177,7 +177,7 @@ export const TEMPLATES: Record<Stratum, Template[]> = {
       #S...a.a...B#
       #.o.......o.#
       #...b.B.b...#
-      #.c..^.^..c.#
+      #.c...^...c.#
       #...b.B.b...#
       #.o.......o.#
       #B...a.a...E#
@@ -288,11 +288,40 @@ export const BOSS_TEMPLATES: Record<Stratum, Template> = {
     #############`),
 };
 
+/** r bellringer, h husk, n cantor. Each floor is checked by exhaustive search in tests/unit/core-tutorial.test.ts. */
 export const TUTORIAL_TEMPLATES: Template[] = [
   t('The Porch', `
+    #############
+    ########B####
+    #######..E###
+    #S.........r#
+    #############`),
+  t('The Long Passage', `
     ###########
-    ##B########
-    ##.########
-    #S.......hE
+    #S....h..B#
+    ####E######
+    ###########`),
+  t('The Moonlit Door', `
+    ##########
+    ###.m.B###
+    #S.h^...E#
+    ###...####
+    ##########`),
+  t('The Two Penitents', `
+    ###########
+    ###m#M#####
+    #S.h..#####
+    ####.h.B###
+    ####^#E####
+    ###########`),
+  t('The First Vigil', `
+    ###########
+    #B...o...E#
+    #.........#
+    #..o.n.o..#
+    #S...B...h#
+    #..o...o..#
+    #....h....#
+    #B...o..hB#
     ###########`),
 ];

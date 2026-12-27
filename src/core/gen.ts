@@ -139,7 +139,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   const enemies: Enemy[] = [];
   const place = (kind: EnemyKind, v: Vec): void => { enemies.push(makeEnemy(id++, kind, v.x, v.y, start)); };
 
-  floor.gatherIn = GATHER_FIRST - (vigil >= 3 ? 10 : 0) - (omen === 'restless' ? 14 : 0) + (floor.boss ? 15 : 0);
+  floor.gatherIn = GATHER_FIRST - (vigil >= 3 ? 10 : 0) - (omen === 'restless' ? 14 : 0) + (floor.boss ? 25 : 0);
   if (floor.boss) {
     for (const s of spawns) {
       if (s.char === 'K') place(index === 4 ? 'sexton' : index === 8 ? 'saintA' : 'drownedSun', s);

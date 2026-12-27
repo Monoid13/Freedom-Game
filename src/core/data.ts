@@ -5,7 +5,7 @@ const enemy = (kind: EnemyKind, name: string, blurb: string, shovable = true, op
   ({ kind, name, blurb, hp: HP[kind], shovable, opaque });
 
 export const ENEMIES: Record<EnemyKind, EnemyInfo> = {
-  husk: enemy('husk', 'Husk', 'Walks straight at you. Beside you, it winds up, then strikes your tile for 1.'),
+  husk: enemy('husk', 'Husk', 'Walks straight at you, but waits at the edge of any light that does not move. Beside you, it winds up, then strikes your tile for 1.'),
   lurcher: enemy('lurcher', 'Lurcher', 'Moves two tiles at a time and goes around the light. Strikes for 1.'),
   moth: enemy('moth', 'Lamp Moth', 'Moves only in light; in the dark it rests and can be killed. Its touch drains 6 oil, or 1 heart if you have none. Flies over pits and casts no shadow.', true, false),
   cantor: enemy('cantor', 'Cantor', 'Lines up from afar, then sings along the whole line for 1. The first creature or wall in the way stops the song.'),
@@ -34,7 +34,7 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('dripping_candle', 'common', 'Dripping Candle', 'Waiting leaves a candle of radius 1 on your tile for 5 turns.', 'Patience, in wax.'),
   relic('held_breath', 'common', 'Held Breath', 'After you wait, your next strike deals 1 more damage.', 'One, two, and.'),
   relic('follow_through', 'common', 'Follow Through', 'When your blade kills, you step into the tile the creature stood on.', 'Do not stop where it fell.'),
-  relic('quiet_shoes', 'common', 'Felt Slippers', 'The Gathering does not begin to count until you light a brazier.', 'Worn by those who dust the altars.'),
+  relic('quiet_shoes', 'common', 'Felt Slippers', 'The Gathering does not begin to count until you light a brazier, or until turn 40.', 'Worn by those who dust the altars.'),
   relic('backdraft', 'common', 'Backdraft', 'Opening the shutter pushes every shovable creature beside you 1 tile away.', 'The flame has been waiting.'),
   relic('cracked_font', 'common', 'Cracked Font', 'A creature shoved against a wall, pillar or glass takes 1 damage.', 'Stone remembers it can break.'),
   relic('lever', 'common', 'Sexton\'s Lever', 'You can shove Bellringers.', 'Give me a place to stand.'),

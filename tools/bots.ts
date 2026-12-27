@@ -1,0 +1,189 @@
+/** Two players: one that walks at the goal and hits what is in reach, one that searches a few turns ahead. */
+import { creatureStates, legalActions, newRun, step, threatenedTiles, type Action, type GameState, type LanternId } from '../src/core/index.ts';
+import { stream, int, type Rng } from '../src/core/rng.ts';
+
+export type BotName = 'naive' | 'lookahead';
+const BOSSES = new Set(['sexton', 'saintA', 'saintB', 'drownedSun']);
+
+/** Walking distance to the next thing worth touching: a brazier to light, or the open stair. */
+class Compass {
+  /** How often each tile of this floor has been stood on, so that a bot tires of a place. */
+  visits = new Map<number, number>();
+  private cache = new Map<string, Int16Array>();
+  field(s: GameState): Int16Array {
+    const f = s.floor;
+    const key = `${f.index}/${f.stairsOpen}/${f.braziers.map((b) => (b.lit ? 1 : 0)).join('')}`;
+    let d = this.cache.get(key);
+    if (d) return d;
+    d = new Int16Array(f.tiles.length).fill(99);
+    const queue: number[] = [];
+    const add = (x: number, y: number): void => { d![y * f.width + x] = 0; queue.push(y * f.width + x); };
+    if (f.stairsOpen) add(f.stairs.x, f.stairs.y); else for (const b of f.braziers) if (!b.lit) add(b.x, b.y);
+    for (let q = 0; q < queue.length; q++) {
+      const i = queue[q]!;
+      for (const o of [1, -1, f.width, -f.width]) if (d[i + o] === 99 && f.tiles[i + o] === 'floor') { d[i + o] = d[i]! + 1; queue.push(i + o); }
+    }
+    this.cache.set(key, d);
+    return d;
+  }
+}
+
+const near = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+
+export function evaluate(s: GameState, compass: Compass): number {
+  if (s.phase === 'dead') return -1e6;
+  if (s.phase === 'won') return 1e6;
+  const p = s.player, f = s.floor;
+  let v = p.hp * 80 + Math.min(p.oil, 40) * 1.2 + p.oil * 0.3 + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
+  for (const t of p.tools) v += t.charges * 14;
+  v += f.index * 1500;
+  if (s.phase === 'boon' || s.phase === 'path') return v + 900;
+  const hurry = 1 + Math.min(4, Math.max(0, f.turn - 20) / 15), stale = compass.visits.get(p.y * f.width + p.x) ?? 0;
+  v -= Math.min(30, stale * stale) * 1.5;
+  const here = f.braziers.filter((b) => b.lit).length, states = creatureStates(s);
+  if (f.boss) {
+    for (const e of s.enemies) if (BOSSES.has(e.kind)) v -= e.hp * 70 + Math.min(9, near(e, p)) * 3 * hurry;
+    v += here * 3;
+    if (f.stairsOpen) v += 200 - compass.field(s)[p.y * f.width + p.x]! * 4;
+  } else v += here * 70 + (f.stairsOpen ? 80 : 0) - compass.field(s)[p.y * f.width + p.x]! * 4 * hurry;
+  let beside = 0;
+  for (const e of s.enemies) {
+    v -= e.data.hollow ? 6 : 6 + e.hp * 6;
+    const d = near(e, p), held = states[e.id]!.held;
+    if (d === 1 && !held) beside++;
+    if (e.windup && e.windup.damage && e.windup.tiles.some((t) => t.x === p.x && t.y === p.y)) v -= held ? 14 : 45 * e.windup.damage;
+  }
+  return v - beside * beside * 7;
+}
+
+const signature = (s: GameState): string => `${s.phase}${s.player.x},${s.player.y},${s.player.dir},${s.player.hp},${s.player.shutterOpen}`
+  + s.enemies.map((e) => `|${e.id},${e.x},${e.y},${e.hp},${e.windup ? 1 : 0}`).join('');
+
+export interface SearchOptions { depth: number; width: number }
+
+function playActions(s: GameState, r: Rng, root: boolean): Action[] {
+  const all = legalActions(s), basic: Action[] = all.filter((a) => a.type !== 'tool');
+  if (!root) return basic;
+  // Targets by the dozen: weigh those near creatures, and a few others.
+  for (const [slot] of s.player.tools.entries()) {
+    const mine = all.filter((a) => a.type === 'tool' && a.slot === slot);
+    if (mine.length <= 8) { basic.push(...mine); continue; }
+    const by = (a: Action): number => (a.type === 'tool' && a.target ? Math.min(99, ...s.enemies.map((e) => near(e, a.target!))) : 99);
+    basic.push(...mine.map((a) => ({ a, k: by(a) + int(r, 100) / 200 })).sort((a, b) => a.k - b.k).slice(0, 7).map((o) => o.a));
+  }
+  return basic;
+}
+
+function lookahead(s: GameState, compass: Compass, r: Rng, o: SearchOptions): Action {
+  interface Node { s: GameState; first: Action; v: number }
+  let beam: Node[] = [{ s, first: { type: 'wait' }, v: 0 }], best: Node | null = null;
+  for (let depth = 0; depth < o.depth; depth++) {
+    const seen = new Map<string, Node>();
+    for (const n of beam) {
+      if (n.s.phase !== 'play') { const k = `end${signature(n.s)}`, old = seen.get(k); if (!old || n.v > old.v) seen.set(k, n); continue; }
+      for (const a of playActions(n.s, r, depth === 0)) {
+        const next = step(n.s, a).state, v = evaluate(next, compass), key = signature(next), old = seen.get(key);
+        if (!old || v > old.v) seen.set(key, { s: next, first: depth ? n.first : a, v });
+      }
+    }
+    beam = [...seen.values()].sort((a, b) => b.v - a.v).slice(0, o.width);
+    best = beam[0] ?? best;
+  }
+  return best!.first;
+}
+
+function naive(s: GameState, compass: Compass, r: Rng): Action {
+  const acts = legalActions(s), field = compass.field(s), p = s.player, w = s.floor.width, states = creatureStates(s);
+  const danger = new Set(threatenedTiles(s).map((t) => t.y * w + t.x)), inDanger = danger.has(p.y * w + p.x);
+  let best = acts[0]!, score = -1e9;
+  for (const a of acts) {
+    let v = int(r, 100) / 100;
+    if (a.type === 'move') {
+      const x = p.x + [0, 1, 0, -1][a.dir]!, y = p.y + [-1, 0, 1, 0][a.dir]!, e = s.enemies.find((o) => o.x === x && o.y === y);
+      if (e) v += states[e.id]!.stone ? (BOSSES.has(e.kind) ? 0 : 3) : 12;
+      else {
+        const goal = s.floor.boss && !s.floor.stairsOpen ? s.enemies.find((o) => BOSSES.has(o.kind)) : null;
+        v += goal ? near(p, goal) - near({ x, y }, goal) + 4 : (field[p.y * w + p.x]! - Math.min(field[y * w + x]!, 98)) * 2 + 4;
+        if (danger.has(y * w + x)) v -= 8; else if (inDanger) v += 10;
+      }
+    } else if (a.type === 'face') v += s.floor.boss ? 3 : 1;
+    else if (a.type === 'shutter') v += p.shutterOpen ? 0 : 8;
+    else if (a.type === 'tool') v += inDanger ? 6 : -5;
+    if (v > score) { score = v; best = a; }
+  }
+  return best;
+}
+
+/** Relics, tools and paths are taken at random, so the win rate of each one is not biased by taste. */
+function pickOffer(s: GameState, r: Rng): Action {
+  if (s.phase === 'shrine') {
+    const afford = (type: string): number => s.offers.findIndex((o) => o.type === type && o.cost <= s.player.ash);
+    if (s.player.hp < s.player.maxHp && afford('heal') >= 0) return { type: 'choose', index: afford('heal') };
+    for (const t of ['relic', 'maxhp', 'tool']) if (afford(t) >= 0) return { type: 'choose', index: afford(t) };
+    return { type: 'choose', index: -1 };
+  }
+  const heal = s.offers.findIndex((o) => o.type === 'heal');
+  if (heal >= 0 && s.player.maxHp - s.player.hp >= 2) return { type: 'choose', index: heal };
+  return { type: 'choose', index: int(r, s.offers.length) };
+}
+
+export interface RunLog {
+  bot: BotName; lantern: LanternId; seed: string; won: boolean; floor: number; killedBy: string | null; turns: number; ms: number; steps: number;
+  floors: { index: number; turns: number; hp: number; oil: number; ash: number; closed: number; gatherings: number; omen: string | null; hurtBy: Record<string, number> }[];
+  relics: string[]; tools: string[]; stalled: boolean; stats: GameState['stats']; actions: Record<string, number>;
+}
+
+export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, maxTurns = 4000): RunLog {
+  const r = stream(seed, 'bot', bot), compass = new Compass();
+  let s = newRun({ seed, lantern, vigil }).state, steps = 0;
+  const floors: RunLog['floors'] = [], tools = new Set<string>(), actions: Record<string, number> = {}, t0 = performance.now();
+  let closed = 0, hurtBy: Record<string, number> = {}, visited = -1;
+  while (s.phase !== 'dead' && s.phase !== 'won' && s.stats.turns < maxTurns && steps < 3 * maxTurns) {
+    let a: Action;
+    if (s.phase !== 'play') a = pickOffer(s, r);
+    else {
+      const shop = s.floor.shrineStock.length && visited !== s.floor.index && s.floor.stairsOpen && s.player.ash >= 4 && s.floor.turn < 40 ? walkToShrine(s) : null;
+      if (shop) a = shop;
+      else a = bot === 'naive' ? naive(s, compass, r) : lookahead(s, compass, r, search);
+    }
+    const res = step(s, a);
+    (globalThis as { WATCH?: (s: GameState, a: Action, r: typeof res) => void }).WATCH?.(s, a, res);
+    if (!res.ok) throw new Error(`bot made an illegal move: ${JSON.stringify([a, res.events])}`);
+    if (s.phase === 'play') { actions[a.type] = (actions[a.type] ?? 0) + 1; if (!res.state.player.shutterOpen) closed++; }
+    for (const e of res.events) if (e.type === 'playerHurt') hurtBy[e.by] = (hurtBy[e.by] ?? 0) + e.amount;
+    if (res.state.phase === 'shrine') visited = s.floor.index;
+    const left = res.state.phase === 'boon' && s.phase === 'play';
+    if (s.phase === 'play') { const k = res.state.player.y * s.floor.width + res.state.player.x; compass.visits.set(k, (compass.visits.get(k) ?? 0) + 1); }
+    if (left) compass.visits.clear();
+    if (left || res.state.phase === 'dead' || res.state.phase === 'won') {
+      const p = res.state.player, f = res.state.floor;
+      floors.push({ index: f.index, turns: f.turn, hp: p.hp, oil: p.oil, ash: p.ash, closed, gatherings: f.gatherings, omen: f.omen, hurtBy });
+      closed = 0; hurtBy = {};
+    }
+    s = res.state;
+    for (const t of s.player.tools) tools.add(t.id);
+    steps++;
+  }
+  return {
+    bot, lantern, seed, won: s.phase === 'won', floor: s.floor.index, killedBy: s.stats.killedBy, turns: s.stats.turns, ms: performance.now() - t0, steps,
+    floors, relics: s.player.relics, tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions,
+  };
+}
+
+/** Only worth the walk when nothing is near enough to punish it. */
+function walkToShrine(s: GameState): Action | null {
+  const f = s.floor, p = s.player, goal = f.tiles.indexOf('shrine');
+  if (goal < 0 || s.enemies.some((e) => near(e, p) < 4)) return null;
+  const d = new Map([[goal, 0]]), queue = [goal];
+  for (let q = 0; q < queue.length; q++) for (const o of [1, -1, f.width, -f.width]) {
+    const j = queue[q]! + o;
+    if (!d.has(j) && f.tiles[j] === 'floor') { d.set(j, d.get(queue[q]!)! + 1); queue.push(j); }
+  }
+  let best: Action | null = null, low = 1e9;
+  for (const a of legalActions(s)) {
+    if (a.type !== 'move') continue;
+    const j = (p.y + [-1, 0, 1, 0][a.dir]!) * f.width + p.x + [0, 1, 0, -1][a.dir]!, v = d.get(j);
+    if (v !== undefined && v < low) { low = v; best = a; }
+  }
+  return best;
+}

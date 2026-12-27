@@ -17,11 +17,13 @@ export const GATHER_NEXT = 11;
 export const GATHER_MIN = 3;
 /** From this visit on, each Gathering also takes a heart. */
 export const GATHER_BITE = 7;
+/** Turns a creature can stand as stone in fixed light before it crumbles. Its count is data.bask. */
+export const CRUMBLE = 10;
 export const BOSS_HEAL = 2;
 
 export const HP: Record<EnemyKind, number> = {
   husk: 1, lurcher: 1, moth: 1, cantor: 1, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
-  sexton: 5, saintA: 4, saintB: 4, drownedSun: 9,
+  sexton: 4, saintA: 4, saintB: 4, drownedSun: 9,
 };
 export const ASH: Record<EnemyKind, number> = {
   husk: 1, lurcher: 1, moth: 1, cantor: 2, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
