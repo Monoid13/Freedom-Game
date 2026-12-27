@@ -18,6 +18,7 @@ import { ahead, bearing, distance, enemyAt, forecast, narrate, readEnemy, readTi
 import { interrupted, pathTiles, route, safeStep } from './walk';
 
 const WAIT: Action = { type: 'wait' };
+const FADE_MS = 2200;
 const PHASE_SCREEN = { play: 'play', boon: 'boon', path: 'path', shrine: 'shrine', dead: 'summary', won: 'summary' } as const;
 
 interface Aim { slot: number; targets: Vec[]; at: Vec }
@@ -60,6 +61,8 @@ export class App {
   /** Set once this device has shown it cannot draw at full detail. */
   private slow = false;
   private ticks = 0;
+  /** Milliseconds of animation shown since the scene last changed. Scenes fade in, so they get every frame at first. */
+  private warm = 0;
   private pace = { last: 0, frames: 0, late: 0 };
 
   constructor(private root: HTMLElement) {
@@ -87,6 +90,8 @@ export class App {
   get settled(): boolean { return !this.queued && !this.walk && !this.pendingPhase && !(this.renderer?.busy() ?? false); }
   /** Where a tile is on the page, in CSS pixels. */
   tile(x: number, y: number): { x: number; y: number; size: number } | null { return this.renderer?.tileToScreen({ x, y }) ?? null; }
+  /** The scene has finished fading in. */
+  get ready(): boolean { return this.settled && this.warm >= FADE_MS; }
   dispatch(action: Action): boolean {
     if (!this.run || base(this.stack) === 'title') return false;
     return this.commit(action);
@@ -450,7 +455,7 @@ export class App {
     this.meet(state);
     saveProfile(this.store, this.profile);
     this.audio.onEvents(events, state);
-    if (newFloor) { this.renderer?.reset(state); this.lookAt = null; this.hover = null; this.walk = null; }
+    if (newFloor) { this.warm = 0; this.renderer?.reset(state); this.lookAt = null; this.hover = null; this.walk = null; }
     this.renderer?.apply(state, events);
     this.hud.log(this.run.log);
     this.hud.announce(lines.join(' '));
@@ -839,6 +844,7 @@ export class App {
     const p = this.pace;
     const gap = now - p.last;
     p.last = now;
+    this.warm += Math.min(100, Math.max(0, gap));
     if (this.slow || this.profile.settings.quality !== 'auto' || gap > 1000) return;
     p.frames++;
     if (gap > 34) p.late++;
@@ -854,6 +860,7 @@ export class App {
     this.titleCanvas?.remove();
     this.titleCanvas = null;
     if (!this.renderer) {
+      this.warm = 0;
       this.canvas = makeCanvas();
       this.root.prepend(this.canvas);
       this.renderer = this.guard(() => createRenderer(this.canvas!, { reducedMotion: this.reduced, quality: this.quality }));
@@ -870,6 +877,7 @@ export class App {
     this.canvas?.remove();
     this.canvas = null;
     if (!this.title) {
+      this.warm = 0;
       this.titleCanvas = makeCanvas();
       this.root.prepend(this.titleCanvas);
       this.title = this.guard(() => createTitleScene(this.titleCanvas!, { reducedMotion: this.reduced, quality: this.quality }));
@@ -937,10 +945,11 @@ export class App {
     this.watchPace(now);
     // Behind an open dialog the scene is only a backdrop: draw it now and then.
     this.ticks++;
-    const covered = this.layers.lastElementChild?.classList.contains('title') === false && !this.pendingPhase && !this.renderer?.busy();
+    const fresh = this.warm < FADE_MS;
+    const covered = !fresh && this.layers.lastElementChild?.classList.contains('title') === false && !this.pendingPhase && !this.renderer?.busy();
     if (covered && this.ticks % (this.title ? 20 : 4)) return;
     // The title is a picture that moves a little. It need not cost a small device its battery.
-    if (this.title && this.ticks % (this.reduced ? 20 : this.quality === 'low' ? 2 : 1) === 0) this.title.frame(now);
+    if (this.title && (fresh || this.ticks % (this.reduced ? 20 : this.quality === 'low' ? 2 : 1) === 0)) this.title.frame(now);
     if (!this.renderer) return;
     this.renderer.frame(now);
     if (this.renderer.busy()) return;

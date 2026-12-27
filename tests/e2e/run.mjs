@@ -2,7 +2,7 @@
  * End to end: build, serve, and play the real page in Chromium with real keys, clicks, touches and a gamepad.
  * The simulation is imported here as well, so every input is checked against the exact state it must lead to:
  * an input that is lost, doubled or misread fails at once. Waits are on conditions, never on time.
- *   node tests/e2e/run.mjs [filter]      DETAIL=high photographs the screens at full detail (slow in software)
+ *   node tests/e2e/run.mjs [pattern]     DETAIL=high photographs the screens at full detail (slow in software)
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -91,7 +91,7 @@ async function visit(view, options = {}) {
       return { x: p.x, y: p.y };
     },
     async shot(name) {
-      await t.settled();
+      await page.waitForFunction(() => window.__vesper.ready);
       await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => !(a.effect?.target?.closest?.('.banner'))).map((a) => a.finished.catch(() => 0))));
       await page.screenshot({ path: join(shots, `${view.name}-${name}.png`) });
       await t.fits(name);
@@ -703,7 +703,7 @@ await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
 url = `http://localhost:${server.address().port}/`;
 browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 let failed = 0;
-const chosen = tests.filter((t) => t.name.includes(filter));
+const chosen = tests.filter((t) => new RegExp(filter).test(t.name));
 for (const { name, run } of chosen) {
   const from = performance.now();
   try {

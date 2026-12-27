@@ -21,12 +21,12 @@ export const distance = (a: Vec, b: Vec): number => Math.abs(a.x - b.x) + Math.a
 export const tileAt = (s: GameState, v: Vec) => (v.x < 0 || v.y < 0 || v.x >= s.floor.width || v.y >= s.floor.height ? 'wall' : s.floor.tiles[v.y * s.floor.width + v.x] ?? 'wall');
 export const enemyAt = (s: GameState, v: Vec): Enemy | undefined => s.enemies.find((e) => same(e, v));
 
-const PROPER: ReadonlySet<string> = new Set(['sexton', 'saintA', 'saintB', 'drownedSun']);
+const PROPER: ReadonlySet<string> = new Set(['sexton', 'drownedSun']);
 /** "the husk", "The Sexton". */
 export const nameOf = (kind: EnemyKind | string): string => {
   const name = ENEMIES[kind as EnemyKind]?.name ?? kind;
   if (PROPER.has(kind)) return name;
-  return `the ${name.toLowerCase()}`;
+  return kind === 'saintA' || kind === 'saintB' ? `the ${name}` : `the ${name.toLowerCase()}`;
 };
 export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
