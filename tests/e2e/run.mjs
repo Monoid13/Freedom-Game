@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { build } from 'vite';
 import { playRun } from '../../tools/bots.ts';
 import { explore } from '../../tools/solve.ts';
-import { legalActions, newStation, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
+import { legalActions, newStation, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
 
 const require = createRequire(import.meta.url);
 /** `playwright` or `playwright-core`, from the project or installed globally. */
@@ -874,7 +874,7 @@ for (const view of VIEWPORTS) {
     await descend(t, 'e2e deep');
     for (const floor of [4, 5, 8, 9, 12]) {
       // Reach the floor through the game's own door: a boon declined on the floor above.
-      await edit(t, `s.phase = '${[4, 8, 12].includes(floor) ? 'boon' : 'path'}'; s.floor.index = ${floor - 1}; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }]; s.player.hp = 5; s.player.relics = ['mirror_shard', 'weathervane'];`);
+      await edit(t, `s.phase = '${[4, 8, 12].includes(floor) ? 'boon' : 'path'}'; s.floor.index = ${floor - 1}; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }]; s.player.hp = 5; s.player.relics = ${JSON.stringify(Object.keys(RELICS).filter((id) => !['glass_heart', 'blind_saint'].includes(id)).slice(0, floor + 2))};`);
       await reload(t);
       await resume(t, [4, 8, 12].includes(floor) ? 'boon' : 'path');
       await t.press('Enter');

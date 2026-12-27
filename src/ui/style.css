@@ -529,3 +529,11 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='short'] .banner { padding: 0.2rem 1.2rem 0.5rem; }
 [data-layout='short'] .banner h2 { font-size: 1.3rem; }
 [data-layout='short'] .banner .epigraph { margin-top: 0.1rem; font-size: 0.9rem; }
+
+/* on its side a phone has the direction pad under the relics: they stay in one row that scrolls */
+[data-layout='short'] .rail .relics { flex: none; flex-wrap: nowrap; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
+[data-layout='short'] .rail .relics li { flex: none; }
+/* the price is seen before the shelf needs scrolling */
+[data-layout='short'] .shrine .offer-card :is(.text, em) { order: 1; }
+[data-layout='short'] .shrine .offer-card .cost { margin-top: 0; padding-top: 0; }
+[data-layout='short'] .shrine .offer-card em { display: none; }
