@@ -16,6 +16,8 @@ export interface Hit { id: SoundId; at: number; pan: number; count: number }
 
 /** What gives way when too much happens at once. */
 const MINOR: ReadonlySet<SoundId> = new Set(['step', 'splash', 'turn', 'scuttle', 'flutter', 'oil', 'ash', 'freeze', 'fade']);
+/** Never dropped: the player's life hangs on hearing these. */
+const VITAL: ReadonlySet<SoundId> = new Set(['hurt', 'death', 'victory', 'bossDeath', 'lampOut', 'windup', 'gather', 'stairs']);
 const RINGING: ReadonlySet<SoundId> = new Set([
   'toll', 'gather', 'stairs', 'bossDeath', 'death', 'victory', 'enter', 'chant', 'wrath', 'tideHigh', 'tideLow', 'fall', 'heal', 'lampOut',
 ]);
@@ -89,8 +91,8 @@ export function collect(events: readonly GameEvent[], state: GameState): Hit[] {
     }
   }
   if (hits.length <= MAX_HITS) return hits;
-  const major = hits.filter((h) => !MINOR.has(h.id));
-  return major.concat(hits.filter((h) => MINOR.has(h.id))).slice(0, MAX_HITS).sort((a, b) => a.at - b.at);
+  const rank = (h: Hit): number => (VITAL.has(h.id) ? 0 : MINOR.has(h.id) ? 2 : 1);
+  return hits.sort((a, b) => rank(a) - rank(b) || a.at - b.at).slice(0, MAX_HITS).sort((a, b) => a.at - b.at);
 }
 
 /** Wetness: big, distant and sacred things ring; footwork stays dry and close. */

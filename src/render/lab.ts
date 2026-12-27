@@ -103,7 +103,17 @@ if (page === 'atlas') {
   let n = q.get('fast') ? 40 : 0;
   const loop = (t: number): void => { r.frame(n * 100 + t); n = n + 0; requestAnimationFrame(loop); };
   if (!q.get('manual')) requestAnimationFrame(loop);
-  Object.assign(lab, { r, act, step, legalActions, previewAction, computeLight, setState(x: GameState) { s = x; r.reset(s); } });
+  /** Mean cost of a frame in ms, waiting for the GPU each time. */
+  const bench = (frames: number): number => {
+    const gl = canvas.getContext('webgl2')!;
+    const px = new Uint8Array(4);
+    r.frame(1e6);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const t0 = performance.now();
+    for (let i = 1; i <= frames; i++) { r.frame(1e6 + i * 16); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    return (performance.now() - t0) / frames;
+  };
+  Object.assign(lab, { r, bench, act, step, legalActions, previewAction, computeLight, setState(x: GameState) { s = x; r.reset(s); } });
   Object.defineProperty(lab, 's', { get: () => s });
   addEventListener('keydown', (e) => {
     const d = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[e.key];
