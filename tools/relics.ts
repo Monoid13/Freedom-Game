@@ -1,5 +1,5 @@
 /**
- * node tools/relics.ts [runs per lantern] [seed]
+ * node tools/relics.ts [runs per lantern] [seed] [id,id...]
  * What is a relic worth? The learner plays the same seeds with nothing and with one relic given at the start.
  * Prints the gain in wins and in floors, with the standard error of the paired difference.
  */
@@ -19,7 +19,7 @@ function play({ gift, runs, seed }: Job): Result {
 
 if (!isMainThread) parentPort!.on('message', (j: Job) => parentPort!.postMessage(play(j)));
 else {
-  const runs = Number(process.argv[2] ?? 40), seed = process.argv[3] ?? 'relic', jobs = ['', ...Object.keys(RELICS)].map((gift) => ({ gift, runs, seed }));
+  const runs = Number(process.argv[2] ?? 40), seed = process.argv[3] ?? 'relic', jobs = ['', ...(process.argv[4]?.split(',') ?? Object.keys(RELICS))].map((gift) => ({ gift, runs, seed }));
   const results: Result[] = [];
   await Promise.all([0, 1].map(() => new Promise<void>((resolve, reject) => {
     const w = new Worker(fileURLToPath(import.meta.url)), feed = (): void => { const j = jobs.shift(); if (j) w.postMessage(j); else { void w.terminate(); resolve(); } };

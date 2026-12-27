@@ -130,7 +130,7 @@ async function visit(view, options = {}) {
       if (!options.drawn) await page.evaluate(async () => {
         window.__draw = true;
         // A still scene is drawn only now and then: wait for frames that were drawn, not for frames.
-        for (let drawn = 0; drawn < 4;) {
+        for (let drawn = 0; drawn < 2;) {
           window.__drawn = false;
           await new Promise((r) => requestAnimationFrame(r));
           if (window.__drawn) drawn++;
@@ -629,18 +629,20 @@ test('tools: aim with keys, use, cancel', 20, async () => {
   await t.done();
 });
 
+/** Someone who has played before, so that every page has something on it. */
+const veteran = () => {
+  if (localStorage['vesperstone.profile']) return;
+  const names = ['husk', 'lurcher', 'moth', 'cantor', 'brute'];
+  localStorage['vesperstone.profile'] = JSON.stringify({
+    version: 2, tutorialAsked: true, seenEnemies: names, seenRelics: ['mirror_shard', 'pike', 'glass_heart'], seenTools: ['flare'], readInscriptions: ['c1', 'c2'], feats: ['pair'],
+    totals: { runs: 3, wins: 1, kills: 41, braziers: 26, deepest: 12, pitKills: 5, turns: 900, shoved: 9 }, vigilWon: 0, winsByLantern: { hooded: 1 }, bestByLantern: { hooded: 12 }, killsByKind: { husk: 20, sexton: 1 }, daily: { '2026-01-01': { score: 640, floor: 5, won: false, tries: 2 } },
+    history: [{ at: '2026-01-02T10:00:00Z', kind: 'normal', seed: 'bellmoor-duskivy-12', lantern: 'hooded', vigil: 0, won: true, left: false, ending: 'dawn', floor: 12, turns: 400, kills: 30, ash: 40, score: 3000, killedBy: null },
+      { at: '2026-01-01T10:00:00Z', kind: 'daily', seed: 'daily-2026-01-01', lantern: 'janus', vigil: 0, won: false, left: false, ending: null, floor: 5, turns: 150, kills: 11, ash: 14, score: 640, killedBy: 'cantor' }],
+  });
+};
 for (const view of VIEWPORTS) {
-  test(`screens at ${view.name}: all open, fit and close`, view.width > 2000 ? 100 : 45, async () => {
-    const t = await visit(view, { detail: process.env.DETAIL === 'high', init: () => {
-      if (localStorage['vesperstone.profile']) return;
-      const names = ['husk', 'lurcher', 'moth', 'cantor', 'brute'];
-      localStorage['vesperstone.profile'] = JSON.stringify({
-        version: 2, tutorialAsked: true, seenEnemies: names, seenRelics: ['mirror_shard', 'pike', 'glass_heart'], seenTools: ['flare'], readInscriptions: ['c1', 'c2'], feats: ['pair'],
-        totals: { runs: 3, wins: 1, kills: 41, braziers: 26, deepest: 12, pitKills: 5, turns: 900, shoved: 9 }, vigilWon: 0, winsByLantern: { hooded: 1 }, bestByLantern: { hooded: 12 }, killsByKind: { husk: 20, sexton: 1 }, daily: { '2026-01-01': { score: 640, floor: 5, won: false, tries: 2 } },
-        history: [{ at: '2026-01-02T10:00:00Z', kind: 'normal', seed: 'bellmoor-duskivy-12', lantern: 'hooded', vigil: 0, won: true, left: false, ending: 'dawn', floor: 12, turns: 400, kills: 30, ash: 40, score: 3000, killedBy: null },
-          { at: '2026-01-01T10:00:00Z', kind: 'daily', seed: 'daily-2026-01-01', lantern: 'janus', vigil: 0, won: false, left: false, ending: null, floor: 5, turns: 150, kills: 11, ash: 14, score: 640, killedBy: 'cantor' }],
-      });
-    } });
+  test(`menus at ${view.name}: all open, fit and close`, view.width > 2000 ? 90 : 35, async () => {
+    const t = await visit(view, { detail: process.env.DETAIL === 'high', init: veteran });
     const { page } = t;
     const closed = async () => { await t.press('Escape'); await t.on('title'); };
     await t.shot('title');
@@ -680,6 +682,11 @@ for (const view of VIEWPORTS) {
     await t.shot('credits');
     await t.click('Back');
     await t.on('title');
+    await t.done();
+  });
+  test(`choices and endings at ${view.name}: all open, fit and close`, view.width > 2000 ? 110 : 40, async () => {
+    const t = await visit(view, { detail: process.env.DETAIL === 'high', init: veteran });
+    const { page } = t;
     await t.click(/^Descend/);
     await t.on('lantern');
     await t.shot('lantern');

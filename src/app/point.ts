@@ -3,7 +3,7 @@ import { LANTERNS, previewAction, step, threatenedTiles, TOOLS } from '../core/i
 import type { Action, Dir, GameState, Vec } from '../core/index';
 import type { Overlay } from '../render/index';
 import { readingCard, type Card, type Saying } from '../ui/hud';
-import { DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, readEnemy, readTile, same, tileAt } from './telling';
+import { DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, readEnemy, readTile, same, STUCK, tileAt } from './telling';
 import { pathTiles, planWalk, type WalkPlan } from './walk';
 
 export const WAIT: Action = { type: 'wait' };
@@ -85,7 +85,8 @@ export function aroundYou(s: GameState): string | null {
   const steps = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: forecast(s, { type: 'move', dir }) })).filter((x) => x.f.ok);
   const front = steps.find((x) => x.dir === s.player.dir)?.f;
   const out: string[] = [];
-  if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${front.title.charAt(0).toLowerCase()}${front.title.slice(1)}.`);
+  if (front?.phrases.some((p) => p.text === STUCK)) out.push('What is ahead of you will not budge.');
+  else if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${front.title.charAt(0).toLowerCase()}${front.title.slice(1)}.`);
   const harm = steps.filter((x) => x.f.preview.damage > 0).map((x) => DIRS[x.dir]);
   if (harm.length) out.push(harm.length === steps.length ? 'Every way you can go hurts.' : `Going ${list(harm)} hurts.`);
   return out.join(' ') || null;

@@ -77,6 +77,7 @@ export const toolName = (s: GameState, slot: number): string => {
   return t ? (TOOLS[t.id]?.name ?? t.id).toLowerCase() : 'nothing';
 };
 
+export const STUCK = 'It does not budge, and the turn is spent.';
 export function forecast(state: GameState, action: Action): Forecast {
   const preview = previewAction(state, action);
   const phrases: Phrase[] = [];
@@ -91,8 +92,10 @@ export function forecast(state: GameState, action: Action): Forecast {
   const outcome = step(state, action);
   const fatal = preview.damage > 0 && (outcome.state.phase === 'dead' || (state.tutorial && preview.damage >= state.player.hp));
   if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? (state.tutorial ? 'You fall, and the lesson starts again.' : state.station !== null ? 'You fall.' : 'You die.') : `You lose ${plural(preview.damage, 'heart')}.` });
-  if (outcome.events.some((e) => e.type === 'shove' && e.result === 'blocked')) phrases.push({ tone: 'calm', ids: [], text: 'It does not budge, and the turn is spent.' });
+  if (outcome.events.some((e) => e.type === 'shove' && e.result === 'blocked')) phrases.push({ tone: 'calm', ids: [], text: STUCK });
   say('good', preview.kills, 'is killed', 'are killed');
+  // After the last heart nothing else matters.
+  if (fatal) return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal };
   const alive = (id: number): boolean => !preview.kills.includes(id);
   say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be freed', 'will be freed');
   say('held', preview.frozen.filter((id) => alive(id) && !now.frozen.includes(id)), 'will be frozen', 'will be frozen');
@@ -103,7 +106,7 @@ export function forecast(state: GameState, action: Action): Forecast {
   say('free', still, 'is free to act', 'are free to act');
   if (!phrases.length) say('held', preview.frozen.filter(alive), 'stays frozen', 'stay frozen');
   if (!phrases.length) phrases.push({ tone: 'calm', ids: [], text: 'Nothing stirs.' });
-  return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal };
+  return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal: false };
 }
 
 /** Where the player will stand after a previewed action. */
@@ -203,7 +206,7 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
       case 'shove':
         if (ev.result === 'blocked') out.push(`${who(ev.target)} does not budge.`);
         else if (ev.result === 'moved') out.push(`You shove ${nameOf(kinds.get(ev.target) ?? 'husk')}. It slides ${plural(distance(ev.from, ev.to), 'tile')}.`);
-        else if (ev.result === 'collide') out.push(`You shove ${nameOf(kinds.get(ev.target) ?? 'husk')} into something hard.`);
+        else if (ev.result === 'collide') out.push(`You shove ${nameOf(kinds.get(ev.target) ?? 'husk')} into ${events.filter((e) => e.type === 'enemyHurt').length > 1 ? 'another creature. Both are hurt' : 'something hard'}.`);
         break;
       case 'enemyDeath':
         if (crumbled.has(ev.id)) { out.push(`${cap(nameOf(ev.kind))} has stood in the firelight too long, and falls to dust. It leaves nothing.`); break; }
