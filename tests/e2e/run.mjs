@@ -123,7 +123,7 @@ async function visit(view, options = {}) {
     },
     async point(v) {
       const p = await page.evaluate((q) => window.__vesper.tile(q.x, q.y), v);
-      return { x: p.x, y: p.y };
+      return { x: p.x, y: p.y, size: p.size };
     },
     async shot(name) {
       await page.waitForFunction(() => window.__vesper.ready);
@@ -421,7 +421,7 @@ for (const view of VIEWPORTS.slice(0, 2)) {
     // press and hold reads a tile without taking a turn
     const s = await t.state();
     const p = await t.point(s.enemies[0] ?? s.player);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y }] });
     await t.page.locator('.card.floating').waitFor();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await t.shot('touch-inspect');
@@ -627,6 +627,53 @@ test('a keeper that falls in the dark: the shade is told after the death, even i
   await t.settled();
   await t.press('Space');
   await t.page.locator('.banner', { hasText: 'A shade follows you' }).waitFor();
+  await t.done();
+});
+
+test('detail follows a slow clock down and back up, and a quiet board is drawn less often', 14, async () => {
+  // A device in a bottle: the page is told that each frame took as long as this one would have taken.
+  const t = await visit(SMALL, { detail: true, init: () => {
+    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, settings: { motion: 'full' } });
+    const raf = window.requestAnimationFrame.bind(window);
+    let clock = 0;
+    let real = -1;
+    window.__cost = { 'high 1': 16.7, 'low 1': 16.7 };
+    window.__frames = 0;
+    performance.now = () => clock;
+    window.requestAnimationFrame = (f) => raf((at) => {
+      if (at !== real) { real = at; clock += window.__cost[document.documentElement.dataset.detail]; window.__frames++; }
+      f(clock);
+    });
+    const { drawArrays } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.drawArrays = function (...a) { window.__pictures ??= new Set(); window.__pictures.add(clock); return drawArrays.apply(this, a); };
+  } });
+  const detail = () => t.page.evaluate(() => document.documentElement.dataset.detail);
+  /** Looking about with the mouse takes no turns, and keeps the picture moving. */
+  const busy = async (until) => {
+    const { player } = await t.state();
+    const p = await t.point(player);
+    for (let i = 0; i < 900 && (await detail()) !== until; i++) { await t.page.mouse.move(p.x + (i % 2) * p.size, p.y); await t.page.waitForTimeout(40); }
+  };
+  await descend(t, 'e2e pace');
+  equal(await detail(), 'high 1', 'everybody begins with full detail');
+  await t.page.evaluate(() => { window.__cost = { 'high 1': 60, 'low 1': 17 }; });
+  await busy('low 1');
+  equal(await detail(), 'low 1', 'frames that come late cost detail');
+  await t.page.evaluate(() => { window.__cost = { 'high 1': 16.7, 'low 1': 23 }; });
+  await busy('high 1');
+  equal(await detail(), 'high 1', 'twenty smooth seconds bring it back');
+  const count = () => t.page.evaluate(async () => {
+    window.__pictures = new Set();
+    const from = window.__frames;
+    while (window.__frames < from + 60) await new Promise((r) => requestAnimationFrame(r));
+    return window.__pictures.size;
+  });
+  await t.press('f');
+  const lively = await count();
+  await t.page.waitForTimeout(200);
+  for (let i = 0; i < 4; i++) await count();
+  const calm = await count();
+  assert(lively >= 50 && calm <= 32, `sixty frames gave ${lively} pictures after an action and ${calm} at rest`);
   await t.done();
 });
 
