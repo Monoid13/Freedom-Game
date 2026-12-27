@@ -166,6 +166,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   if (fresh && budget) { cast.push(fresh.kind); budget -= fresh.cost; }
   while (budget >= 1) {
     const kinds = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 9 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : 4));
+    if (!kinds.length) break;
     const k = weighted(ro, kinds.map((x) => [x, x.weight] as const));
     cast.push(k.kind);
     budget -= k.cost;
