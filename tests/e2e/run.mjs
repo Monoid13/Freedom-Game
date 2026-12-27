@@ -17,11 +17,11 @@ import { availableParallelism } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { inflateRawSync } from 'node:zlib';
-import { build } from 'vite';
+import { build, createServer as createDevServer } from 'vite';
 import { filesOf, onePage, zip } from '../../scripts/release.mjs';
 import { playRun } from '../../tools/bots.ts';
 import { explore } from '../../tools/solve.ts';
-import { legalActions, newStation, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
+import { legalActions, newStation, previewAction, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
 
 const require = createRequire(import.meta.url);
 /** `playwright` or `playwright-core`, from the project or installed globally. */
@@ -52,7 +52,7 @@ const smoke = flag('--smoke');
 const filter = args[0] ?? '';
 
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
-const equal = (a, b, message) => { if (!isDeepStrictEqual(a, b)) throw new Error(`${message}\n  got      ${JSON.stringify(a)?.slice(0, 600)}\n  expected ${JSON.stringify(b)?.slice(0, 600)}`); };
+const equal = (a, b, message) => { if (!isDeepStrictEqual(a, b)) throw new Error(`${message}\n  got      ${JSON.stringify(a)?.slice(0, 1500)}\n  expected ${JSON.stringify(b)?.slice(0, 600)}`); };
 
 // ------------------------------------------------------------------ server
 
@@ -80,7 +80,7 @@ let url;
 
 async function visit(view, options = {}) {
   const context = await browser.newContext({
-    viewport: { width: view.width, height: view.height }, hasTouch: view.touch, isMobile: view.touch, reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
+    viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr ?? 1, hasTouch: view.touch, isMobile: view.touch, reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
   });
   const problems = [];
   // Drawing in software is slow, so tests about rules run with little detail. Screens are photographed in full.
@@ -184,6 +184,7 @@ async function visit(view, options = {}) {
      */
     async readable(name) {
       await page.waitForFunction(() => window.__vesper.ready);
+      await page.evaluate(() => Promise.all(document.getAnimations().filter((x) => !x.effect?.target?.closest?.('.banner')).map((x) => x.finished.catch(() => 0))));
       const items = await page.evaluate(() => {
         const out = [];
         const rgb = (c) => c.match(/[\d.]+/g).map(Number);
@@ -199,6 +200,9 @@ async function visit(view, options = {}) {
           const [r, g, b, a = 1] = rgb(getComputedStyle(el).color);
           for (const q of rects) {
             const box = [Math.max(q.left, clip.left), Math.max(q.top, clip.top), Math.min(q.right, clip.right), Math.min(q.bottom, clip.bottom)].map(Math.round);
+            // Under the row of buttons that stays in sight, scrolled text is covered and not read.
+            const over = document.elementFromPoint((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)?.closest('.sheet-body > .row');
+            if (over && !over.contains(el)) continue;
             if (box[2] - box[0] > 2 && box[3] - box[1] > 2) out.push({ what, box, ink: [r, g, b], alpha: alpha * a, need });
           }
         };
@@ -827,6 +831,50 @@ for (const view of VIEWPORTS.slice(0, 3)) {
   });
 }
 
+test('forecast: the longest that real descents produce fits on every small screen', 25, async () => {
+  // The game's own words for every step and every pointed-at neighbour, over whole descents of the search bot.
+  const vite = await createDevServer({ root, logLevel: 'error', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  const said = new Map();
+  try {
+    const { aroundYou, ifYouWait, meaning } = await vite.ssrLoadModule('/src/app/point.ts');
+    const keep = (f, hint) => {
+      const key = JSON.stringify([f.title, f.phrases.map((p) => [p.tone, p.text]), hint]);
+      said.set(key, f.title.length + f.phrases.reduce((n, p) => n + p.text.length + 4, 0) + (hint?.length ?? 0));
+    };
+    for (const [i, lantern] of ['hooded', 'votive', 'janus', 'bullseye', 'hooded', 'votive'].entries()) {
+      playRun('lookahead', lantern, `words${i}`, i % 2 ? 0 : 4, { depth: 2, width: 4 }, (_before, _action, s) => {
+        if (s.phase !== 'play') return;
+        keep(ifYouWait(s), aroundYou(s));
+        for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { const m = meaning(s, { x: s.player.x + x, y: s.player.y + y }, false); keep(m.say, m.hint); }
+      });
+    }
+  } finally { await vite.close(); }
+  const longest = [...said].sort((a, b) => b[1] - a[1]).slice(0, 60).map(([key]) => JSON.parse(key));
+  assert(said.size > 500, `only ${said.size} different forecasts were seen`);
+  for (const view of VIEWPORTS.slice(0, 2)) {
+    const t = await visit(view);
+    await descend(t, 'e2e words');
+    await edit(t, "s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }];"); // the row that takes the most room
+    await reload(t);
+    await resume(t);
+    const cut = await t.page.evaluate((list) => {
+      const box = document.querySelector('.forecast');
+      const [title, ul, hint] = box.children;
+      const mark = document.querySelector('.fc-list .icon');
+      return list.flatMap(([name, phrases, note]) => {
+        title.textContent = name;
+        ul.replaceChildren(...phrases.map(([tone, text]) => { const li = document.createElement('li'); li.className = tone; const span = document.createElement('span'); span.textContent = text; li.append(mark.cloneNode(true), span); return li; }));
+        hint.textContent = note ?? '';
+        hint.hidden = !note;
+        return box.scrollHeight > box.clientHeight + 1 ? [`${box.scrollHeight} in ${box.clientHeight}: ${box.textContent}`] : [];
+      });
+    }, longest);
+    await t.page.screenshot({ path: join(shots, `${view.name}-long-forecast.png`) });
+    equal(cut, [], `${view.name}: forecasts that are cut off`);
+    await t.done();
+  }
+});
+
 /** Someone who has played before, so that every page has something on it. */
 const veteran = () => {
   if (localStorage['vesperstone.profile']) return;
@@ -1101,6 +1149,76 @@ for (const view of [DESK, VIEWPORTS[0], VIEWPORTS[1]]) {
     await t.click('Abandon');
     await look('summary');
     assert(!faults.length, faults.join('\n'));
+    await t.done();
+  });
+}
+
+test('spoken: a real fight is told completely, in order, once, and before any advice', 25, async () => {
+  const t = await visit(SMALL);
+  await descend(t, 'e2e spoken');
+  // Everything the live region ever says, as a screen reader is handed it: in the order of insertion.
+  await t.page.evaluate(() => {
+    window.__heard = [];
+    new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) window.__heard.push(n.textContent); }).observe(document.querySelector('[role="log"]'), { childList: true });
+  });
+  const vite = await createDevServer({ root, logLevel: 'error', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  let hits = 0;
+  let warned = 0;
+  let turns = 0;
+  try {
+    const { narrate } = await vite.ssrLoadModule('/src/app/telling.ts');
+    for (; turns < 45; turns++) {
+      const s = await t.state();
+      if (s.phase !== 'play') break;
+      // Fight rather than flee: strike when possible, else as usual.
+      const a = legalActions(s).find((x) => x.type === 'move' && step(s, x).events.some((e) => e.type === 'strike')) ?? sensible(s, turns);
+      const r = step(s, a);
+      if (r.state.phase !== 'play' || r.state.floor.index !== s.floor.index) break;
+      await t.page.evaluate(() => { window.__heard = []; });
+      await t.press('Escape'); await t.press('Escape'); // opening and closing the menu says nothing by itself
+      // A warned action needs its second press.
+      await t.expectAction(a, async () => { await pressAction(t, a, turns); if (r.state.player.hp < 1) await pressAction(t, a, turns); });
+      const heard = await t.page.evaluate(() => window.__heard);
+      const lines = narrate(s, r.events, r.state).join(' ');
+      if (r.events.some((e) => e.type === 'playerHurt')) hits++;
+      const { damage } = previewAction(r.state, { type: 'wait' });
+      if (lines) assert(heard[0]?.startsWith(lines), `turn ${turns} is told first and in full: ${JSON.stringify([lines, heard])}`);
+      if (damage) assert(/If you wait: You (lose|die)/.test(heard[0]), `turn ${turns}: a blow about to fall is told: ${JSON.stringify(heard)}`);
+      else assert(!/If you wait: You (lose|die)/.test(heard.join()), `turn ${turns}: no false alarm`);
+      assert(heard.length <= (lines || /^If you wait/.test(heard[0]) ? 2 : 1), `turn ${turns}: at most the turn and one hint are said, not ${JSON.stringify(heard)}`);
+      if (damage) warned++;
+    }
+  } finally { await vite.close(); }
+  assert(turns >= 15 && hits > 0 && warned > 0, `a fight worth the name: ${turns} turns, ${hits} hits, ${warned} warnings`);
+  equal(await t.page.evaluate(() => { const e = document.querySelector('[role="log"]'); return [e.getAttribute('aria-live'), e.closest('[inert]') === null, e.childElementCount <= 6]; }), ['polite', true, true], 'the log is live, reachable and short');
+  await t.done();
+});
+
+for (const zoom of [{ name: 'zoom200-1366', width: 683, height: 384, touch: false, dpr: 2 }, { name: 'zoom200-1280', width: 640, height: 360, touch: false, dpr: 2 }]) {
+  test(`browser zoom of 200% on a ${zoom.name.slice(8)} wide screen: everything can still be reached and read`, 40, async () => {
+    const t = await visit(zoom, { init: veteran });
+    const { page } = t;
+    await t.shot('title');
+    for (const [name, screen] of [['Codex', 'codex'], ['Ledger', 'records'], ['Settings', 'settings'], ['Stations', 'stations']]) { await t.click(name); await t.on(screen); await t.shot(screen); await t.press('Escape'); await t.on('title'); }
+    await t.click('Lessons');
+    await t.on('play');
+    await t.shot('lesson');
+    await t.press('Escape');
+    await t.click('End the lessons');
+    await t.click(/^Descend/);
+    await t.on('lantern');
+    await t.shot('lantern');
+    await page.fill('#seed', 'e2e zoom');
+    await t.click('Descend');
+    await t.on('play');
+    for (const phase of ['play', 'boon', 'shrine']) {
+      await edit(t, `s.phase = '${phase}'; s.floor.index = 9; s.player.ash = 15; s.player.relics = ['mirror_shard', 'far_lens', 'tallow_hands', 'pike', 'second_wick']; s.player.tools = ['flare', 'hook', 'mirror'].map((id) => ({ id, charges: 2, maxCharges: 2 }));
+        s.offers = s.phase === 'play' ? [] : ['reapers_arc', 'blind_saint', 'kindling'].map((id) => ({ id, type: 'relic', cost: s.phase === 'shrine' ? 12 : 0 })); if (s.phase === 'shrine') s.floor.shrineStock = s.offers;`);
+      await reload(t);
+      await resume(t, phase);
+      await t.shot(phase);
+      if (phase === 'play') { await t.press('Shift+ArrowLeft'); await t.shot('turned'); }
+    }
     await t.done();
   });
 }

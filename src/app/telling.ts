@@ -85,7 +85,9 @@ export const toolName = (s: GameState, slot: number): string => {
   return t ? (TOOLS[t.id]?.name ?? t.id).toLowerCase() : 'nothing';
 };
 
-export const STUCK = 'It does not budge, and the turn is spent.';
+/** With so much to say already, only changes are told. */
+const CROWDED = 3;
+export const STUCK = 'It does not budge. The turn is spent.';
 export function forecast(state: GameState, action: Action): Forecast {
   const preview = previewAction(state, action);
   const phrases: Phrase[] = [];
@@ -111,7 +113,8 @@ export function forecast(state: GameState, action: Action): Forecast {
     phrases.push({ tone: 'bad', ids: [], text: 'Then a blow is raised at you, to fall a turn later.' });
   }
   const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
-  say('free', still, 'is free to act', 'are free to act');
+  // What stays as it was gives way when there is much that changes: it is shown whenever nothing is pointed at.
+  if (phrases.length < CROWDED || action.type === 'wait') say('free', still, 'is free to act', 'are free to act');
   if (!phrases.length) say('held', preview.frozen.filter(alive), 'stays frozen', 'stay frozen');
   if (!phrases.length) phrases.push({ tone: 'calm', ids: [], text: 'Nothing stirs.' });
   return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal: false };

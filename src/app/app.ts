@@ -1,6 +1,6 @@
 /** The conductor: owns the screen stack and wires session, board, stage, sound and devices together. */
 import { createAudio, type GameAudio, type MusicScene } from '../audio/index';
-import { previewAction, RELICS, threatenedTiles } from '../core/index';
+import { previewAction, RELICS, step, threatenedTiles } from '../core/index';
 import type { Action, GameState, LanternId, Vec } from '../core/index';
 import { focusOn, moveFocus } from '../ui/dom';
 import { createHud, type Hud, type HudCommand } from '../ui/hud';
@@ -329,7 +329,11 @@ export class App {
     return views.choiceView({
       state: s, hint: warn ? CURSED_HINT.text : null, inscription: s.phase === 'boon' ? this.session.carving() : null, decline: s.phase === 'boon' && !s.offers.some((o) => o.cost) ? 'Gives 2 ash' : '',
       describe: (o) => views.offerText(o, s),
-      canTake: (o) => o.cost <= s.player.ash,
+      refusal: (index) => {
+        if (s.offers[index]!.cost > s.player.ash) return 'too dear';
+        const no = step(s, { type: 'choose', index }).events.find((e) => e.type === 'invalid');
+        return no?.type === 'invalid' ? no.reason : null;
+      },
       choose: (index) => this.audio.ui(this.play.commit({ type: 'choose', index }) ? 'boon' : 'deny'),
     });
   }

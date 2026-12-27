@@ -178,7 +178,9 @@ export class Play {
     }
     this.stage.apply(state, events);
     hud.log(log);
-    hud.announce(lines.join(' '));
+    // Whoever sees the board sees a raised blow. Whoever listens is told.
+    const harm = state.phase === 'play' ? ifYouWait(state).phrases.filter((p) => p.tone === 'bad').map((p) => p.text) : [];
+    hud.announce([...lines, ...(harm.length ? [`If you wait: ${harm.join(' ')}`] : [])].join(' '));
     this.host.music();
     if (state.phase !== before.phase) this.changePhase(before);
     else if (['boon', 'path', 'shrine'].includes(state.phase)) this.host.chooseAgain();

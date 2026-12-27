@@ -31,7 +31,7 @@ export function titleView(o: {
   go: (to: 'resume' | 'new' | 'daily' | 'tutorial' | 'stations' | 'codex' | 'records' | 'settings' | 'credits') => void;
 }): HTMLElement {
   const r = o.resume;
-  return h('section', { class: 'screen title', 'aria-labelledby': 'game-name' },
+  return h('main', { class: 'screen title', 'aria-labelledby': 'game-name' },
     h('div', { class: 'title-block' },
       h('h1', { id: 'game-name' }, 'Vesperstone'), rule(),
       h('p', { class: 'motto' }, 'Light holds them. Only darkness lets you end them.')),
@@ -168,7 +168,9 @@ export function offerText(o: Offer, s: GameState): OfferText {
 }
 
 export function choiceView(o: {
-  state: GameState; inscription: Inscription | null; hint: string | null; describe: (offer: Offer) => OfferText; decline: string; canTake: (offer: Offer) => boolean;
+  state: GameState; inscription: Inscription | null; hint: string | null; describe: (offer: Offer) => OfferText; decline: string; 
+  /** Why this offer cannot be taken, or null when it can. */
+  refusal: (index: number) => string | null;
   choose: (index: number) => void;
 }): HTMLElement {
   const { state } = o;
@@ -185,12 +187,13 @@ export function choiceView(o: {
     h('p', { class: 'status-line' }, h('span', {}, icon('heart'), `${p.hp}/${p.maxHp}`), h('span', {}, icon('oil'), `${p.oil}/${p.maxOil}`), h('span', {}, icon('ash'), String(p.ash))),
     h('div', { class: `offers n${state.offers.length}` }, state.offers.map((offer, i) => {
       const t = o.describe(offer);
-      const can = o.canTake(offer);
-      return h('button', { type: 'button', class: `offer-card ${t.tone}`, 'aria-disabled': can ? null : 'true', onclick: () => { if (can) o.choose(i); } },
+      const no = o.refusal(i);
+      return h('button', { type: 'button', class: `offer-card ${t.tone}`, 'aria-disabled': no ? 'true' : null, onclick: () => { if (!no) o.choose(i); } },
         icon(t.icon, 'big'),
         h('span', { class: 'kicker' }, t.kicker), h('strong', {}, t.name), h('span', { class: 'text' }, t.text),
         t.flavour ? h('em', {}, t.flavour) : null,
-        offer.cost ? h('span', { class: 'cost' }, icon('ash'), `${offer.cost} ash${can ? '' : ', too dear'}`) : null);
+        offer.cost ? h('span', { class: 'cost' }, icon('ash'), `${offer.cost} ash${no === 'too dear' ? ', too dear' : ''}`) : null,
+        no && no !== 'too dear' ? h('span', { class: 'no' }, no) : null);
     })),
     o.hint ? h('p', { class: 'hint first' }, o.hint) : null,
     kind === 'path' ? null : h('div', { class: 'row' }, button(kind === 'shrine' ? 'Leave' : state.offers.some((x) => x.cost) ? 'Go on' : 'Take nothing', () => o.choose(-1), '', o.decline || undefined)),
@@ -220,7 +223,7 @@ function controls(keys: KeyChoice): HTMLElement {
     [k('tool1', 'tool2', 'tool3'), 'Tools'], [k('look'), 'Look around'], [`${k('undo')}, ${k('restart')}`, 'Undo, start again (stations)'], ['Click', 'Act, or walk there'], ['Right click', 'Turn towards'],
     ['Swipe or tap', 'Act'], ['Hold', 'Inspect'], ['Pad: A, X, B', 'Confirm or wait, shutter, back'], ['Pad: LB, Y, RB', 'Turn, look, next tool'], ['Pad: Back', 'Undo (stations)'],
   ];
-  return h('details', { class: 'controls' }, h('summary', {}, 'Controls'), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
+  return h('details', { class: 'controls', 'aria-label': 'Controls' }, h('summary', {}, 'Controls'), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 }
 
 export const confirmView = (o: { title: string; text: string; yes: string; no: string; answer: (yes: boolean) => void }): HTMLElement =>
