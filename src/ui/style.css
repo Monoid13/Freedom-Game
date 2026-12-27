@@ -264,6 +264,10 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .tutor { border-left: 2px solid var(--flame); padding: 0.2rem 0 0.2rem 0.8rem; font-size: 1.06rem; }
 .goal { color: var(--flame-2); margin-top: 0.6rem; }
 
+.how { color: var(--dim); font-size: 0.92rem; margin-top: 0.6rem; }
+.touch .for-keys, html:not(.touch) .for-touch { display: none; }
+:is([data-layout='short'], [data-layout='tall']) .how { margin-top: 0.2rem; font-size: 0.85rem; }
+
 .forecast { min-height: 8.6rem; }
 .fc-title { font-size: 1.22rem; margin-bottom: 0.3rem; }
 .fc-list li { display: flex; gap: 0.45rem; align-items: baseline; line-height: 1.32; padding: 0.08rem 0; }

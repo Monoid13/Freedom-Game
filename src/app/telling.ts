@@ -96,6 +96,7 @@ export function forecast(state: GameState, action: Action): Forecast {
   }
   const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
   say('free', still, 'is still free', 'are still free');
+  if (!phrases.length) say('held', preview.frozen.filter(alive), 'stays frozen', 'stay frozen');
   if (!phrases.length) phrases.push({ tone: 'calm', ids: [], text: 'Nothing stirs.' });
   return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal };
 }

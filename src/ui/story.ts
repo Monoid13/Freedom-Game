@@ -86,4 +86,13 @@ export const ENDINGS = {
   },
 } as const;
 
+/** How to do what each lesson asks, for keys and mouse, and for touch. Index = lesson - 1. */
+export const LESSON_KEYS: readonly { keys: string; touch: string }[] = [
+  { keys: 'Arrow keys or WASD to step, or click a tile. Space waits.', touch: 'Tap a tile beside you, swipe, or use the arrows.' },
+  { keys: 'Shift and a direction turns in place. F works the shutter.', touch: 'Turn, then a direction, turns in place. The lantern button works the shutter.' },
+  { keys: '', touch: '' },
+  { keys: '', touch: '' },
+  { keys: 'Point at anything, or press X, to read what it will do.', touch: 'Hold a finger on anything to read what it will do.' },
+];
+
 export const PREMISE = 'The sun went down under the cathedral and did not come up. You are the last lamplighter. Go and see about it.';

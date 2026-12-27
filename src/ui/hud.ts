@@ -4,6 +4,7 @@ import type { Dir, GameState } from '../core/index';
 import { cap, DIRS, plural, type Forecast, type Phrase, type Reading } from '../app/telling';
 import { fill, h, setText } from './dom';
 import { hasIcon, icon } from './icons';
+import { LESSON_KEYS } from './story';
 
 export type HudCommand =
   | { type: 'dir'; dir: Dir } | { type: 'turnMode' } | { type: 'shutter' } | { type: 'wait' } | { type: 'tool'; slot: number }
@@ -207,7 +208,8 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       root.classList.toggle('lesson', !!lesson);
       if (lesson && tutor.dataset.key !== lesson.title) {
         tutor.dataset.key = lesson.title;
-        fill(tutor, h('p', {}, lesson.text), h('p', { class: 'goal' }, lesson.goal));
+        fill(tutor, h('p', {}, lesson.text), h('p', { class: 'goal' }, lesson.goal),
+          LESSON_KEYS[s.floor.index - 1]?.keys ? [h('p', { class: 'how for-keys' }, LESSON_KEYS[s.floor.index - 1]!.keys), h('p', { class: 'how for-touch' }, LESSON_KEYS[s.floor.index - 1]!.touch)] : null);
       }
       board.setAttribute('aria-label', `${s.floor.name}. ${plural(s.enemies.length, 'creature')}. Press X to look around with the arrow keys.`);
     },

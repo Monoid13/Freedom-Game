@@ -55,6 +55,10 @@ async function visit(view, options = {}) {
     viewport: { width: view.width, height: view.height }, hasTouch: view.touch, isMobile: view.touch, reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
   });
   const problems = [];
+  // Drawing in software is slow, so tests about rules run with little detail. Screens are photographed in full.
+  if (!options.detail) await context.addInitScript(() => {
+    try { localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, settings: { quality: 'low', motion: 'reduced' } }); } catch { /* storage is blocked on purpose */ }
+  });
   if (options.init) await context.addInitScript(options.init);
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
@@ -122,11 +126,11 @@ async function visit(view, options = {}) {
     },
     /** Do something and insist on the exact state that the action must produce. */
     async expectAction(action, how) {
-      const before = await t.state();
-      const want = step(before, action).state;
+      const want = step(await t.state(), action).state;
+      await page.evaluate(() => { window.__before = window.__vesper.state; });
       await how();
-      await page.waitForFunction((n) => window.__vesper.settled && JSON.stringify(window.__vesper.state) !== n, JSON.stringify(before));
-      equal(await t.state(), want, `after ${JSON.stringify(action)}`);
+      const got = await page.waitForFunction(() => window.__vesper.settled && window.__vesper.state !== window.__before && { state: window.__vesper.state });
+      equal((await got.jsonValue()).state, want, `after ${JSON.stringify(action)}`);
       return want;
     },
     async done() {
@@ -222,9 +226,11 @@ const resume = async (t, screen = 'play') => { await t.click(/^Continue/); await
 const tests = [];
 const test = (name, run) => tests.push({ name, run });
 const DESK = VIEWPORTS[2];
+/** For rules rather than looks: small, because every pixel is drawn in software here. */
+const SMALL = { name: 'small', width: 640, height: 480, touch: false };
 
 test('lessons: offered once, playable to the end with the keyboard', async () => {
-  const t = await visit(DESK);
+  const t = await visit(SMALL);
   await t.press('Enter');
   await t.on('offer');
   await t.press('Enter');
@@ -232,7 +238,6 @@ test('lessons: offered once, playable to the end with the keyboard', async () =>
   for (let floor = 1; floor <= TUTORIAL.length; floor++) {
     const s = await t.state();
     equal(s.floor.index, floor, 'lesson number');
-    await t.shot(`lesson-${floor}`);
     const plan = solve(s);
     for (const [i, a] of plan.entries()) {
       if (floor === TUTORIAL.length && i === plan.length - 1) await pressAction(t, a, i);
@@ -247,7 +252,7 @@ test('lessons: offered once, playable to the end with the keyboard', async () =>
 });
 
 test('keyboard: sixty turns match the simulation, then reload and resume exactly', async () => {
-  const t = await visit(DESK);
+  const t = await visit(SMALL);
   await descend(t, 'e2e keys');
   let turns = 0;
   for (; turns < 60 && (await t.screen()) === 'play'; turns++) {
@@ -255,8 +260,7 @@ test('keyboard: sixty turns match the simulation, then reload and resume exactly
     const a = sensible(s, turns);
     if (step(s, a).state.phase !== 'play') break;
     await t.expectAction(a, () => pressAction(t, a, turns));
-    if (turns === 12) await t.shot('play');
-  }
+      }
   assert(turns >= 24, `only ${turns} turns were played`);
   const before = await t.state();
   await reload(t);
@@ -267,7 +271,7 @@ test('keyboard: sixty turns match the simulation, then reload and resume exactly
 });
 
 test('keyboard: presses during animation are neither lost nor doubled', async () => {
-  const t = await visit(DESK);
+  const t = await visit(SMALL);
   await descend(t, 'e2e burst');
   const before = await t.state();
   const plan = [];
@@ -277,14 +281,14 @@ test('keyboard: presses during animation are neither lost nor doubled', async ()
     s = step(s, a).state;
     plan.push(a);
   }
-  await Promise.all(plan.map((a, i) => pressAction(t, a, i)));
+  for (const [i, a] of plan.entries()) await pressAction(t, a, i); // no waiting in between
   await t.page.waitForFunction((n) => window.__vesper.settled && window.__vesper.state.stats.turns >= n, plan.length);
   equal(await t.state(), s, 'nine quick presses are nine turns');
   await t.done();
 });
 
 test('mouse: click to act, right click to turn, click far to walk, hover to read', async () => {
-  const t = await visit(DESK);
+  const t = await visit(SMALL);
   await descend(t, 'e2e mouse');
   const { mouse } = t.page;
   const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
@@ -309,7 +313,7 @@ test('mouse: click to act, right click to turn, click far to walk, hover to read
 });
 
 test('mouse: a far click walks one exact step at a time and stops for danger', async () => {
-  const t = await visit(DESK);
+  const t = await visit(SMALL);
   await descend(t, 'e2e walk');
   await edit(t, 's.enemies = [];');
   await reload(t);
@@ -369,7 +373,7 @@ test('touch: buttons, taps and swipes match the simulation', async () => {
 });
 
 test('gamepad: menus and turns', async () => {
-  const t = await visit(DESK, { init: () => {
+  const t = await visit(SMALL, { init: () => {
     const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
     window.__pad = pad;
     navigator.getGamepads = () => [pad];
@@ -415,7 +419,7 @@ test('a fatal move needs a second press, unless the player turned that off', asy
   await resume(t);
   const s = await t.state();
   await t.press('Space');
-  await t.page.getByText('This costs your last heart').waitFor();
+  await t.page.locator('.fc-hint', { hasText: 'This costs your last heart' }).waitFor();
   equal(await t.state(), s, 'the first press only warns');
   await t.shot('fatal-warning');
   await t.press('Space');
@@ -454,7 +458,7 @@ test('tools: aim with keys, use, cancel', async () => {
 
 for (const view of VIEWPORTS) {
   test(`screens at ${view.name}: all open, fit and close`, async () => {
-    const t = await visit(view, { init: () => {
+    const t = await visit(view, { detail: true, init: () => {
       if (localStorage['vesperstone.profile']) return;
       const names = ['husk', 'lurcher', 'moth', 'cantor', 'brute'];
       localStorage['vesperstone.profile'] = JSON.stringify({
@@ -551,7 +555,7 @@ for (const view of VIEWPORTS) {
 
 test('later floors and bosses at every size', async () => {
   for (const view of VIEWPORTS) {
-    const t = await visit(view);
+    const t = await visit(view, { detail: true });
     await descend(t, 'e2e deep');
     for (const floor of [4, 5, 8, 9, 12]) {
       // Reach the floor through the game's own door: a boon declined on the floor above.
@@ -563,6 +567,22 @@ test('later floors and bosses at every size', async () => {
       await t.on('play');
       await t.press('Space');
       await t.shot(`floor-${floor}`);
+    }
+    await t.done();
+  }
+});
+
+test('lessons at every size', async () => {
+  for (const view of VIEWPORTS) {
+    const t = await visit(view, { detail: true });
+    await t.click('Lessons');
+    await t.on('play');
+    for (let floor = 1; floor <= TUTORIAL.length; floor++) {
+      await t.shot(`lesson-${floor}`);
+      if (floor < TUTORIAL.length) {
+        const plan = solve(await t.state());
+        await t.page.evaluate((acts) => acts.forEach((a) => window.__vesper.dispatch(a)), plan);
+      }
     }
     await t.done();
   }

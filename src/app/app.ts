@@ -893,6 +893,7 @@ export class App {
     const el = document.documentElement;
     const { pad, textScale } = this.profile.settings;
     el.dataset.layout = w >= 960 * Math.max(1, textScale * 0.9) && h >= 560 && w / h >= 1.2 ? 'wide' : w > h ? 'short' : 'tall';
+    el.classList.toggle('touch', this.touch);
     el.classList.toggle('with-pad', pad === 'show' || (pad === 'auto' && this.touch));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.title?.resize(w, h, dpr);
