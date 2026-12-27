@@ -11,6 +11,7 @@ export function makeTutorialFloor(index: number, nextId: number): { floor: Floor
   floor.gatherIn = 99;
   for (const l of floor.lights) l.id = id++;
   const enemies = spawns.map((v) => makeEnemy(id++, KINDS[v.char] ?? 'husk', v.x, v.y, start));
+  if (index === 1) for (const e of enemies) e.hp = e.maxHp = 8;
   return { floor, enemies, start, nextId: id };
 }
-const KINDS: Record<string, Enemy['kind']> = { h: 'husk', b: 'brute', l: 'lurcher', n: 'cantor' };
+const KINDS: Record<string, Enemy['kind']> = { h: 'husk', r: 'brute', l: 'lurcher', n: 'cantor' };
