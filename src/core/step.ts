@@ -16,7 +16,7 @@ interface Turn { state: GameState; events: GameEvent[]; ok: boolean; verb: Verb;
 
 export function newRun(o: NewRunOptions): StepResult {
   const vigil = Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
-  const maxOil = K.LANTERN_OIL[o.lantern] - (vigil >= 1 ? 15 : 0), hp = K.START_HP - (vigil >= 7 ? 1 : 0);
+  const maxOil = K.LANTERN_OIL[o.lantern] - (vigil >= 1 ? 15 : 0), hp = K.START_HP[o.lantern] - (vigil >= 7 ? 1 : 0);
   const c: Ctx = {
     ev: [], bits: new Uint8Array(0),
     s: {
@@ -249,7 +249,7 @@ function stirWrath(c: Ctx, held: Set<number>): void {
   const saints = c.s.enemies.filter((e) => e.kind === 'saintA' || e.kind === 'saintB');
   for (const e of saints) {
     const twin = saints.find((o) => o !== e);
-    if (!twin) { e.data.wrath = 2; continue; }
+    if (!twin) { e.data.wrath = 3; continue; }
     if (held.has(e.id)) e.data.wrath = 0;
     else if (held.has(twin.id)) {
       e.data.wrath = Math.min(3, (e.data.wrath ?? 0) + 1);

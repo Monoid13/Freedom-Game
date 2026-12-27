@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { creatureStates, newRun, previewAction, step, TUTORIAL, type GameState, type StepResult } from '../../src/core/index';
+import { creatureStates, newRun, step, TUTORIAL, type GameState, type StepResult } from '../../src/core/index';
 import { makeTutorialFloor } from '../../src/core/tutorial';
+import { stream } from '../../src/core/rng';
+import { Compass, lookahead } from '../../tools/bots';
 import { explore } from '../../tools/solve';
 
 function lesson(index: number): GameState {
@@ -32,5 +34,25 @@ describe('tutorial', () => {
       expect(denied.solutionLength).toBeNull();
     });
   }
-  test('floor 5 can be solved', () => { expect(previewAction(lesson(5), { type: 'wait' }).ok).toBe(true); expect(step(lesson(5), { type: 'wait' }).ok).toBe(true); });
+  test('the solutions chain into one tutorial that ends in victory, and floor 5 can be won', () => {
+    let s = newRun({ seed: 't', lantern: 'hooded', tutorial: true }).state;
+    for (const index of [1, 2, 3, 4]) {
+      expect(s.floor.index).toBe(index);
+      for (const a of explore(s).solution) s = step(s, a).state;
+    }
+    expect(s.floor.index).toBe(5);
+    const compass = new Compass(), r = stream('t', 'bot');
+    for (let i = 0; i < 300 && s.phase === 'play'; i++) s = step(s, lookahead(s, compass, r, { depth: 4, width: 6 })).state;
+    expect(s).toMatchObject({ phase: 'won', tutorial: true });
+  });
+  test('walking straight through floor 5 fails: failing restarts it and never ends the run', () => {
+    let s = lesson(5), restarts = 0;
+    for (let i = 0; i < 60; i++) {
+      const r = step(s, { type: 'wait' });
+      if (r.events.some((e) => e.type === 'floorEnter')) restarts++;
+      s = r.state;
+      expect(s.phase).toBe('play');
+    }
+    expect(restarts).toBeGreaterThan(0);
+  });
 });
