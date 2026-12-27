@@ -34,7 +34,7 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('dripping_candle', 'common', 'Dripping Candle', 'Waiting leaves a candle of radius 1 on your tile for 5 turns.', 'Patience, in wax.'),
   relic('held_breath', 'common', 'Held Breath', 'After you wait, your next strike deals 1 more damage.', 'One, two, and.'),
   relic('follow_through', 'common', 'Follow Through', 'When your blade kills, you step into the tile the creature stood on.', 'Do not stop where it fell.'),
-  relic('quiet_shoes', 'common', 'Felt Slippers', 'The Gathering does not begin to count until you light a brazier.', 'Worn by those who dust the altars.'),
+  relic('quiet_shoes', 'common', 'Felt Slippers', 'The Gathering does not begin to count until you light a brazier, or until turn 40.', 'Worn by those who dust the altars.'),
   relic('backdraft', 'common', 'Backdraft', 'Opening the shutter pushes every shovable creature beside you 1 tile away.', 'The flame has been waiting.'),
   relic('cracked_font', 'common', 'Cracked Font', 'A creature shoved against a wall, pillar or glass takes 1 damage.', 'Stone remembers it can break.'),
   relic('lever', 'common', 'Sexton\'s Lever', 'You can shove Bellringers.', 'Give me a place to stand.'),

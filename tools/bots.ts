@@ -7,6 +7,8 @@ const BOSSES = new Set(['sexton', 'saintA', 'saintB', 'drownedSun']);
 
 /** Walking distance to the next thing worth touching: a brazier to light, or the open stair. */
 class Compass {
+  /** How often each tile of this floor has been stood on, so that a bot tires of a place. */
+  visits = new Map<number, number>();
   private cache = new Map<string, Int16Array>();
   field(s: GameState): Int16Array {
     const f = s.floor;
@@ -35,13 +37,15 @@ export function evaluate(s: GameState, compass: Compass): number {
   let v = p.hp * 120 + Math.min(p.oil, 40) * 1.2 + p.oil * 0.3 + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
   for (const t of p.tools) v += t.charges * 14;
   v += f.index * 1500;
-  if (s.phase !== 'play') return v + 900;
+  if (s.phase === 'boon' || s.phase === 'path') return v + 900;
+  const hurry = 1 + Math.min(4, Math.max(0, f.turn - 20) / 15), stale = compass.visits.get(p.y * f.width + p.x) ?? 0;
+  v -= Math.min(30, stale * stale) * 1.5;
   const here = f.braziers.filter((b) => b.lit).length, states = creatureStates(s);
   if (f.boss) {
-    for (const e of s.enemies) if (BOSSES.has(e.kind)) v -= e.hp * 70 + Math.min(8, near(e, p)) * 3;
+    for (const e of s.enemies) if (BOSSES.has(e.kind)) v -= e.hp * 70 + Math.min(9, near(e, p)) * 3 * hurry;
     v += here * 6;
     if (f.stairsOpen) v += 200 - compass.field(s)[p.y * f.width + p.x]! * 4;
-  } else v += here * 70 + (f.stairsOpen ? 80 : 0) - compass.field(s)[p.y * f.width + p.x]! * 4;
+  } else v += here * 70 + (f.stairsOpen ? 80 : 0) - compass.field(s)[p.y * f.width + p.x]! * 4 * hurry;
   let beside = 0;
   for (const e of s.enemies) {
     v -= e.data.hollow ? 5 : 3 + e.hp * 3;
@@ -58,7 +62,7 @@ const signature = (s: GameState): string => `${s.phase}${s.player.x},${s.player.
 export interface SearchOptions { depth: number; width: number }
 
 function playActions(s: GameState, r: Rng, root: boolean): Action[] {
-  const all = legalActions(s), basic = all.filter((a) => a.type !== 'tool');
+  const all = legalActions(s), basic: Action[] = all.filter((a) => a.type !== 'tool');
   if (!root) return basic;
   // Targets by the dozen: weigh those near creatures, and a few others.
   for (const [slot] of s.player.tools.entries()) {
@@ -76,7 +80,7 @@ function lookahead(s: GameState, compass: Compass, r: Rng, o: SearchOptions): Ac
   for (let depth = 0; depth < o.depth; depth++) {
     const seen = new Map<string, Node>();
     for (const n of beam) {
-      if (n.s.phase !== 'play') { seen.set(`end${signature(n.s)}`, n); continue; }
+      if (n.s.phase !== 'play') { const k = `end${signature(n.s)}`, old = seen.get(k); if (!old || n.v > old.v) seen.set(k, n); continue; }
       for (const a of playActions(n.s, r, depth === 0)) {
         const next = step(n.s, a).state, v = evaluate(next, compass), key = signature(next), old = seen.get(key);
         if (!old || v > old.v) seen.set(key, { s: next, first: depth ? n.first : a, v });
@@ -143,11 +147,14 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
       else a = bot === 'naive' ? naive(s, compass, r) : lookahead(s, compass, r, search);
     }
     const res = step(s, a);
+    (globalThis as { WATCH?: (s: GameState, a: Action, r: typeof res) => void }).WATCH?.(s, a, res);
     if (!res.ok) throw new Error(`bot made an illegal move: ${JSON.stringify([a, res.events])}`);
     if (s.phase === 'play') { actions[a.type] = (actions[a.type] ?? 0) + 1; if (!res.state.player.shutterOpen) closed++; }
     for (const e of res.events) if (e.type === 'playerHurt') hurtBy[e.by] = (hurtBy[e.by] ?? 0) + e.amount;
     if (res.state.phase === 'shrine') visited = s.floor.index;
     const left = res.state.phase === 'boon' && s.phase === 'play';
+    if (s.phase === 'play') { const k = res.state.player.y * s.floor.width + res.state.player.x; compass.visits.set(k, (compass.visits.get(k) ?? 0) + 1); }
+    if (left) compass.visits.clear();
     if (left || res.state.phase === 'dead' || res.state.phase === 'won') {
       const p = res.state.player, f = res.state.floor;
       floors.push({ index: f.index, turns: f.turn, hp: p.hp, oil: p.oil, ash: p.ash, closed, gatherings: f.gatherings, omen: f.omen, hurtBy });

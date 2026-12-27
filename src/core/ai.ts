@@ -68,6 +68,16 @@ export function windUp(c: Ctx, e: Enemy, tiles: Vec[], damage: number): void {
   c.ev.push({ type: 'enemyWindup', id: e.id, tiles: tiles.map(at) });
 }
 
+/**
+ * Your own light is what lets you see a blow coming. While the tile you stand on is dark,
+ * a creature beside you strikes at once, with no wind-up.
+ */
+function swing(c: Ctx, e: Enemy, tiles: Vec[], damage: number): void {
+  const p = c.s.player;
+  windUp(c, e, tiles, damage);
+  if (!c.bits[p.y * c.s.floor.width + p.x]) { if (e.kind === 'moth') drain(c, e); else enemyStrike(c, e); }
+}
+
 const beside = (e: Vec, v: Vec): boolean => manhattan(e, v) === 1;
 
 /** The three tiles in front. */
@@ -111,7 +121,7 @@ function melee(c: Ctx, e: Enemy, damage = 1): boolean {
   const p = c.s.player;
   if (!beside(e, p)) return false;
   e.dir = dirTo(e, p);
-  windUp(c, e, [at(p)], damage);
+  swing(c, e, [at(p)], damage);
   return true;
 }
 
@@ -152,7 +162,7 @@ export function act(c: Ctx, e: Enemy): void {
     case 'brute':
       if (!beside(e, p)) { stepToward(c, e, [p]); return; }
       e.dir = dirTo(e, p);
-      windUp(c, e, arc(e), 2);
+      swing(c, e, arc(e), 2);
       return;
     case 'eclipse':
       if (melee(c, e)) return;
@@ -228,7 +238,7 @@ function sexton(c: Ctx, e: Enemy): void {
     return;
   }
   e.data.wait = Math.max(0, (e.data.wait ?? 0) - 1);
-  if (beside(e, p)) { e.dir = dirTo(e, p); windUp(c, e, arc(e), 1); return; }
+  if (beside(e, p)) { e.dir = dirTo(e, p); swing(c, e, arc(e), 1); return; }
   if (!e.data.wait && s.enemies.length < 5 && darkGraves(c).length) { e.data.toll = 1; special(c, e, 'toll'); return; }
   stepToward(c, e, [p]);
 }
