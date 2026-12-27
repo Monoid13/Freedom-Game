@@ -197,9 +197,9 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
     const aspect = css.w / css.h;
     const wide = clamp01((aspect - 0.62) / 0.75);
     // Landscape shows the whole meadow, tower and lamplighter on the right. Portrait looks at those two only, and keeps
-    // them in the upper half, so that the words can stand below on dark ground.
-    const zoom = Math.max(1, 0.45 * aspect) * wide + (aspect / 0.84) * (1 - wide);
-    const pan = -0.53 * (1 - wide);
+    // them in the upper 38%, so that the words can stand below on dark ground.
+    const zoom = Math.max(1, 0.45 * aspect) * wide + (aspect / 1.18) * (1 - wide);
+    const pan = -0.52 * (1 - wide);
     const drift = Math.sin(time * 0.07) * 0.012 * calm;
     const sx = (2 * zoom) / aspect;
     const night = dusk ? (calm ? inOut(clamp01((time - 2) / 16)) : 1) : 0;
@@ -268,7 +268,7 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
       u1('uFlip', 0);
     };
     if (dusk) {
-      plane(g.meadow, 1, 0.1, 1, 2.4);
+      plane(g.meadow, 1, 0.1, 1, 4);
       for (const p of PARADE) {
         const f = g.figs.get(p.fig)!;
         const x = 1.25 - ((p.at + time * 0.011 * calm) % LAP);
@@ -280,7 +280,7 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
         figure(f, x, y, p.s, true, 1, 1.1);
       }
     } else {
-      plane(g.meadow, 1, 0.05, 1, 2.4);
+      plane(g.meadow, 1, 0.05, 1, 4);
       for (const p of YARD) shadow(g.figs.get(p.fig)!, p.x, p.y, p.s, p.flip ?? false);
       u1('uRim', 0.95);
       for (const p of YARD) {
