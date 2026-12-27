@@ -89,7 +89,7 @@ export const OMENS: Record<string, OmenInfo> = Object.fromEntries([
 
 export const LANTERNS: Record<LanternId, LanternInfo> = {
   hooded: { id: 'hooded', name: 'Hooded Lantern', text: 'A cone ahead of you, one quarter of the circle, 4 tiles deep.' },
-  bullseye: { id: 'bullseye', name: 'Bullseye', text: 'A beam one tile wide and 9 tiles long.' },
+  bullseye: { id: 'bullseye', name: 'Bullseye', text: 'A beam one tile wide and 9 tiles long. You begin with 1 more heart.' },
   votive: { id: 'votive', name: 'Votive', text: 'A circle of 2 tiles all around you. It burns oil only every other turn, and closing it does not hasten the Gathering. You begin with 1 more heart.' },
   janus: { id: 'janus', name: 'Janus Lamp', text: 'Two cones, ahead and behind, 3 tiles deep. Your sides are always dark. You begin with 1 less heart.' },
 };

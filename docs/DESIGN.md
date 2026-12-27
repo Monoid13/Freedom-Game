@@ -37,7 +37,7 @@ Everything is deterministic given (state, action), so the UI previews any action
 stone or not. Into a wall, pillar, glass, brazier or shrine: it rests there unharmed. A creature that cannot move does not slide.
 
 ## Resources
-- **Hearts**: 5 (Votive 6, Janus 4). A boss heals 1.
+- **Hearts**: 5 (Bullseye and Votive 6, Janus 4). A boss heals 1.
 - **Oil**: burns 1 a turn while the shutter is open (Votive: every other turn). At 0 the lantern is dark. A kill gives 3, a flask 15, a stair 8.
 - **Ash**: 1 to 6 for a kill. Spent at shrines, and after any floor: the first boon is free, a second costs 15 and a third 30.
   Taking none gives 2.
