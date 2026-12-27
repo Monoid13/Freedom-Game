@@ -1,3 +1,5 @@
+Prompt: @PROMPT.md
+
 - Continue development until I instruct you to stop.
 - Delegate work to three agents: Worker A, Worker B, and Worker C. Assign and dynamically adjust their responsibilities as necessary.
 - Each development round must follow a planning, implementation, testing, and review process.
