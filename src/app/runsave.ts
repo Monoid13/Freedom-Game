@@ -34,13 +34,16 @@ export function validState(v: unknown): v is GameState {
   const w = f.width;
   const h = f.height;
   const inside = (o: unknown): boolean => isDict(o) && isInt(o.x) && isInt(o.y) && o.x >= 0 && o.y >= 0 && o.x < w && o.y < h;
-  const all = (list: unknown, ok: (o: never) => boolean): boolean => Array.isArray(list) && (list as never[]).every(ok);
+  const all = (list: unknown, ok: (o: unknown) => boolean): boolean => Array.isArray(list) && (list as unknown[]).every(ok);
   if (!Array.isArray(f.tiles) || f.tiles.length !== w * h || !f.tiles.every((t) => TILES.includes(t as string))) return false;
   if (!STRATA.includes(f.stratum as string) || !isInt(f.index) || !isInt(f.turn) || !isInt(f.gatherIn)) return false;
   if (!inside(f.stairs) || !all(f.braziers, inside) || !all(f.lights, inside) || !all(f.pickups, inside)) return false;
   if (!inside(p) || ![0, 1, 2, 3].includes(p.dir as number) || !LANTERN_IDS.includes(p.lantern as never)) return false;
   if (![p.hp, p.maxHp, p.oil, p.maxOil, p.ash].every(isInt) || typeof p.shutterOpen !== 'boolean') return false;
-  if (!all(p.relics, (r) => typeof r === 'string')) return false;
+  const text = (r: unknown): boolean => typeof r === 'string';
+  if (!all(f.darks, inside) || !all(f.marks, inside) || typeof f.name !== 'string' || typeof f.boss !== 'boolean' || typeof f.stairsOpen !== 'boolean') return false;
+  if (!isInt(f.gatherings) || !Array.isArray(f.shrineStock) || !all(v.locked, text) || typeof v.tutorial !== 'boolean') return false;
+  if (!all(p.relics, text) || !isDict(p.flags) || !Object.values(p.flags).every(isInt)) return false;
   if (!all(p.tools, (t) => isDict(t) && typeof t.id === 'string' && isInt(t.charges) && isInt(t.maxCharges))) return false;
   if (!enemies.every((e) => inside(e) && isDict(e) && isInt(e.id) && typeof e.kind === 'string' && isInt(e.hp) && isInt(e.maxHp)
     && (e.windup === null || (isDict(e.windup) && all(e.windup.tiles, (t) => isDict(t) && isInt(t.x) && isInt(t.y)))) && isDict(e.data))) return false;

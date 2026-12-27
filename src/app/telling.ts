@@ -1,5 +1,5 @@
 /** Turns exact simulation results into plain words. Nothing here guesses: it only reads previews and events. */
-import { computeLight, ENEMIES, previewAction, step, TOOLS } from '../core/index';
+import { computeLight, creatureStates, ENEMIES, previewAction, step, TOOLS } from '../core/index';
 import type { Action, Dir, Enemy, EnemyKind, GameEvent, GameState, Preview, Vec } from '../core/index';
 
 export type Tone = 'calm' | 'good' | 'held' | 'free' | 'bad';
@@ -84,8 +84,9 @@ export function forecast(state: GameState, action: Action): Forecast {
     const { names, count } = group(state, ids);
     phrases.push({ tone, ids, text: `${names} ${count === 1 ? one : many}.` });
   };
-  const fatal = preview.damage >= state.player.hp;
-  if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? 'You die.' : `You lose ${plural(preview.damage, 'heart')}.` });
+  // Not simply damage against hearts: a relic may catch the last blow.
+  const fatal = preview.damage > 0 && (step(state, action).state.phase === 'dead' || (state.tutorial && preview.damage >= state.player.hp));
+  if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? (state.tutorial ? 'You fall, and the lesson starts again.' : 'You die.') : `You lose ${plural(preview.damage, 'heart')}.` });
   say('good', preview.kills, 'is killed', 'are killed');
   const alive = (id: number): boolean => !preview.kills.includes(id);
   say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be freed', 'will be freed');
@@ -110,16 +111,15 @@ export interface Reading { name: string; state: string; does: string; next: stri
 export function readEnemy(state: GameState, e: Enemy): Reading {
   const info = ENEMIES[e.kind];
   const wait: Action = { type: 'wait' };
-  const p = previewAction(state, wait);
-  const free = p.freed.includes(e.id);
-  const lit = computeLight(state).lit[e.y * state.floor.width + e.x] ?? false;
+  const free = previewAction(state, wait).freed.includes(e.id);
+  const now = creatureStates(state)[e.id] ?? { stone: false, held: false };
   const traits: string[] = [];
   if (!info.shovable) traits.push('Cannot be shoved');
   if (!info.opaque) traits.push('Casts no shadow');
   return {
     name: info.name,
     does: info.blurb,
-    state: `${free ? 'Free to act' : 'Held still'}, ${lit ? 'in light' : 'in darkness'}${e.windup ? ', attack raised' : ''}.`,
+    state: `${now.stone ? 'Stone: your blade does nothing' : 'Flesh: your blade can hurt it'}. ${now.held ? 'Held' : 'Free'}${e.windup ? ', with an attack raised' : ''}.`,
     next: free ? `If you wait: ${intent(state, e)}` : `If you wait: it stays as it is${e.windup ? ', attack still raised' : ''}.`,
     hp: `${e.hp} of ${e.maxHp}`,
     traits,
@@ -158,7 +158,7 @@ export function readTile(state: GameState, v: Vec): { name: string; text: string
   const pickup = state.floor.pickups.find((p) => same(p, v));
   if (pickup) {
     const words = {
-      oil: ['Oil flask', `Restores ${pickup.amount} oil.`], heart: ['Votive heart', `Restores ${plural(pickup.amount, 'heart')}.`],
+      oil: ['Oil flask', 'Fuel for your lantern.'], heart: ['Votive heart', `Restores ${plural(pickup.amount, 'heart')}.`],
       ash: ['Ash', `${pickup.amount} ash, to spend at shrines.`],
       tool: [pickup.toolId ? TOOLS[pickup.toolId]?.name ?? 'Tool' : 'Tool', pickup.toolId ? TOOLS[pickup.toolId]?.text ?? '' : ''],
     }[pickup.kind];

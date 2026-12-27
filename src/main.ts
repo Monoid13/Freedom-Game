@@ -1,9 +1,11 @@
 import './ui/style.css';
 import './ui/icons-things';
 import { App } from './app/app';
+import { goOffline } from './app/offline';
 import type { Action } from './core/index';
 
 const app = new App(document.querySelector<HTMLElement>('#app')!);
+goOffline();
 
 declare global {
   interface Window {

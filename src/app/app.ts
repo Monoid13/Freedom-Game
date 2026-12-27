@@ -10,11 +10,11 @@ import * as views from '../ui/views';
 import { cleanSeed, dailyLantern, dailySeed, hash, randomSeed, score, utcDay } from './daily';
 import { lockedIds, news, tally, topVigil } from './deeds';
 import { keyIntent, PadReader, swipe, type Intent } from './input';
-import { loadProfile, recordRun, saveProfile, see, defaultProfile, type Profile, type RunKind, type RunRecord, type Settings } from './profile';
+import { loadProfile, recordRun, saveProfile, see, defaultProfile, type Profile, type RunKind, type RunRecord } from './profile';
 import { clearRun, loadRun, RUN_VERSION, saveRun, type Run } from './runsave';
 import { back, base, go, open, top, type Screen, type Stack } from './screens';
 import { openStore, type Store } from './storage';
-import { ahead, bearing, cap, distance, enemyAt, forecast, narrate, readEnemy, readTile, same, tileAt } from './telling';
+import { ahead, bearing, distance, enemyAt, forecast, narrate, readEnemy, readTile, same, tileAt } from './telling';
 import { interrupted, pathTiles, route, safeStep } from './walk';
 
 const WAIT: Action = { type: 'wait' };
@@ -352,8 +352,8 @@ export class App {
       }
     }
     return views.choiceView({
-      state: s, inscription: carved, decline: '',
-      describe: (o) => views.offerText(o),
+      state: s, inscription: carved, decline: s.phase === 'boon' ? 'Gives 2 ash' : '',
+      describe: (o) => views.offerText(o, s),
       canTake: (o) => o.cost <= s.player.ash,
       choose: (index) => { if (!this.commit({ type: 'choose', index })) this.audio.ui('deny'); else this.audio.ui('boon'); },
     });
@@ -393,8 +393,9 @@ export class App {
       const why = events.find((e) => e.type === 'invalid');
       this.audio.ui('deny');
       this.armed = null;
-      this.hud.forecast(f, why?.type === 'invalid' ? reason(why.reason) : null);
-      this.hud.announce(f.title);
+      const said = why?.type === 'invalid' ? why.reason : 'Nothing to do there.';
+      this.hud.forecast({ ...f, title: said }, null);
+      this.hud.announce(said);
       return;
     }
     const key = JSON.stringify(action);
@@ -422,11 +423,13 @@ export class App {
     this.aim = null;
     const lost = events.reduce((n, e) => n + (e.type === 'playerHurt' ? e.amount : 0), 0);
     this.profile = tally(this.profile, before, events, run.floorDamage + lost);
-    const newFloor = state.floor.index !== before.floor.index;
+    const newFloor = events.some((e) => e.type === 'floorEnter');
+    const again = newFloor && state.floor.index === before.floor.index;
     const lines = narrate(before, events, state);
     const fall = events.find((e) => e.type === 'enemyDeath' && BOSS_LINES[e.kind]?.fall);
     if (fall?.type === 'enemyDeath' && !state.enemies.length) lines.push(BOSS_LINES[fall.kind]!.fall);
-    this.run = { ...run, state, floorDamage: newFloor ? 0 : run.floorDamage + lost, log: newFloor ? [] : [...run.log, ...lines].slice(-40) };
+    if (again) lines.push('The lesson begins again.');
+    this.run = { ...run, state, floorDamage: newFloor ? 0 : run.floorDamage + lost, log: newFloor && !again ? [] : [...run.log, ...lines].slice(-40) };
     saveRun(this.store, this.run);
     this.meet(state);
     saveProfile(this.store, this.profile);
@@ -912,5 +915,3 @@ const towards = (from: Vec, to: Vec): Dir => {
   const dy = to.y - from.y;
   return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0;
 };
-
-const reason = (text: string): string => cap(text.replace(/\.?$/, '.'));

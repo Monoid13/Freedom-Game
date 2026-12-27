@@ -415,3 +415,5 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
   .btn, .act, .offer-card, .lantern { border-color: ButtonText; }
   [aria-checked='true'], [aria-pressed='true'], [aria-selected='true'] { outline: 2px solid Highlight; }
 }
+.tide { font-size: 0.9rem; color: var(--dim); margin-top: 0.35rem; }
+.tide.high { color: var(--blood); }

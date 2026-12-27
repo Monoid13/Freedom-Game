@@ -1,5 +1,5 @@
 /** The play screen's instruments. Builds once, then only touches what changed. */
-import { ENEMIES, LANTERNS, OMENS, RELICS, TOOLS, TUTORIAL } from '../core/index';
+import { ENEMIES, isInverted, LANTERNS, OMENS, RELICS, TOOLS, TUTORIAL } from '../core/index';
 import type { Dir, GameState } from '../core/index';
 import { cap, DIRS, plural, type Forecast, type Phrase, type Reading } from '../app/telling';
 import { fill, h, setText } from './dom';
@@ -156,12 +156,14 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       setText(lampText, `${LANTERNS[p.lantern].name}, ${p.oil <= 0 ? 'out of oil' : p.shutterOpen ? 'open' : 'shut'}, facing ${DIRS[p.dir]}`);
 
       const bosses = s.enemies.filter((e) => ['sexton', 'saintA', 'saintB', 'drownedSun'].includes(e.kind));
-      const bKey = bosses.map((b) => `${b.kind}${b.hp}/${b.maxHp}`).join();
+      const high = bosses.length > 0 && isInverted(s);
+      const bKey = bosses.map((b) => `${b.kind}${b.hp}/${b.maxHp}`).join() + high;
       if (boss.dataset.key !== bKey) {
         boss.dataset.key = bKey;
         boss.hidden = !bosses.length;
         fill(boss, bosses.map((b) => h('div', { class: 'boss-row', role: 'img', 'aria-label': `${ENEMIES[b.kind].name}: ${b.hp} of ${b.maxHp} health` },
-          h('span', {}, ENEMIES[b.kind].name), h('span', { class: 'pips' }, Array.from({ length: b.maxHp }, (_, i) => h('i', { class: i < b.hp ? 'on' : '' }))))));
+          h('span', {}, ENEMIES[b.kind].name), h('span', { class: 'pips' }, Array.from({ length: b.maxHp }, (_, i) => h('i', { class: i < b.hp ? 'on' : '' }))))),
+          bosses.some((b) => b.kind === 'drownedSun') ? h('p', { class: high ? 'tide high' : 'tide' }, high ? 'High tide: light frees, darkness holds.' : 'Low tide: light holds, darkness frees.') : null);
       }
 
       const rKey = p.relics.join();

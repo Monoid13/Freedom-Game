@@ -109,21 +109,21 @@ function meter(d: Deed, p: Profile): HTMLElement {
 // ---------------------------------------------------------------- boon, path, shrine
 
 interface OfferText { name: string; text: string; kicker: string; icon: string; flavour: string; tone: string }
-export function offerText(o: Offer): OfferText {
+export function offerText(o: Offer, s: GameState): OfferText {
   if (o.type === 'relic') {
     const r = RELICS[o.id];
     return { name: r?.name ?? o.id, text: r?.text ?? '', flavour: r?.flavour ?? '', kicker: `${cap(r?.rarity ?? 'common')} relic`, icon: hasIcon(o.id) ? o.id : 'relic', tone: r?.rarity ?? '' };
   }
   if (o.type === 'tool') {
     const t = TOOLS[o.id];
-    return { name: t?.name ?? o.id, text: t?.text ?? '', flavour: '', kicker: `Tool, ${plural(t?.charges ?? 0, 'charge')} a floor`, icon: hasIcon(o.id) ? o.id : 'tool', tone: 'tool' };
+    return { name: t?.name ?? o.id, text: t?.text ?? '', flavour: '', kicker: s.player.tools.some((x) => x.id === o.id) ? 'You carry this: one more charge' : `Tool, ${plural(t?.charges ?? 0, 'charge')}`, icon: hasIcon(o.id) ? o.id : 'tool', tone: 'tool' };
   }
   if (o.type === 'omen') {
     const m = OMENS[o.id];
     return { name: m?.name ?? o.id, text: m?.text ?? '', flavour: '', kicker: 'Omen', icon: hasIcon(o.id) ? o.id : 'omen', tone: 'omen' };
   }
   const plain = {
-    heal: ['Mend', 'Recover lost hearts.', 'heart'], oil: ['Refill', 'Fill your lantern with oil.', 'oil'], maxhp: ['Fortify', 'Carry one more heart from now on.', 'heart'],
+    heal: ['Mend', 'Recover 2 hearts.', 'heart'], oil: ['Refill', 'Add 30 oil to your lantern.', 'oil'], maxhp: ['Fortify', 'One more heart, for the rest of the descent. It comes full.', 'heart'],
   }[o.type];
   return { name: plain[0]!, text: plain[1]!, icon: plain[2]!, flavour: '', kicker: 'Mercy', tone: 'mercy' };
 }
