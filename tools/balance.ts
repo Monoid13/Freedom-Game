@@ -13,7 +13,7 @@ interface Job { bot: BotName; lantern: LanternId; seed: string; vigil: number; s
 
 if (!isMainThread) {
   parentPort!.on('message', (j: Job) => parentPort!.postMessage(playRun(j.bot, j.lantern, j.seed, j.vigil, j.search)));
-} else await main();
+}
 
 function arg(name: string, fallback: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -82,3 +82,5 @@ function report(bot: BotName, logs: RunLog[]): void {
   const omens = logs.flatMap((l) => l.floors.map((f) => ({ omen: f.omen ?? '-', lost: Object.values(f.hurtBy).reduce((a, b) => a + b, 0), died: !l.won && l.floor === f.index, turns: f.turns, index: f.index }))).filter((f) => f.index % 4 && f.index > 1);
   table([...new Set(omens.map((f) => f.omen))].map((o) => { const m = omens.filter((f) => f.omen === o); return { omen: o, floors: m.length, 'hearts lost': mean(m.map((f) => f.lost)).toFixed(2), died: pct(m.filter((f) => f.died).length, m.length), turns: mean(m.map((f) => f.turns)).toFixed(0) }; }));
 }
+
+if (isMainThread) await main();

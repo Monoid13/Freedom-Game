@@ -281,7 +281,7 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (sun.data.tideIn === 1) c.ev.push({ type: 'enemySpecial', id: sun.id, name: 'tideTurning', at: at(sun) });
     if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 6; }
   }
-  if (!s.tutorial && !(has(s, 'quiet_shoes') && !flag(s, 'kindled')) && --f.gatherIn <= 0) gather(c);
+  if (!s.tutorial && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40) && --f.gatherIn <= 0) gather(c);
 }
 
 function gather(c: Ctx): void {
