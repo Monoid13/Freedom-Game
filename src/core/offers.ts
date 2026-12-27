@@ -32,7 +32,7 @@ function toolOrder(s: GameState, label: string): string[] {
 }
 
 export function boonOffers(s: GameState): Offer[] {
-  const f = s.floor, r = stream(s.seed, 'boon', f.index), wantsHeal = chance(r, 0.5);
+  const f = s.floor, r = stream(s.seed, 'boon', f.index), wantsHeal = chance(r, 0.3);
   const count = Math.max(1, 3 + (has(s, 'crow_tithe') ? 1 : 0) + (f.omen === 'restless' ? 1 : 0) - (s.vigil >= 6 ? 1 : 0));
   const relics = relicOrder(s, 'boonRelics', f.boss), tools = toolOrder(s, 'boonTools'), out: Offer[] = [];
   const hurt = s.player.hp < s.player.maxHp;
@@ -77,7 +77,6 @@ export function takeOffer(c: Ctx, o: Offer): void {
   else if (o.type === 'tool') giveTool(s, o.id);
   else if (o.type === 'relic') {
     p.relics.push(o.id);
-    if (o.id === 'glass_heart') { p.maxHp = Math.max(1, p.maxHp - 2); p.hp = Math.min(p.hp, p.maxHp); }
     if (o.id === 'blind_saint' && !p.shutterOpen) { p.shutterOpen = true; c.ev.push({ type: 'shutter', open: true }); }
   }
 }

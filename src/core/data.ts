@@ -12,8 +12,8 @@ export const ENEMIES: Record<EnemyKind, EnemyInfo> = {
   brute: enemy('brute', 'Bellringer', 'Cannot be shoved. Swings across the three tiles in front of it for 2.', false),
   eclipse: enemy('eclipse', 'Eclipse', 'No light but a flare survives near it. Moves every other turn. Strikes for 1.'),
   snuffer: enemy('snuffer', 'Snuffer', 'Ignores you and puts out lit braziers. Brazier light does not hold it; your lantern does.'),
-  wraith: enemy('wraith', 'Wraith', 'Walks through walls, pillars and glass. Pits do not hold it. Strikes for 1.'),
-  sexton: enemy('sexton', 'The Sexton', 'Raises husks from graves that lie in the dark. When hurt, he sinks into the farthest dark grave. Cannot be shoved.', false),
+  wraith: enemy('wraith', 'Wraith', 'Walks through walls, pillars and glass. Pits do not hold it. Strikes for 2.'),
+  sexton: enemy('sexton', 'The Sexton', 'Raises husks from graves that lie in the dark. When hurt, he sinks into the farthest dark grave. Swings across three tiles for 1. Fires that light a boss go out.', false),
   saintA: enemy('saintA', 'Saint of the Lance', 'Thrusts three tiles in a line for 2. When light falls on both saints it holds only the nearer. A free saint grows wrathful while its twin is held.', false),
   saintB: enemy('saintB', 'Saint of the Censer', 'Strikes all eight tiles around it for 1. When light falls on both saints it holds only the nearer. A free saint grows wrathful while its twin is held.', false),
   drownedSun: enemy('drownedSun', 'The Drowned Sun', 'Burns along rows and columns, then along diagonals, for 2. At high tide the rule turns over: light frees every creature and darkness holds it.', false),
@@ -42,15 +42,15 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('procession', 'common', 'Procession', 'When you shove a creature and it moves, you step after it.', 'Slowly, and all together.'),
   relic('afterglow', 'rare', 'Afterglow', 'When you turn in place or close the shutter, the tiles your lantern was lighting stay lit for that turn.', 'Close your eyes. Still there.'),
   relic('thin_veil', 'rare', 'Thin Veil', 'Creatures cast no shadow in your lantern\'s light.', 'The light goes through them like grief.'),
-  relic('far_lens', 'rare', 'Far Lens', 'Your lantern reaches 2 tiles further, but no longer lights the tiles beside you.', 'It was ground for watching ships.'),
+  relic('far_lens', 'rare', 'Far Lens', 'Your lantern reaches 3 tiles further, but no longer lights the tiles beside you.', 'It was ground for watching ships.'),
   relic('reapers_arc', 'rare', 'Reaper\'s Arc', 'Your blade also strikes flesh on the two tiles to either side of your target.', 'The harvest was poor. The scythe was not.'),
   relic('pike', 'rare', 'Processional Pike', 'Your blade also strikes flesh directly behind your target.', 'It once carried a banner.'),
   relic('slow_burn', 'rare', 'Slow Burn', 'Your lantern burns oil only on turns when its light falls on a creature.', 'It feeds on being needed.'),
-  relic('paper_shroud', 'rare', 'Paper Shroud', 'When a blow would hurt you and you hold 5 ash, lose 5 ash instead.', 'Every page a name.'),
+  relic('paper_shroud', 'rare', 'Paper Shroud', 'When a blow would hurt you and you hold 10 ash or more, lose all your ash instead.', 'Every page a name.'),
   relic('sacristans_key', 'rare', 'Sacristan\'s Key', 'While you stand in the light of a brazier, your blade cuts stone.', 'It opens what should stay shut.'),
   relic('second_wick', 'rare', 'Second Wick', 'When you would die, keep 1 heart and fill your oil. Then this is gone.', 'He always carried a spare.'),
   relic('long_shove', 'rare', 'Greased Flagstones', 'Creatures you shove slide until something stops them.', 'Someone spilled the good oil.'),
-  relic('glass_heart', 'cursed', 'Glass Heart', 'Your blade deals 1 more damage. You lose 2 maximum hearts.', 'Clear all the way through.'),
+  relic('glass_heart', 'cursed', 'Glass Heart', 'Your blade deals 1 more damage. So does every blow that lands on you.', 'Clear all the way through.'),
   relic('blind_saint', 'cursed', 'Lidless Saint', 'Your shutter cannot be closed. Kills give twice the oil.', 'She asked never to miss anything.'),
   relic('crow_tithe', 'cursed', 'Crow Tithe', 'You are offered 1 more boon after each floor. Each floor holds 2 more husks.', 'They bring gifts. They bring friends.'),
 ]);
@@ -90,8 +90,8 @@ export const OMENS: Record<string, OmenInfo> = Object.fromEntries([
 export const LANTERNS: Record<LanternId, LanternInfo> = {
   hooded: { id: 'hooded', name: 'Hooded Lantern', text: 'A cone ahead of you, one quarter of the circle, 4 tiles deep.' },
   bullseye: { id: 'bullseye', name: 'Bullseye', text: 'A beam one tile wide and 9 tiles long.' },
-  votive: { id: 'votive', name: 'Votive', text: 'A circle of 2 tiles all around you. Close the shutter to kill.' },
-  janus: { id: 'janus', name: 'Janus Lamp', text: 'Two cones, ahead and behind, 3 tiles deep. Your sides are always dark.' },
+  votive: { id: 'votive', name: 'Votive', text: 'A circle of 2 tiles all around you. Close the shutter to kill. You begin with 1 more heart.' },
+  janus: { id: 'janus', name: 'Janus Lamp', text: 'Two cones, ahead and behind, 3 tiles deep. Your sides are always dark. You begin with 1 less heart.' },
 };
 
 /** Index = vigil level. Every level keeps the rules of the levels below it. */
@@ -113,5 +113,5 @@ export const TUTORIAL: TutorialInfo[] = [
   { title: 'Darkness ends them', text: 'Your blade cannot cut stone. Turn away or close the shutter; when it comes to you in the dark, step into it.', goal: 'Kill the husk that bars the way.' },
   { title: 'Stone can be moved', text: 'Moonlight never lets this one go, so no blade will ever hurt it. Walk into stone to shove it.', goal: 'Shove the husk into the pit.' },
   { title: 'Bodies cast shadows', text: 'Stone blocks light. Whatever stands in its shadow is flesh again.', goal: 'Shove the first husk between the moonlight and the second, then strike the second in its shadow.' },
-  { title: 'Read the wind-up', text: 'A creature marks the tiles it will strike one turn before it strikes them. Be elsewhere. Lit braziers are safe ground.', goal: 'Light every brazier and take the stair.' },
+  { title: 'Read the wind-up', text: 'A creature marks the tiles it will strike one turn before it strikes them. Be elsewhere. If the tile you stand on is dark, there is no warning.', goal: 'Light every brazier and take the stair.' },
 ];

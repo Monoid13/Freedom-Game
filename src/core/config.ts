@@ -5,27 +5,26 @@ export const LAST_FLOOR = 12;
 export const BRAZIER_RADIUS = 2;
 /** An eclipse swallows light within dx² + dy² <= 4. */
 export const ECLIPSE_REACH_SQ = 4;
-export const START_HP = 5;
-export const START_OIL = 60;
+export const START_HP: Record<LanternId, number> = { hooded: 5, bullseye: 5, votive: 6, janus: 4 };
 export const DESCEND_OIL = 8;
 export const KILL_OIL = 3;
 export const FLASK_OIL = 15;
 export const DECLINE_ASH = 2;
 export const MAX_TOOLS = 3;
-export const GATHER_FIRST = 42;
-export const GATHER_NEXT = 11;
+export const GATHER_FIRST = 38;
+export const GATHER_NEXT = 10;
 export const GATHER_MIN = 3;
 /** From this visit on, each Gathering also takes a heart. */
-export const GATHER_BITE = 9;
+export const GATHER_BITE = 12;
 /** Turns a creature hesitates at the edge of fixed light before it walks in. */
 export const BALK = 3;
 /** Turns a creature can stand as stone in fixed light before it crumbles. Its count is data.bask. */
 export const CRUMBLE = 10;
-export const BOSS_HEAL = 2;
+export const BOSS_HEAL = 1;
 
 export const HP: Record<EnemyKind, number> = {
   husk: 1, lurcher: 1, moth: 1, cantor: 1, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
-  sexton: 4, saintA: 4, saintB: 4, drownedSun: 9,
+  sexton: 5, saintA: 7, saintB: 7, drownedSun: 14,
 };
 export const ASH: Record<EnemyKind, number> = {
   husk: 1, lurcher: 1, moth: 1, cantor: 2, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
@@ -43,6 +42,6 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */
-export const BUDGET = [0, 3, 5, 7, 0, 9, 11, 13, 0, 14, 15.5, 17, 0];
+export const BUDGET = [0, 3, 5.5, 8, 0, 12, 15, 18, 0, 22, 24, 26, 0];
 export const BRAZIERS = [0, 2, 2, 3, 3, 3, 3, 3, 4, 3, 3, 4, 4];
 export const LANTERN_OIL: Record<LanternId, number> = { hooded: 60, bullseye: 60, votive: 60, janus: 60 };

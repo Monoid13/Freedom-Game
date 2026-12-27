@@ -97,7 +97,7 @@ function cone(out: Uint8Array, f: Floor, px: number, py: number, dir: Dir, near:
 
 export function lanternReach(s: GameState): number {
   const base = { hooded: 4, bullseye: 9, votive: 2, janus: 3 }[s.player.lantern];
-  return Math.max(1, base + (s.player.relics.includes('far_lens') ? 2 : 0) - (s.floor.omen === 'fog' ? 1 : 0));
+  return Math.max(1, base + (s.player.relics.includes('far_lens') ? 3 : 0) - (s.floor.omen === 'fog' ? 1 : 0));
 }
 
 /** Light as bits per tile. Zero means dark. `echo` adds lantern light held over from before the action. */
