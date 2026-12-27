@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../../src/core/index';
+import { BOSS_TEMPLATES, TEMPLATES } from '../../src/core/templates';
+import { roomNames, roomOf } from '../../src/render/art/rooms';
 import { computeLayout, pickTile, tileRect } from '../../src/render/layout';
 import { TURN_MS, endOf, schedule } from '../../src/render/timeline';
 import { outBack, thrust, turn } from '../../src/render/easing';
@@ -120,5 +122,27 @@ describe('easing', () => {
     expect(thrust(0.2)).toBeLessThan(0);
     expect(outBack(1)).toBeCloseTo(1);
     expect(outBack(0)).toBeCloseTo(0);
+  });
+});
+
+describe('rooms', () => {
+  const strata = Object.keys(TEMPLATES) as (keyof typeof TEMPLATES)[];
+  it('give every floor of the game a look of its own', () => {
+    for (const st of strata) {
+      const names = [...TEMPLATES[st], BOSS_TEMPLATES[st]].map((t) => t.name);
+      const looks = names.map((name) => { const r = roomOf({ name, stratum: st }); return [r.laying, r.inlay, r.face, r.litter]; });
+      for (const n of names) expect(roomNames()).toContain(n);
+      for (let i = 0; i < looks.length; i++) for (let k = 0; k < i; k++) {
+        // Any two floors of a stratum differ in at least two of paving, inlay, walls and litter.
+        expect(looks[i]!.filter((v, q) => v !== looks[k]![q]).length, `${names[i]} and ${names[k]}`).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+  it('are all about as bright', () => {
+    for (const name of roomNames()) {
+      const { air } = roomOf({ name, stratum: 'cloister' });
+      expect(air[0] * 0.3 + air[1] * 0.55 + air[2] * 0.15).toBeGreaterThan(0.92);
+      expect(air[0] * 0.3 + air[1] * 0.55 + air[2] * 0.15).toBeLessThan(1.12);
+    }
   });
 });

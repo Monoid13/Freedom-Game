@@ -3,6 +3,7 @@ import { ECLIPSE_REACH_SQ, ENEMIES } from '../core/index';
 import { type Frame, bearerKey, creatureKey, pillarKey } from './art/atlas';
 import { FLAME_AT, VIEWS } from './art/bearers';
 import { type BoardArt, paintBoard } from './art/board';
+import { roomOf } from './art/rooms';
 import { isBoss } from './art/creatures';
 import { clamp01, lerp, outBack, outCubic } from './easing';
 import { type GL, type Program, QuadBatch, type Target, type TargetFormat, freeTarget, getContext, pickHdr, program, target, texture, uploadCanvas } from './gl';
@@ -394,6 +395,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   };
 
   let pal: StratumPalette = PALETTES.cloister;
+  /** Tint of the room's cold light. */
+  let air: RGB = [1, 1, 1];
 
   /* ---------- stage list ---------- */
 
@@ -904,7 +907,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.uniform1i(p.u('uTaps'), quality === 'high' ? 6 : 3);
     const lift = contrast ? 1.3 : 1;
     const v = scene.inverted;
-    gl.uniform3f(p.u('uAmbient'), lerp(pal.ambient[0], 0.12, v) * lift, lerp(pal.ambient[1], 0.3, v) * lift, lerp(pal.ambient[2], 0.32, v) * lift);
+    gl.uniform3f(p.u('uAmbient'), lerp(pal.ambient[0] * air[0], 0.12, v) * lift, lerp(pal.ambient[1] * air[1], 0.3, v) * lift, lerp(pal.ambient[2] * air[2], 0.32, v) * lift);
     gl.uniform4f(p.u('uFill'), scene.player.x + 0.5, scene.player.y + 0.5, 0.5, 2.6);
     gl.uniform2f(p.u('uBoard'), s.floor.width, s.floor.height);
     gl.uniform1f(p.u('uTime'), time);
@@ -959,6 +962,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   function draw(g: Gpu, s: GameState): void {
     pal = PALETTES[s.floor.stratum];
+    air = roomOf(s.floor).air;
     gatherLights(s, pal);
     stage(s);
     gatherThreats(s);
