@@ -2,10 +2,10 @@ import type { Action, GameEvent, GameState, NewRunOptions, Preview, StepResult, 
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
-import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, type Ctx } from './engine.ts';
-import { ahead, at, DIRS, dirTo, enemyAt, same, tileAt, turn } from './grid.ts';
+import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, killEnemy, type Ctx } from './engine.ts';
+import { ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
 import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
-import { HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, toLightMap } from './light.ts';
+import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
 import { boonOffers, declineBoon, giveTool, pathOffers, shrineOffers, takeOffer } from './offers.ts';
 import { applyTool, targetsFor, usable } from './tools.ts';
 import { hash } from './rng.ts';
@@ -272,6 +272,7 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     const useful = s.enemies.some((e) => snap[e.y * f.width + e.x]! & LANTERN);
     if (!has(s, 'slow_burn') || useful) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
+  baskInFire(c, snap);
   f.turn++;
   s.stats.turns++;
 
@@ -282,6 +283,30 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 6; }
   }
   if (!s.tutorial && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40) && --f.gatherIn <= 0) gather(c);
+}
+
+/**
+ * Fixed light never becomes a prison or a wall. Stone that stays in it for CRUMBLE turns falls to dust and pays
+ * nothing; and a fire whose light falls on a boss goes out, one each turn.
+ */
+function baskInFire(c: Ctx, snap: Uint8Array): void {
+  const { s } = c, f = s.floor;
+  if (s.tutorial) return;
+  for (const e of [...s.enemies]) {
+    const here = snap[e.y * f.width + e.x]!;
+    if (isBoss(e.kind)) {
+      const fire = here & HEARTH && f.braziers.find((b) => b.lit && distSq(b, e) <= reachSq(K.BRAZIER_RADIUS + 1));
+      if (!fire) continue;
+      fire.lit = false;
+      c.ev.push({ type: 'enemySpecial', id: e.id, name: 'gutter', at: at(e) }, { type: 'brazier', id: fire.id, lit: false, at: at(fire) });
+    } else if (here & (HEARTH | GLOW) && isStoneIn(s, snap, e)) {
+      e.data.bask = (e.data.bask ?? 0) + 1;
+      if (e.data.bask < K.CRUMBLE) continue;
+      e.data.hollow = 1;
+      c.ev.push({ type: 'enemySpecial', id: e.id, name: 'crumble', at: at(e) });
+      killEnemy(c, e, 'other');
+    }
+  }
 }
 
 function gather(c: Ctx): void {
