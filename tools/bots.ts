@@ -142,9 +142,10 @@ export interface RunLog {
   relics: string[]; tools: string[]; stalled: boolean; stats: GameState['stats']; actions: Record<string, number>; causes: Record<string, number>;
 }
 
-export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, watch?: (before: GameState, a: Action, after: GameState) => void, maxTurns = 4000): RunLog {
+export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, watch?: (before: GameState, a: Action, after: GameState) => void, maxTurns = 4000, gift = ''): RunLog {
   const r = stream(seed, 'bot', bot), compass = new Compass();
   let s = newRun({ seed, lantern, vigil }).state, steps = 0;
+  if (gift) s.player.relics.push(gift);
   const floors: RunLog['floors'] = [], tools = new Set<string>(), relics = new Set<string>(), actions: Record<string, number> = {}, t0 = performance.now();
   const causes: Record<string, number> = {};
   let closed = 0, hurtBy: Record<string, number> = {}, visited = -1;

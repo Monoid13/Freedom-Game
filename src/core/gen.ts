@@ -10,7 +10,7 @@ export const isBossFloor = (index: number): boolean => index % 4 === 0;
 
 /** What a tile group may become, per stratum. */
 const PALETTE: Record<Stratum, readonly (readonly [Tile, number])[]> = {
-  cloister: [['pillar', 5], ['glass', 1.5], ['floor', 2], ['pit', 1.5]],
+  cloister: [['pillar', 5], ['glass', 1.5], ['floor', 2], ['pit', 3]],
   cistern: [['pit', 4], ['pillar', 3], ['glass', 0.5], ['floor', 2.5]],
   undersun: [['pillar', 4], ['pit', 3], ['wall', 1], ['floor', 2]],
 };
