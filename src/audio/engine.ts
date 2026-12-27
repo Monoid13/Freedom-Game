@@ -65,7 +65,7 @@ export class Mixer {
     set(this.sfxWet.gain, v.sfx);
   }
 
-  piece(scene: MusicScene, at: number, intensity: number): Piece { return new Piece(this.kit, this.music, this.musicWet, scene, at, intensity); }
+  piece(scene: MusicScene, at: number, intensity: number, from = 0): Piece { return new Piece(this.kit, this.music, this.musicWet, scene, at, intensity, from); }
 
   play(id: SoundId, at: number, pan = 0, count = 1): void {
     const { ctx } = this;
@@ -101,6 +101,7 @@ export function buildAudio(): GameAudio {
   let piece: Piece | null = null;
   let held = false;
   let failed = false;
+  const heard = new Map<MusicScene, number>();
   const lastUi = new Map<UiSound, number>();
 
   function tick(): void {
@@ -117,7 +118,12 @@ export function buildAudio(): GameAudio {
       setTimeout(() => old.disconnect(), 9000);
       piece = null;
     }
-    if (wanted) piece = mixer.piece(wanted, now + 0.1, intensity);
+    if (wanted) {
+      // Come back to a piece one section further on, so that a return is not a rerun.
+      const visit = heard.get(wanted) ?? 0;
+      heard.set(wanted, visit + 1);
+      piece = mixer.piece(wanted, now + 0.1, intensity, visit * 8);
+    }
     tick();
   }
 

@@ -1,7 +1,9 @@
 import type { GameEvent, GameState, Stratum } from '../core/index';
 
 export type UiSound = 'hover' | 'click' | 'back' | 'open' | 'deny' | 'boon';
-export type MusicScene = 'title' | Stratum | 'boss' | 'dead' | 'won';
+export type MusicScene = 'title' | Stratum | 'boss' | 'dead'
+  /** The two endings: a dawn that never moves on, and an evening. */
+  | 'won' | 'dusk';
 export interface Volumes { master: number; music: number; sfx: number }
 
 export interface GameAudio {
