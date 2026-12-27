@@ -178,6 +178,92 @@ async function visit(view, options = {}) {
       }, view.touch);
       equal(bad, [], `${view.name} ${name}`);
     },
+    /**
+     * Contrast of every text (4.5, or 3 when large) and icon (3) against the pixels that are really behind it: the page
+     * is photographed with its letters and icons gone, and the worst tenth of the ground under each one must still do.
+     */
+    async readable(name) {
+      await page.waitForFunction(() => window.__vesper.ready);
+      const items = await page.evaluate(() => {
+        const out = [];
+        const rgb = (c) => c.match(/[\d.]+/g).map(Number);
+        const add = (el, rects, need, what) => {
+          if (el.closest('[inert], :disabled, [hidden], .sr, .banner, .step[aria-disabled]') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
+          let alpha = 1;
+          let clip = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+          for (let e = el; e; e = e.parentElement) {
+            const s = getComputedStyle(e);
+            alpha *= Number(s.opacity);
+            if (s.overflowY !== 'visible' || s.overflowX !== 'visible') { const b = e.getBoundingClientRect(); clip = { left: Math.max(clip.left, b.left), top: Math.max(clip.top, b.top), right: Math.min(clip.right, b.right), bottom: Math.min(clip.bottom, b.bottom) }; }
+          }
+          const [r, g, b, a = 1] = rgb(getComputedStyle(el).color);
+          for (const q of rects) {
+            const box = [Math.max(q.left, clip.left), Math.max(q.top, clip.top), Math.min(q.right, clip.right), Math.min(q.bottom, clip.bottom)].map(Math.round);
+            if (box[2] - box[0] > 2 && box[3] - box[1] > 2) out.push({ what, box, ink: [r, g, b], alpha: alpha * a, need });
+          }
+        };
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const el = n.parentElement;
+          if (!n.data.trim() || el.closest('script, style, noscript')) continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const size = parseFloat(getComputedStyle(el).fontSize);
+          add(el, range.getClientRects(), size >= 24 ? 3 : 4.5, `${el.className || el.tagName} in ${el.closest('[class]')?.parentElement?.className ?? ''}: "${n.data.trim().slice(0, 30)}"`);
+        }
+        for (const svg of document.querySelectorAll('svg.icon')) add(svg, [svg.getBoundingClientRect()], 3, `icon in ${svg.parentElement.className || svg.parentElement.tagName}`);
+        return out;
+      });
+      const style = await page.addStyleTag({ content: '*, *::placeholder { color: transparent !important; transition: none !important; animation: none !important; } svg.icon, .banner { visibility: hidden !important; }' });
+      if (!options.drawn) await page.evaluate(async () => {
+        window.__draw = true;
+        for (let drawn = 0; drawn < 2;) { window.__drawn = false; await new Promise((r) => requestAnimationFrame(r)); if (window.__drawn) drawn++; }
+      });
+      const picture = (await page.screenshot({ scale: 'css' })).toString('base64');
+      await page.evaluate(() => { window.__draw = false; });
+      await style.evaluate((e) => e.remove());
+      const bad = await page.evaluate(async ([b64, list]) => {
+        const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+        const c = new OffscreenCanvas(img.width, img.height).getContext('2d', { willReadFrequently: true });
+        c.drawImage(img, 0, 0);
+        const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+        const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+        return list.flatMap(({ what, box: [x0, y0, x1, y1], ink, alpha, need }) => {
+          const { data } = c.getImageData(x0, y0, x1 - x0, y1 - y0);
+          const all = [];
+          for (let i = 0; i < data.length; i += 4) {
+            const [r, g, b] = [0, 1, 2].map((k) => ink[k] * alpha + data[i + k] * (1 - alpha));
+            const [p, q] = [lum(r, g, b), lum(data[i], data[i + 1], data[i + 2])];
+            all.push((Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05));
+          }
+          const worst = all.sort((a, b) => a - b)[Math.floor(all.length / 10)];
+          return worst < need ? [`${worst.toFixed(2)} < ${need}: ${what}`] : [];
+        });
+      }, [picture, items]);
+      assert(items.length > 3, `${name}: something was measured`);
+      equal([...new Set(bad)], [], `${view.name} ${name}: contrast`);
+    },
+    /** What assistive technology is told, from the browser's own accessibility tree. */
+    async spoken(name) {
+      const cdp = await context.newCDPSession(page);
+      const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+      await cdp.detach();
+      const seen = nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value?.trim() ?? '', props: Object.fromEntries((n.properties ?? []).map((p) => [p.name, p.value.value])) }));
+      const of = (...roles) => seen.filter((n) => roles.includes(n.role));
+      const bad = [];
+      for (const n of of('button', 'radio', 'switch', 'slider', 'textbox', 'tab', 'tabpanel', 'radiogroup', 'group', 'image', 'application', 'dialog', 'region', 'log')) if (!n.name && n.role !== 'log') bad.push(`${n.role} without a name`);
+      for (const n of of('radio', 'switch')) if (n.props.checked === undefined) bad.push(`${n.role} "${n.name}" does not say whether it is on`);
+      const screen = await page.evaluate(() => window.__vesper.screen);
+      if (screen === 'play') {
+        if (of('application').length !== 1) bad.push('the board is not one thing');
+        if (of('log').length !== 1) bad.push('there is not one log');
+      } else if (of('dialog').length + of('main').length !== 1) bad.push(`${of('dialog').length} dialogs, ${of('main').length} main regions`);
+      if (!of('heading').length) bad.push('no heading');
+      const names = of('button').map((n) => n.name);
+      const twice = names.filter((n, i) => names.indexOf(n) !== i);
+      if (twice.length) bad.push(`two buttons are called "${twice[0]}"`);
+      equal(bad, [], `${view.name} ${name}: accessibility tree`);
+    },
     /** Do something and insist on the exact state that the action must produce. */
     async expectAction(action, how) {
       const want = step(await t.state(), action).state;
@@ -937,6 +1023,84 @@ for (const view of VIEWPORTS) {
         await t.page.evaluate((acts) => acts.forEach((a) => window.__vesper.dispatch(a)), plan);
       }
     }
+    await t.done();
+  });
+}
+
+for (const view of [DESK, VIEWPORTS[0], VIEWPORTS[1]]) {
+  test(`readable at ${view.name}: contrast, names and roles on every screen`, 60, async () => {
+    const t = await visit(view, { init: veteran });
+    const { page } = t;
+    const faults = [];
+    const look = async (name) => { for (const check of ['spoken', 'readable']) await t[check](name).catch((e) => faults.push(e.message)); };
+    const leave = async (to) => { await t.press('Escape'); await t.on(to); };
+    await look('title');
+    for (const [name, screen] of [['Codex', 'codex'], ['Ledger', 'records']]) {
+      await t.click(name);
+      await t.on(screen);
+      for (const tab of await page.getByRole('tab').all()) { await (view.touch ? tab.tap() : tab.click()); await look(`${screen} ${await tab.innerText()}`); }
+      await leave('title');
+    }
+    await t.click('Settings');
+    await look('settings');
+    await t.click('Change keys');
+    await look('keys');
+    await leave('settings');
+    await leave('title');
+    await t.click('Credits');
+    await look('credits');
+    await leave('title');
+    await t.click('Stations');
+    await look('stations');
+    await page.getByRole('button', { name: /^10\. / }).click();
+    await t.on('play');
+    await look('station');
+    await t.click('Menu');
+    await t.click('All stations');
+    await t.press('Escape');
+    await t.click('Lessons');
+    await t.on('play');
+    await look('lesson');
+    await t.press('Escape');
+    await t.click('End the lessons');
+    await t.on('title');
+    await t.click(/^Descend/);
+    await look('lantern');
+    await page.fill('#seed', 'e2e readable');
+    await t.click('Descend');
+    await t.on('play');
+    const kit = `s.player.relics = ['mirror_shard', 'far_lens', 'glass_heart', 'tallow_hands', 'pike']; s.player.tools = [{ id: 'flare', charges: 2, maxCharges: 2 }, { id: 'hook', charges: 0, maxCharges: 2 }, { id: 'mirror', charges: 1, maxCharges: 2 }]; s.player.ash = 9; s.player.oil = 6;`;
+    const stage = async (change, screen) => { await edit(t, kit + change); await reload(t); await resume(t, screen); };
+    const stock = "[{ id: 'heal', type: 'heal', cost: 5 }, { id: 'salt', type: 'tool', cost: 7 }, { id: 'pike', type: 'relic', cost: 12 }]";
+    await stage("s.phase = 'path'; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }, { id: 'dry', type: 'omen', cost: 0 }].slice(0, 1);", 'path');
+    await look('path');
+    for (const floor of [2, 5, 9]) { // one of each part of the descent, whose colours differ
+      await stage(`s.phase = 'path'; s.floor.index = ${floor - 1}; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }];`, 'path');
+      await t.press('Enter');
+      await t.on('play');
+      await t.press('Shift+ArrowUp');
+      await t.settled();
+      await look(`floor ${floor}`);
+      if (floor === 2) { await t.press('x'); await t.press('ArrowUp'); await look('look'); await t.press('Escape'); await t.press('Escape'); await look('pause'); await leave('play'); }
+    }
+    await stage("s.phase = 'boon'; s.offers = [{ id: 'reapers_arc', type: 'relic', cost: 0 }, { id: 'blind_saint', type: 'relic', cost: 0 }, { id: 'flare', type: 'tool', cost: 0 }];", 'boon');
+    await look('boon');
+    await stage(`s.phase = 'shrine'; s.offers = ${stock}; s.floor.shrineStock = ${stock};`, 'shrine');
+    await look('shrine');
+    for (const ending of ['dawn', 'dusk']) {
+      await stage(`s.phase = 'won'; s.enemies = []; s.floor.index = 12; s.ending = '${ending}';`, 'summary');
+      await look(`ending ${ending}`);
+      await t.click('Title');
+      await t.click(/^Descend/);
+      await t.click('Descend');
+      await t.on('play');
+    }
+    await t.click('Menu');
+    await t.click('Abandon this descent');
+    await look('confirm');
+    await t.click('Abandon');
+    await look('summary');
+    assert(!faults.length, faults.join('\n'));
     await t.done();
   });
 }
