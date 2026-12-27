@@ -23,11 +23,64 @@ const percent = (v) => `${Math.round(v * 100)}%`;
 let browser;
 let url;
 
-async function bench(query, { width = 640, height = 560, dpr = 1 } = {}) {
+/** Runs in the page before anything else: how many GL objects are alive, and what each frame asks for. */
+function countObjects() {
+  const P = WebGL2RenderingContext.prototype;
+  window.live = {};
+  for (const k of ['Texture', 'Framebuffer', 'Buffer', 'VertexArray', 'Program', 'Shader']) {
+    window.live[k] = 0;
+    const make = P[`create${k}`];
+    const kill = P[`delete${k}`];
+    const alive = new WeakSet();
+    P[`create${k}`] = function (...a) { const o = make.apply(this, a); alive.add(o); window.live[k]++; return o; };
+    P[`delete${k}`] = function (o) { if (o && alive.delete(o)) window.live[k]--; return kill.call(this, o); };
+  }
+  const c = window.calls = { draws: 0, bufferKB: 0, textureUploads: 0, textureKB: 0, uniforms: 0, programs: 0 };
+  const wrap = (name, fn) => { const f = P[name]; P[name] = function (...a) { fn(a); return f.apply(this, a); }; };
+  for (const n of ['drawArrays', 'drawArraysInstanced']) wrap(n, () => c.draws++);
+  wrap('bufferData', (a) => { c.bufferKB += (typeof a[4] === 'number' ? a[4] * 4 : a[1].byteLength ?? a[1]) / 1024; });
+  for (const n of ['texImage2D', 'texSubImage2D']) wrap(n, (a) => { c.textureUploads++; const d = a.at(-1); c.textureKB += (d?.byteLength ?? (d?.width ?? 0) * (d?.height ?? 0) * 4) / 1024; });
+  for (const n of ['uniform1f', 'uniform1i', 'uniform2f', 'uniform3f', 'uniform4f', 'uniform3fv', 'uniform4fv']) wrap(n, () => c.uniforms++);
+  wrap('useProgram', () => c.programs++);
+}
+
+/** Runs in the page before anything else: makes the board shader return how many texels it read. */
+function countReads() {
+  const P = WebGL2RenderingContext.prototype;
+  const source = P.shaderSource;
+  const boards = new WeakSet();
+  const attach = P.attachShader;
+  P.shaderSource = function (sh, src) {
+    if (!src.includes('uSurround')) return source.call(this, sh, src);
+    boards.add(sh);
+    const body = src.slice(src.indexOf('precision highp int;') + 20)
+      .replace(/\btexelFetch\(/g, 'cFetch(').replace(/\btexture\(/g, 'cTex(').replace('void main(){', 'void body(){');
+    return source.call(this, sh, `#version 300 es\nprecision highp float;\nprecision highp int;\nfloat gN = 0.;
+      vec4 cFetch(sampler2D s, ivec2 p, int l){ gN++; return texelFetch(s, p, l); } vec4 cTex(sampler2D s, vec2 p){ gN++; return texture(s, p); }
+      ${body}\nvoid main(){ body(); o = vec4(gN, 0., 0., 1.); }`);
+  };
+  const programs = new WeakSet();
+  P.attachShader = function (p, sh) { if (boards.has(sh)) programs.add(p); return attach.call(this, p, sh); };
+  const draw = P.drawArrays;
+  P.drawArrays = function (...a) {
+    draw.apply(this, a);
+    if (!programs.has(this.getParameter(this.CURRENT_PROGRAM))) return;
+    const [, , w, h] = this.getParameter(this.VIEWPORT);
+    const px = new Float32Array(w * h * 4);
+    this.readPixels(0, 0, w, h, this.RGBA, this.FLOAT, px);
+    let sum = 0;
+    let max = 0;
+    for (let i = 0; i < px.length; i += 4) { sum += px[i]; max = Math.max(max, px[i]); }
+    window.reads = { mean: sum / (w * h), max, edge: px[(Math.floor(h / 2) * w + 3) * 4] };
+  };
+}
+
+async function bench(query, { width = 640, height = 560, dpr = 1, init } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
   const problems = [];
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/ReadPixels/.test(m.text())) problems.push(m.text()); });
   page.on('pageerror', (e) => problems.push(String(e.stack)));
+  if (init) await page.addInitScript(init);
   await page.goto(`${url}render-lab.html?manual=1&${query}`);
   await page.waitForFunction('window.labReady', null, { timeout: 60_000 });
   return { page, problems };
@@ -121,6 +174,97 @@ const tests = {
     console.log(`    ${rows.length} boards, mean ${percent(rows.reduce((n, r) => n + r.v, 0) / rows.length)}`);
     assert(problems.length === 0, problems.join('\n'));
     assert(rows[0].v >= 0.6, 'a struck tile loses too much of its frame');
+  },
+  /** Fifty floors and two thousand turns leave no more behind than the first few did. */
+  async leaks() {
+    const { page, problems } = await bench('still=1&low=1', { width: 300, height: 260, init: countObjects });
+    const cdp = await page.context().newCDPSession(page);
+    const weigh = async () => {
+      for (let i = 0; i < 3; i++) await cdp.send('HeapProfiler.collectGarbage');
+      const { usedSize } = await cdp.send('Runtime.getHeapUsage');
+      return { mb: usedSize / 1048576, gl: await page.evaluate(() => ({ ...window.live })) };
+    };
+    const line = (name, w) => console.log(`    ${name.padEnd(16)} heap ${w.mb.toFixed(2)} MB  ${Object.entries(w.gl).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+    // Let every sprite be painted first: that growth is meant.
+    await page.evaluate(() => { let t = 1e6; window.tick = (n) => { for (let i = 0; i < n; i++) window.r.frame(t += 60); }; for (let i = 0; i < 200; i++) { window.tick(1); } });
+    const marks = [];
+    for (let block = 0; block <= 5; block++) {
+      if (block) await page.evaluate((b) => { for (let i = 0; i < 10; i++) { window.setState(window.fix(['cloister', 'cistern', 'undersun'][i % 3], ['hooded', 'votive', 'janus', 'bullseye'][i % 4], `f${b}-${i}`)); window.tick(4); } }, block);
+      marks.push(await weigh());
+      line(`${block * 10} floors`, marks.at(-1));
+    }
+    const turns = [];
+    let seed = 7;
+    for (let block = 0; block <= 4; block++) {
+      if (block) seed = await page.evaluate((n0) => {
+        let n = n0;
+        const { legalActions, act, tick, setState, fix } = window;
+        for (let i = 0; i < 500; i++) {
+          n = (n * 16807) % 2147483647;
+          const l = window.s.phase === 'play' ? legalActions(window.s).filter((a) => a.type !== 'choose') : [];
+          if (!l.length) { setState(fix(['cloister', 'cistern', 'undersun'][n % 3], 'hooded', `t${n}`)); tick(3); continue; }
+          act(l[n % l.length]);
+          tick(2);
+        }
+        return n;
+      }, seed);
+      turns.push(await weigh());
+      line(`${block * 500} turns`, turns.at(-1));
+    }
+    await page.close();
+    assert(problems.length === 0, problems.join('\n'));
+    for (const run of [marks, turns]) {
+      const a = run[1];
+      const b = run.at(-1);
+      for (const k of Object.keys(a.gl)) assert(b.gl[k] <= a.gl[k], `${k} grew from ${a.gl[k]} to ${b.gl[k]}`);
+      assert(b.mb - a.mb < 0.5, `heap grew from ${a.mb.toFixed(2)} to ${b.mb.toFixed(2)} MB`);
+    }
+  },
+
+  /** No frame blocks the page for long while things are painted, and a frame of play asks little of the driver. */
+  async budget() {
+    for (const [name, query, view] of [['title', 'page=title', { width: 1366, height: 768 }], ['first floor', 'raw=1', { width: 1366, height: 768 }], ['phone', 'raw=1&low=1', { width: 390, height: 844, dpr: 2 }]]) {
+      const { page, problems } = await bench(query, { ...view, init: countObjects });
+      // The machine may be busy with other things, so a cold start gets three chances to show its own speed.
+      const coldStart = (p) => p.evaluate(async () => {
+        let t = 0;
+        let worst = 0;
+        for (let i = 0; i < 60; i++) { const a = performance.now(); window.r.frame(t += 16); worst = Math.max(worst, performance.now() - a); await new Promise((k) => setTimeout(k)); }
+        return worst;
+      });
+      const tries = [await coldStart(page)];
+      while (Math.min(...tries) >= 50 && tries.length < 3) { const again = await bench(query, view); tries.push(await coldStart(again.page)); await again.page.close(); }
+      const slow = Math.min(...tries);
+      console.log(`    ${name}: longest frame script ${tries.map((v) => v.toFixed(1)).join(', ')} ms`);
+      if (name !== 'title') {
+        const use = await page.evaluate(() => {
+          let t = 1e5;
+          for (let i = 0; i < 60; i++) window.r.frame(t += 16);
+          const c = window.calls;
+          for (const k of Object.keys(c)) c[k] = 0;
+          const n = 120;
+          for (let i = 0; i < n; i++) { if (i % 20 === 0) window.act({ type: i % 40 ? 'wait' : 'shutter' }); window.r.frame(t += 16); }
+          return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +(v / n).toFixed(2)]));
+        });
+        console.log(`    ${name}: per frame ${Object.entries(use).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+        assert(use.draws <= 30, 'too many draw calls');
+      }
+      await page.close();
+      assert(problems.length === 0, problems.join('\n'));
+      // The title uploads pictures as large as the window, which software GL does slowly.
+      assert(slow < (name === 'title' ? 90 : 50), 'a frame blocked the page for too long');
+    }
+  },
+
+  /** Texture reads per pixel of the lit board, the dearest shader, counted by the shader itself. */
+  async cost() {
+    for (const low of ['', '&low=1']) for (const st of ['cloister', 'cistern', 'undersun']) {
+      const { page } = await bench(`still=1&s=${st}${low}&patch=${encodeURIComponent('s.floor.braziers.forEach(b=>{b.lit=true})')}`, { width: 900, height: 700, init: countReads });
+      const v = await page.evaluate(() => { let t = 0; for (let i = 0; i < 24; i++) window.r.frame(t += 100); return window.reads; });
+      console.log(`    ${st}${low ? ' low' : ''}: mean ${v.mean.toFixed(1)}, dearest ${v.max}, of which outside the board ${v.edge.toFixed(1)}`);
+      await page.close();
+      assert(v.mean < 60, 'the board shader reads too much');
+    }
   },
 };
 

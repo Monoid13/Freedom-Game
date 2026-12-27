@@ -3,11 +3,11 @@ import { rng } from '../noise';
 
 export type Ctx = CanvasRenderingContext2D;
 
-export function makeCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: Ctx } {
+export function makeCanvas(w: number, h: number, readBack = false): { canvas: HTMLCanvasElement; ctx: Ctx } {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w));
   canvas.height = Math.max(1, Math.round(h));
-  const ctx = canvas.getContext('2d', { willReadFrequently: false });
+  const ctx = canvas.getContext('2d', { willReadFrequently: readBack });
   if (!ctx) throw new Error('render: 2D canvas is not available');
   return { canvas, ctx };
 }

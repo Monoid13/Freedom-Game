@@ -49,7 +49,7 @@ const LOW_SCALE = 0.62;
 /** But never so few pixels a tile that figures stop being readable. */
 const LOW_TILE = 38;
 /** Milliseconds of sprite painting per frame while a floor is being prepared, and in quiet moments of play. */
-const STAGE_MS = 18;
+const STAGE_MS = 10;
 const IDLE_MS = 5;
 
 /** One texel per device pixel at the size creatures are actually shown. */
@@ -115,7 +115,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.bindVertexArray(null);
     const def = defines();
     const small: TargetFormat = { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, hdr: false };
-    return {
+    const g: Gpu = {
       shadow: program(gl, SHADOW_VS, SHADOW_FS), board: program(gl, BOARD_VS, def + BOARD_FS), sprite: program(gl, SPRITE_VS, def + SPRITE_FS),
       fx: program(gl, FX_VS, FX_FS), down: program(gl, POST_VS, DOWN_FS), up: program(gl, POST_VS, UP_FS), final: program(gl, POST_VS, FINAL_FS),
       layers, tri, triBuf,
@@ -124,6 +124,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       shadowRt: target(gl, SHADOW_RES, MAX_LIGHTS, small, gl.NEAREST), hdr,
       main: null, reflect: null, mips: [], ups: [],
     };
+    for (const p of [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final]) p.finish();
+    return g;
   }
 
   function freeTargets(g: Gpu): void {
@@ -174,16 +176,21 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     for (const e of s.enemies) for (const pose of ['idle', 'windup'] as const) for (const st of [false, true]) yield creatureKey(e.kind, pose, st);
   }
 
-  /** Painted once for each part of the descent. True when it had to be done now. */
+  /** Painted once for each part of the descent, and uploaded a frame later. True when either was done now. */
   function ensureSurround(g: Gpu, s: GameState): boolean {
-    if (around === s.floor.stratum) return false;
-    around = s.floor.stratum;
-    const c = paintSurround(s.floor.stratum);
-    uploadCanvas(gl, g.texSurround, c, false, true);
-    c.width = c.height = 0;
+    if (around !== s.floor.stratum) {
+      around = s.floor.stratum;
+      surroundArt = paintSurround(s.floor.stratum);
+      return true;
+    }
+    if (!surroundArt) return false;
+    uploadCanvas(gl, g.texSurround, surroundArt, false, true);
+    surroundArt.width = surroundArt.height = 0;
+    surroundArt = null;
     return true;
   }
   let around = '';
+  let surroundArt: HTMLCanvasElement | null = null;
 
   /** False while something this floor needs is still being painted. */
   function ensureSheet(g: Gpu, s: GameState): boolean {
@@ -1146,6 +1153,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           gl.deleteProgram(gpu.sprite.id);
           gpu.board = program(gl, BOARD_VS, defines() + BOARD_FS);
           gpu.sprite = program(gl, SPRITE_VS, defines() + SPRITE_FS);
+          gpu.board.finish();
+          gpu.sprite.finish();
         }
         sizeDirty = true;
         scene.boardDirty = true;

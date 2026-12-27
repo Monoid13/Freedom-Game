@@ -13,7 +13,12 @@ export function getContext(canvas: HTMLCanvasElement): GL {
 
 export interface Program {
   readonly id: WebGLProgram;
-  /** Uniform location by name, cached. Arrays are looked up without the [0]. */
+  /**
+   * Waits for the driver, throws if it refused the shader, and looks up the uniforms. Start every program before
+   * finishing the first: drivers compile side by side.
+   */
+  finish(): void;
+  /** Uniform location by name, null when the shader does not use it. Arrays are looked up without the [0]. */
   u(name: string): WebGLUniformLocation | null;
 }
 
@@ -31,23 +36,24 @@ export function program(gl: GL, vs: string, fs: string, attribs: string[] = []):
   gl.attachShader(id, f);
   attribs.forEach((name, i) => gl.bindAttribLocation(id, i, name));
   gl.linkProgram(id);
-  if (!gl.getProgramParameter(id, gl.LINK_STATUS) && !gl.isContextLost()) {
-    const log = `${gl.getShaderInfoLog(v) ?? ''}\n${gl.getShaderInfoLog(f) ?? ''}\n${gl.getProgramInfoLog(id) ?? ''}`;
-    throw new Error(`render: shader failed to link\n${log.trim()}`);
-  }
-  gl.deleteShader(v);
-  gl.deleteShader(f);
   const cache = new Map<string, WebGLUniformLocation | null>();
+  const finish = (): void => {
+    if (!gl.getProgramParameter(id, gl.LINK_STATUS) && !gl.isContextLost()) {
+      const log = `${gl.getShaderInfoLog(v) ?? ''}\n${gl.getShaderInfoLog(f) ?? ''}\n${gl.getProgramInfoLog(id) ?? ''}`;
+      throw new Error(`render: shader failed to link\n${log.trim()}`);
+    }
+    gl.deleteShader(v);
+    gl.deleteShader(f);
+    // Asked for once, here: each question later would stall until the driver has caught up.
+    const n = gl.isContextLost() ? 0 : (gl.getProgramParameter(id, gl.ACTIVE_UNIFORMS) as number);
+    for (let i = 0; i < n; i++) {
+      const name = gl.getActiveUniform(id, i)!.name.replace('[0]', '');
+      cache.set(name, gl.getUniformLocation(id, name));
+    }
+  };
   return {
-    id,
-    u(name) {
-      let loc = cache.get(name);
-      if (loc === undefined) {
-        loc = gl.getUniformLocation(id, name);
-        cache.set(name, loc);
-      }
-      return loc;
-    },
+    id, finish,
+    u: (name) => cache.get(name) ?? null,
   };
 }
 

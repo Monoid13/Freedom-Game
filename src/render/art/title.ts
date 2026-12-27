@@ -13,7 +13,7 @@ export const WINDOW = { x: 0, y: 0.31, r: 0.155 } as const;
 const STONE = '#8c8797';
 
 function layer(px: number, paint: (c: Ctx) => void): HTMLCanvasElement {
-  const { canvas, ctx } = makeCanvas(px * SPAN.w, px * SPAN.h);
+  const { canvas, ctx } = makeCanvas(px * SPAN.w, px * SPAN.h, true);
   ctx.setTransform(px, 0, 0, px, SPAN.x * px, -SPAN.y * px);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -253,7 +253,7 @@ export function paintNave(px: number): HTMLCanvasElement {
 
 /** The rose: self-lit glass round a sun that has gone out. */
 export function paintRose(px: number): HTMLCanvasElement {
-  const { canvas, ctx: c } = makeCanvas(px, px);
+  const { canvas, ctx: c } = makeCanvas(px, px, true);
   c.setTransform(px / 2.3, 0, 0, px / 2.3, px / 2, px / 2);
   c.lineJoin = 'round';
   const cols = ['#5f86c8', '#8a4a66', '#c09a58', '#3f5fa6', '#a8c0e0', '#6b3f7a'];
@@ -302,8 +302,8 @@ export function paintRose(px: number): HTMLCanvasElement {
 export const HERO = { units: 200, foot: 172, flameX: 0.45, flameY: -1.06 } as const;
 
 export function paintHero(px: number): { albedo: HTMLCanvasElement; emissive: HTMLCanvasElement } {
-  const a = makeCanvas(px, px);
-  const e = makeCanvas(px, px);
+  const a = makeCanvas(px, px, true);
+  const e = makeCanvas(px, px, true);
   const s = px / HERO.units;
   for (const c of [a.ctx, e.ctx]) c.setTransform(s, 0, 0, s, px / 2, HERO.foot * s);
   const k = new Ink(a.ctx, e.ctx);
