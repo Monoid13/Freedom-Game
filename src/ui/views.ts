@@ -1,0 +1,342 @@
+/** Every full screen that is not the board. Each function returns a fresh element; none of them holds game state. */
+import { ENEMIES, LANTERNS, OMENS, RELICS, TOOLS, VIGILS } from '../core/index';
+import type { EnemyKind, GameState, LanternId, Offer } from '../core/index';
+import { dailyLantern, shareText } from '../app/daily';
+import { DEEDS, deedFor, hasLantern, isDone, lockedIds, topVigil, type Deed } from '../app/deeds';
+import { LANTERN_IDS, type Profile, type RunKind, type RunRecord, type Settings } from '../app/profile';
+import { cap, nameOf, plural } from '../app/telling';
+import { fill, h, setText } from './dom';
+import { hasIcon, icon, rule } from './icons';
+import { ENDINGS, INSCRIPTIONS, PREMISE, STRATA, type Inscription } from './story';
+
+const button = (label: string, onclick: () => void, cls = '', sub?: string): HTMLButtonElement =>
+  h('button', { type: 'button', class: `btn ${cls}`.trim(), onclick }, h('span', {}, label), sub ? h('small', {}, sub) : null);
+
+let ids = 0;
+function sheet(title: string, cls: string, body: (Node | null)[], close?: () => void): HTMLElement {
+  const id = `sheet-${++ids}`;
+  return h('section', { class: `screen ${cls}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id },
+    h('div', { class: 'sheet' },
+      h('header', { class: 'sheet-head' }, h('h1', { id, tabindex: -1 }, title),
+        close ? h('button', { type: 'button', class: 'close', 'aria-label': 'Close', onclick: close }, icon('close')) : null),
+      rule(),
+      h('div', { class: 'sheet-body' }, body)));
+}
+
+// ---------------------------------------------------------------- title
+
+export function titleView(o: {
+  resume: { floor: number; lantern: LanternId; kind: RunKind } | null; daily: { day: string; best: number | null }; notice: string | null;
+  go: (to: 'resume' | 'new' | 'daily' | 'tutorial' | 'codex' | 'records' | 'settings' | 'credits') => void;
+}): HTMLElement {
+  const r = o.resume;
+  return h('section', { class: 'screen title', 'aria-labelledby': 'game-name' },
+    h('div', { class: 'title-block' },
+      h('h1', { id: 'game-name' }, 'Vesperstone'), rule(),
+      h('p', { class: 'motto' }, 'Light holds them. Only darkness lets you end them.')),
+    h('nav', { class: 'title-menu', 'aria-label': 'Main menu' },
+      r ? button('Continue', () => o.go('resume'), 'primary', r.kind === 'tutorial' ? `Lesson ${r.floor}` : `Floor ${r.floor}, ${LANTERNS[r.lantern].name}`) : null,
+      button(r ? 'New descent' : 'Descend', () => o.go('new'), r ? '' : 'primary'),
+      button('Daily descent', () => o.go('daily'), '', o.daily.best === null ? o.daily.day : `Best today: ${o.daily.best}`),
+      button('Lessons', () => o.go('tutorial')),
+      h('div', { class: 'title-row' }, button('Codex', () => o.go('codex'), 'minor'), button('Ledger', () => o.go('records'), 'minor'),
+        button('Settings', () => o.go('settings'), 'minor'), button('Credits', () => o.go('credits'), 'minor'))),
+    o.notice ? h('p', { class: 'notice', role: 'status' }, o.notice) : null);
+}
+
+export const offerView = (yes: () => void, no: () => void): HTMLElement =>
+  sheet('Before you go down', 'offer', [
+    h('p', { class: 'lead' }, PREMISE),
+    h('p', {}, 'Five short lessons teach the one rule everything here obeys. They take about three minutes, and you can leave them at any time.'),
+    h('div', { class: 'row' }, button('Take the lessons', yes, 'primary'), button('Skip them', no)),
+  ]);
+
+// ---------------------------------------------------------------- lantern select
+
+export function lanternView(o: { profile: Profile; start: (lantern: LanternId, vigil: number, seed: string) => void; back: () => void; first: LanternId; vigil: number }): HTMLElement {
+  let chosen = hasLantern(o.profile, o.first) ? o.first : 'hooded';
+  const max = topVigil(o.profile);
+  let vigil = Math.min(o.vigil, max);
+  const cards = new Map<LanternId, HTMLButtonElement>();
+  const vName = h('strong', {});
+  const vList = h('ul', { class: 'vigil-rules' });
+  const seed = h('input', { type: 'text', id: 'seed', maxlength: 32, autocomplete: 'off', spellcheck: 'false', placeholder: 'left to chance' });
+  const down = h('button', { type: 'button', class: 'step', 'aria-label': 'Lower vigil', onclick: () => setVigil(vigil - 1) }, '\u2212');
+  const up = h('button', { type: 'button', class: 'step', 'aria-label': 'Raise vigil', onclick: () => setVigil(vigil + 1) }, '+');
+  const select = (id: LanternId): void => {
+    chosen = id;
+    for (const [k, el] of cards) el.setAttribute('aria-checked', String(k === id));
+  };
+  const setVigil = (v: number): void => {
+    vigil = Math.max(0, Math.min(max, v));
+    setText(vName, `${vigil}. ${VIGILS[vigil]?.name ?? ''}`);
+    fill(vList, VIGILS.slice(vigil ? 1 : 0, vigil + 1).map((x) => h('li', {}, x.text)));
+    // Disabling the focused button would drop focus to the page, so these stay focusable.
+    down.setAttribute('aria-disabled', String(vigil === 0));
+    up.setAttribute('aria-disabled', String(vigil === max));
+  };
+  const grid = h('div', { class: 'lanterns', role: 'radiogroup', 'aria-label': 'Lantern' }, LANTERN_IDS.map((id) => {
+    const open = hasLantern(o.profile, id);
+    const deed = deedFor(id);
+    const best = o.profile.bestByLantern[id];
+    const wins = o.profile.winsByLantern[id] ?? 0;
+    const el = h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'aria-disabled': open ? null : 'true', class: `lantern ${open ? '' : 'locked'}`, 'data-id': id, onclick: () => { if (open) select(id); } },
+      icon(open ? id : 'lock', 'big'),
+      h('h3', {}, LANTERNS[id].name),
+      h('p', {}, open ? LANTERNS[id].text : `To unlock: ${deed?.how ?? ''}`),
+      open ? h('small', {}, wins ? plural(wins, 'win') : best ? `Deepest: floor ${best}` : 'Not yet carried') : deed ? meter(deed, o.profile) : null);
+    cards.set(id, el);
+    return el;
+  }));
+  select(chosen);
+  setVigil(vigil);
+  return sheet('Choose a lantern', 'lantern-select', [
+    grid,
+    h('div', { class: 'run-options' },
+      h('div', { class: 'vigil' }, h('span', { class: 'label' }, 'Vigil'), h('div', { class: 'stepper' }, down, vName, up),
+        vList, h('p', { class: 'hint' }, max < 8 ? `Win at vigil ${max} to open vigil ${max + 1}.` : 'Every vigil is open.')),
+      h('div', { class: 'seed' }, h('label', { class: 'label', for: 'seed' }, 'Seed'), seed, h('p', { class: 'hint' }, 'The same seed and lantern give the same descent.'))),
+    h('div', { class: 'row' }, button('Descend', () => o.start(chosen, vigil, seed.value), 'primary'), button('Back', o.back)),
+  ]);
+}
+
+function meter(d: Deed, p: Profile): HTMLElement {
+  const [n, of] = d.progress(p);
+  const at = Math.min(n, of);
+  return h('span', { class: 'meter', role: 'img', 'aria-label': `${at} of ${of}` }, h('i', { style: `width:${(at / of) * 100}%` }), h('b', {}, `${at}/${of}`));
+}
+
+// ---------------------------------------------------------------- boon, path, shrine
+
+interface OfferText { name: string; text: string; kicker: string; icon: string; flavour: string; tone: string }
+export function offerText(o: Offer): OfferText {
+  if (o.type === 'relic') {
+    const r = RELICS[o.id];
+    return { name: r?.name ?? o.id, text: r?.text ?? '', flavour: r?.flavour ?? '', kicker: `${cap(r?.rarity ?? 'common')} relic`, icon: hasIcon(o.id) ? o.id : 'relic', tone: r?.rarity ?? '' };
+  }
+  if (o.type === 'tool') {
+    const t = TOOLS[o.id];
+    return { name: t?.name ?? o.id, text: t?.text ?? '', flavour: '', kicker: `Tool, ${plural(t?.charges ?? 0, 'charge')} a floor`, icon: hasIcon(o.id) ? o.id : 'tool', tone: 'tool' };
+  }
+  if (o.type === 'omen') {
+    const m = OMENS[o.id];
+    return { name: m?.name ?? o.id, text: m?.text ?? '', flavour: '', kicker: 'Omen', icon: hasIcon(o.id) ? o.id : 'omen', tone: 'omen' };
+  }
+  const plain = {
+    heal: ['Mend', 'Recover lost hearts.', 'heart'], oil: ['Refill', 'Fill your lantern with oil.', 'oil'], maxhp: ['Fortify', 'Carry one more heart from now on.', 'heart'],
+  }[o.type];
+  return { name: plain[0]!, text: plain[1]!, icon: plain[2]!, flavour: '', kicker: 'Mercy', tone: 'mercy' };
+}
+
+export function choiceView(o: {
+  state: GameState; inscription: Inscription | null; describe: (offer: Offer) => OfferText; decline: string; canTake: (offer: Offer) => boolean;
+  choose: (index: number) => void;
+}): HTMLElement {
+  const { state } = o;
+  const kind = state.phase as 'boon' | 'path' | 'shrine';
+  const p = state.player;
+  const words = {
+    boon: ['A boon', 'Take one thing with you.'],
+    path: ['Two ways down', 'Each has something wrong with it.'],
+    shrine: ['The shrine', `You carry ${p.ash} ash.`],
+  }[kind];
+  return sheet(words[0]!, `choice ${kind}`, [
+    h('p', { class: 'lead' }, words[1]!),
+    h('p', { class: 'status-line' }, h('span', {}, icon('heart'), `${p.hp}/${p.maxHp}`), h('span', {}, icon('oil'), `${p.oil}/${p.maxOil}`), h('span', {}, icon('ash'), String(p.ash))),
+    h('div', { class: `offers n${state.offers.length}` }, state.offers.map((offer, i) => {
+      const t = o.describe(offer);
+      const can = o.canTake(offer);
+      return h('button', { type: 'button', class: `offer-card ${t.tone}`, 'aria-disabled': can ? null : 'true', onclick: () => { if (can) o.choose(i); } },
+        icon(t.icon, 'big'),
+        h('span', { class: 'kicker' }, t.kicker), h('strong', {}, t.name), h('span', { class: 'text' }, t.text),
+        t.flavour ? h('em', {}, t.flavour) : null,
+        offer.cost ? h('span', { class: 'cost' }, icon('ash'), `${offer.cost} ash${can ? '' : ', too dear'}`) : null);
+    })),
+    kind === 'path' ? null : h('div', { class: 'row' }, button(kind === 'shrine' ? 'Leave' : 'Take nothing', () => o.choose(-1), '', o.decline || undefined)),
+    o.inscription ? carving(o.inscription) : null,
+  ]);
+}
+
+const carving = (i: Inscription): HTMLElement =>
+  h('figure', { class: 'carving' }, h('blockquote', {}, i.text), h('figcaption', {}, i.where));
+
+// ---------------------------------------------------------------- pause, confirm
+
+export const pauseView = (o: { state: GameState; kind: RunKind; go: (to: 'back' | 'settings' | 'codex' | 'leave' | 'quit') => void }): HTMLElement =>
+  sheet('Paused', 'pause', [
+    h('p', { class: 'hint' }, o.kind === 'tutorial' ? 'Lessons' : `Seed ${o.state.seed}. Floor ${o.state.floor.index}, ${plural(o.state.stats.turns, 'turn')}, ${plural(o.state.stats.kills, 'kill')}.`),
+    h('div', { class: 'stack' },
+      button('Return', () => o.go('back'), 'primary'), button('Codex', () => o.go('codex')), button('Settings', () => o.go('settings')),
+      button('Save and leave', () => o.go('leave')), button(o.kind === 'tutorial' ? 'End the lessons' : 'Abandon this descent', () => o.go('quit'), 'danger')),
+    controls(),
+  ], () => o.go('back'));
+
+function controls(): HTMLElement {
+  const rows: [string, string][] = [
+    ['Arrows or WASD', 'Step, strike, shove, light'], ['Shift + direction', 'Turn in place'], ['F', 'Shutter'], ['Space', 'Wait'],
+    ['1 2 3', 'Tools'], ['X', 'Look around'], ['Click', 'Act, or walk there'], ['Right click', 'Turn towards'],
+    ['Swipe or tap', 'Act'], ['Hold', 'Inspect'], ['Pad: A, X, B', 'Confirm or wait, shutter, back'], ['Pad: LB, Y, RB', 'Turn, look, next tool'],
+  ];
+  return h('details', { class: 'controls' }, h('summary', {}, 'Controls'), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
+}
+
+export const confirmView = (o: { title: string; text: string; yes: string; no: string; answer: (yes: boolean) => void }): HTMLElement =>
+  sheet(o.title, 'confirm', [h('p', {}, o.text), h('div', { class: 'row' }, button(o.no, () => o.answer(false), 'primary'), button(o.yes, () => o.answer(true), 'danger'))]);
+
+// ---------------------------------------------------------------- settings
+
+export function settingsView(o: { settings: Settings; durable: boolean; change: (patch: Partial<Settings>) => void; erase: () => void; back: () => void }): HTMLElement {
+  const s = o.settings;
+  const slider = (label: string, key: 'master' | 'music' | 'sfx' | 'textScale', min: number, max: number, step: number): HTMLElement => {
+    const show = (v: number): string => `${Math.round(v * 100)}%`;
+    const out = h('output', {}, show(s[key]));
+    const input = h('input', { type: 'range', id: `set-${key}`, min, max, step, value: s[key] });
+    input.addEventListener('input', () => { const v = Number(input.value); setText(out, show(v)); o.change({ [key]: v }); });
+    return h('div', { class: 'setting' }, h('label', { for: `set-${key}` }, label), input, out);
+  };
+  const toggle = (label: string, key: 'contrast' | 'previewFirst' | 'confirmLast', note: string): HTMLElement => {
+    const el = h('button', { type: 'button', role: 'switch', class: 'switch', id: `set-${key}`, 'aria-checked': String(s[key]), 'aria-describedby': `note-${key}` }, h('i'));
+    let on = s[key];
+    el.addEventListener('click', () => { on = !on; el.setAttribute('aria-checked', String(on)); o.change({ [key]: on }); });
+    return h('div', { class: 'setting' }, h('label', { for: `set-${key}` }, label, h('small', { id: `note-${key}` }, note)), el);
+  };
+  const choice = <K extends 'motion' | 'pad'>(label: string, key: K, options: [Settings[K], string][]): HTMLElement => {
+    const buttons = options.map(([value, text]) => {
+      const b = h('button', { type: 'button', role: 'radio', 'aria-checked': String(s[key] === value) }, text);
+      b.addEventListener('click', () => { buttons.forEach((x) => x.setAttribute('aria-checked', String(x === b))); o.change({ [key]: value } as Partial<Settings>); });
+      return b;
+    });
+    return h('div', { class: 'setting' }, h('span', { id: `lab-${key}` }, label), h('div', { class: 'segments', role: 'radiogroup', 'aria-labelledby': `lab-${key}` }, buttons));
+  };
+  return sheet('Settings', 'settings', [
+    h('h2', {}, 'Sound'), slider('Everything', 'master', 0, 1, 0.05), slider('Music', 'music', 0, 1, 0.05), slider('Effects', 'sfx', 0, 1, 0.05),
+    h('h2', {}, 'Sight'), slider('Text size', 'textScale', 0.9, 1.5, 0.1), toggle('High contrast', 'contrast', 'Stronger edges on the board and in menus.'),
+    choice('Motion', 'motion', [['system', 'As system'], ['reduced', 'Reduced'], ['full', 'Full']]),
+    h('h2', {}, 'Play'), toggle('Ask before a fatal move', 'confirmLast', 'When an action is certain to cost your last heart, it needs a second press.'),
+    toggle('Show, then act', 'previewFirst', 'The first press shows what will happen. The second press does it.'),
+    choice('Direction pad', 'pad', [['auto', 'On touch'], ['show', 'Always'], ['hide', 'Never']]),
+    o.durable ? null : h('p', { class: 'notice' }, 'This browser is not letting the game save. Progress will be lost when the page closes.'),
+    h('div', { class: 'row' }, button('Done', o.back, 'primary'), button('Erase all progress', o.erase, 'danger')),
+  ], o.back);
+}
+
+// ---------------------------------------------------------------- codex
+
+export function codexView(profile: Profile, back: () => void): HTMLElement {
+  const locked = lockedIds(profile);
+  const entry = (name: string, ic: string, text: string, kicker = '', extra = ''): HTMLElement =>
+    h('li', {}, icon(ic, 'big'), h('div', {}, h('h3', {}, name), kicker ? h('p', { class: 'kicker' }, kicker) : null, h('p', {}, text), extra ? h('p', { class: 'flavour' }, extra) : null));
+  const hidden = (text: string): HTMLElement => h('li', { class: 'unknown' }, icon('lock', 'big'), h('div', {}, h('h3', {}, 'Not yet met'), h('p', {}, text)));
+  const reason = (id: string): string => {
+    const d = DEEDS.find((x) => x.opens?.includes(id));
+    return d && locked.includes(id) ? `Joins the pool when you do this: ${d.how}` : 'It may be offered to you on the way down.';
+  };
+  const kinds = Object.keys(ENEMIES) as EnemyKind[];
+  const pages: [string, () => HTMLElement][] = [
+    ['Creatures', () => h('ul', { class: 'entries' }, kinds.map((k) => {
+      const e = ENEMIES[k];
+      if (!profile.seenEnemies.includes(k)) return hidden('Something further down.');
+      const kills = profile.killsByKind[k] ?? 0;
+      const traits = [`${e.hp} health`, e.shovable ? '' : 'cannot be shoved', e.opaque ? '' : 'casts no shadow', kills ? `${kills} killed` : ''].filter(Boolean).join(', ');
+      return entry(e.name, k, e.blurb, cap(traits));
+    }))],
+    ['Relics', () => h('ul', { class: 'entries' }, Object.values(RELICS).map((r) => profile.seenRelics.includes(r.id) ? entry(r.name, hasIcon(r.id) ? r.id : 'relic', r.text, `${cap(r.rarity)} relic`, r.flavour) : hidden(reason(r.id))))],
+    ['Tools', () => h('ul', { class: 'entries' }, Object.values(TOOLS).map((t) => profile.seenTools.includes(t.id) ? entry(t.name, hasIcon(t.id) ? t.id : 'tool', t.text, plural(t.charges, 'charge')) : hidden(reason(t.id))))],
+    ['Carvings', () => h('div', { class: 'carvings' }, (Object.keys(STRATA) as (keyof typeof STRATA)[]).map((s) => {
+      const all = INSCRIPTIONS.filter((i) => i.stratum === s);
+      const read = all.filter((i) => profile.readInscriptions.includes(i.id));
+      return h('section', {}, h('h3', {}, STRATA[s].name), h('p', { class: 'kicker' }, `${read.length} of ${all.length} read`), read.map(carving));
+    }))],
+  ];
+  return tabbed('Codex', 'codex', pages, back);
+}
+
+function tabbed(title: string, cls: string, pages: [string, () => HTMLElement][], back: () => void): HTMLElement {
+  const panel = h('div', { class: 'panel', role: 'tabpanel', id: `${cls}-panel`, tabindex: 0 });
+  const tabs = pages.map(([name, make]) => {
+    const t = h('button', { type: 'button', role: 'tab', 'aria-selected': 'false', 'aria-controls': `${cls}-panel` }, name);
+    t.addEventListener('click', () => {
+      tabs.forEach((x) => x.setAttribute('aria-selected', String(x === t)));
+      panel.setAttribute('aria-label', name);
+      fill(panel, make());
+      panel.scrollTop = 0;
+    });
+    return t;
+  });
+  tabs[0]!.click();
+  return sheet(title, cls, [h('div', { class: 'tabs', role: 'tablist' }, tabs), panel], back);
+}
+
+// ---------------------------------------------------------------- ledger
+
+export function recordsView(profile: Profile, day: string, back: () => void): HTMLElement {
+  const t = profile.totals;
+  const line = (label: string, value: string | number): Node[] => [h('dt', {}, label), h('dd', {}, String(value))];
+  const wins = profile.history.filter((r) => r.won);
+  const fastest = wins.length ? Math.min(...wins.map((r) => r.turns)) : null;
+  const best = profile.history.length ? Math.max(...profile.history.map((r) => r.score)) : null;
+  return tabbed('Ledger', 'records', [
+    ['Deeds', () => h('ul', { class: 'deeds' }, DEEDS.map((d) => {
+      const done = isDone(d, profile);
+      return h('li', { class: done ? 'done' : '' }, icon(done ? 'check' : 'lock'), h('div', {}, h('h3', {}, d.name), h('p', {}, d.how), h('p', { class: 'kicker' }, `${done ? 'Unlocked' : 'Unlocks'}: ${d.gives}`)), done ? null : meter(d, profile));
+    }), h('li', { class: profile.vigilWon >= 8 ? 'done' : '' }, icon(profile.vigilWon >= 8 ? 'check' : 'lock'), h('div', {}, h('h3', {}, 'Vigils'), h('p', {}, 'Win a descent to open the next vigil. Each one adds a rule against you.'), h('p', { class: 'kicker' }, `Highest vigil open: ${topVigil(profile)}`))))],
+    ['Descents', () => profile.history.length ? h('ol', { class: 'history' }, profile.history.map((r) =>
+      h('li', { class: r.won ? 'won' : '' }, icon(r.lantern), h('div', {}, h('strong', {}, r.won ? (r.ending === 'dusk' ? 'Evening' : 'A long afternoon') : r.left ? `Turned back on floor ${r.floor}` : `Floor ${r.floor}${r.killedBy ? `, ${nameOf(r.killedBy)}` : ''}`),
+        h('p', { class: 'kicker' }, `${r.at.slice(0, 10)}${r.kind === 'daily' ? ', daily' : ''}, vigil ${r.vigil}, ${plural(r.turns, 'turn')}, ${plural(r.kills, 'kill')}, seed ${r.seed}`)), h('span', { class: 'num' }, String(r.score)))))
+      : h('p', { class: 'empty' }, 'No descents yet. The first line is yours to write.')],
+    ['Daily', () => {
+      const days = Object.entries(profile.daily);
+      return h('div', {}, h('p', {}, `One descent for everyone, from midnight to midnight UTC. Today, ${day}: the ${LANTERNS[dailyLantern(day)].name}, lent to you whether or not you own it. Every relic can appear.`),
+        days.length ? h('ol', { class: 'history' }, days.map(([d, r]) => h('li', { class: r.won ? 'won' : '' }, icon(dailyLantern(d)), h('div', {}, h('strong', {}, d), h('p', { class: 'kicker' }, `${r.won ? 'Won' : `Floor ${r.floor}`}, ${plural(r.tries, 'try', 'tries')}`)), h('span', { class: 'num' }, String(r.score)))))
+          : h('p', { class: 'empty' }, 'No daily descents yet.'));
+    }],
+    ['Totals', () => h('dl', { class: 'totals' }, line('Descents', t.runs), line('Wins', t.wins), line('Deepest floor', t.deepest || 'None'), line('Best score', best ?? 'None'),
+      line('Fastest win', fastest === null ? 'None' : plural(fastest, 'turn')), line('Creatures killed', t.kills), line('Dropped into pits', t.pitKills), line('Braziers lit', t.braziers), line('Turns taken', t.turns),
+      LANTERN_IDS.flatMap((id) => line(LANTERNS[id].name, `${plural(profile.winsByLantern[id] ?? 0, 'win')}, deepest ${profile.bestByLantern[id] ?? 0}`)))],
+  ], back);
+}
+
+// ---------------------------------------------------------------- summary, credits
+
+export function summaryView(o: {
+  record: RunRecord; state: GameState; line: string; deeds: Deed[]; day: string | null; vigilOpened: number | null;
+  again: () => void; title: () => void; share: (text: string) => Promise<boolean>;
+}): HTMLElement {
+  const { record: r, state } = o;
+  const end = r.ending ? ENDINGS[r.ending] : null;
+  const killer = r.killedBy ? nameOf(r.killedBy) : null;
+  const text = shareText(r, o.day, { lantern: LANTERNS[r.lantern].name.replace(/ (Lantern|Lamp)$/, ''), killer });
+  const box = h('textarea', { readonly: true, rows: 3, hidden: true, 'aria-label': 'Result to copy' });
+  const said = h('p', { class: 'hint', role: 'status' });
+  const share = button('Copy result', () => {
+    void o.share(text).then((ok) => {
+      setText(said, ok ? 'Copied.' : 'Copying was refused. Here is the text to copy yourself.');
+      if (!ok) { box.value = text; box.hidden = false; box.focus(); box.select(); }
+    });
+  });
+  const stat = (name: string, value: string | number, label: string): HTMLElement => h('div', { class: 'tally' }, icon(name), h('b', {}, String(value)), h('span', {}, label));
+  return sheet(end ? end.title : r.left ? 'Turned back' : 'The lamp goes out', `summary ${r.won ? 'won' : 'lost'} ${r.ending ?? ''}`, [
+    end ? h('div', { class: 'ending' }, end.text.map((t) => h('p', {}, t))) : h('p', { class: 'lead' }, r.left ? 'The stair is still there. So is everything on it.' : o.line),
+    h('p', { class: 'fate' }, r.won ? `You reached the end in ${plural(r.turns, 'turn')}.` : r.left ? `You left on floor ${r.floor}.` : `${killer ? `${cap(killer)} killed you` : 'You died'} on floor ${r.floor}, ${state.floor.name}.`),
+    h('div', { class: 'tallies' }, stat('stair', r.floor, 'floor'), stat('wait', r.turns, 'turns'), stat('sword', r.kills, 'kills'), stat('brazier', state.stats.braziersLit, 'braziers'), stat('ash', r.ash, 'ash'), stat('dot', r.score, 'score')),
+    state.player.relics.length ? h('ul', { class: 'relics', 'aria-label': 'Relics carried' }, state.player.relics.map((id) => h('li', { class: 'relic', title: RELICS[id]?.name ?? id }, icon(hasIcon(id) ? id : 'relic'), h('span', { class: 'sr' }, RELICS[id]?.name ?? id)))) : null,
+    o.deeds.length || o.vigilOpened !== null ? h('section', { class: 'unlocked' }, h('h2', {}, 'Deeds done'), h('ul', {}, o.deeds.map((d) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, d.name), `: ${d.gives}`))),
+      o.vigilOpened !== null ? h('li', {}, icon('check'), h('span', {}, h('strong', {}, `Vigil ${o.vigilOpened}`), ` is open: ${VIGILS[o.vigilOpened]?.name ?? ''}`)) : null)) : null,
+    end?.note ? h('p', { class: 'hint' }, end.note) : null,
+    h('div', { class: 'row' }, button(r.won ? 'Descend again' : 'Try again', o.again, 'primary'), share, button('Title', o.title)),
+    said, box, h('p', { class: 'hint' }, `Seed ${r.seed}`),
+  ]);
+}
+
+export const creditsView = (back: () => void): HTMLElement => sheet('Credits', 'credits', [
+  h('p', { class: 'lead' }, 'Vesperstone'),
+  h('p', {}, 'Every image is computed as you look at it and every sound as you hear it. There are no recordings, photographs, fonts or files from anywhere else.'),
+  h('p', {}, 'The game does not contact any server while you play. What you have done is kept in this browser and nowhere else.'),
+  h('p', {}, 'Set in whichever good serif your device already has.'),
+  h('p', { class: 'flavour' }, 'For anyone who has ever checked behind the door with the light still on.'),
+  h('div', { class: 'row' }, button('Back', back, 'primary')),
+], back);
+
+export const failureView = (detail: string): HTMLElement => sheet('No light here', 'failure', [
+  h('p', {}, 'Vesperstone draws with WebGL2, and this browser is not offering it. Turning on hardware acceleration, or using a current version of Firefox, Chrome, Edge or Safari, usually fixes this.'),
+  h('p', { class: 'hint' }, detail)]);

@@ -1,1 +1,19 @@
-document.querySelector('#app')!.textContent = 'Vesperstone';
+import './ui/style.css';
+import './ui/icons-things';
+import { App } from './app/app';
+import type { Action } from './core/index';
+
+const app = new App(document.querySelector<HTMLElement>('#app')!);
+
+declare global {
+  interface Window {
+    /** A small window onto the running game, for tests and the curious. */
+    __vesper: { readonly state: unknown; readonly screen: string; readonly settled: boolean; dispatch(action: Action): boolean };
+  }
+}
+window.__vesper = {
+  get state() { return app.state; },
+  get screen() { return app.screen; },
+  get settled() { return app.settled; },
+  dispatch: (action) => app.dispatch(action),
+};

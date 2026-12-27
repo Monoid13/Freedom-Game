@@ -1,0 +1,89 @@
+/** All the prose that is not a rule. Kept short: the player reads it standing up. */
+import type { EnemyKind, Stratum } from '../core/index';
+
+export const STRATA: Record<Stratum, { name: string; epigraph: string }> = {
+  cloister: { name: 'The Cloister', epigraph: 'The lamps are out in the nave. The statues are not where they were.' },
+  cistern: { name: 'The Cistern', epigraph: 'Below the nave the water is warm. It has no business being warm.' },
+  undersun: { name: 'The Undersun', epigraph: 'Three hundred years of one afternoon are stored down here. Mind your eyes.' },
+};
+
+export interface Inscription { id: string; stratum: Stratum; text: string; where: string; from?: number }
+
+export const INSCRIPTIONS: readonly Inscription[] = [
+  { id: 'c1', stratum: 'cloister', text: 'Fill the lamp at four. Trim it at five. Light it at six. At seven, do not look up.', where: 'Rule of the lamplighters, painted by the stair' },
+  { id: 'c2', stratum: 'cloister', text: 'To the masons, for moving one figure from the nave to the yard: nine pence. To the masons, next morning, for the same figure: nine pence.', where: 'Account book, nailed to a door' },
+  { id: 'c3', stratum: 'cloister', text: 'Brother Anselm asked whom the statues commemorate. Nobody liked to tell him that we did not carve them.', where: 'Chapter minutes, the last page' },
+  { id: 'c4', stratum: 'cloister', text: 'Candles do not keep them out. Candles keep them where they are. Please teach the novices the difference.', where: 'Notice in the vestry' },
+  { id: 'c5', stratum: 'cloister', text: 'The sexton has asked for a second spade. He says the first one is being used.', where: 'Account book, in a different hand' },
+  { id: 'c6', stratum: 'cloister', text: 'I have turned my back on it four times and counted its steps each time. It is always nearer than the number.', where: 'Charcoal, low on the wall' },
+  { id: 's1', stratum: 'cistern', text: 'The water came up through the floor on a clear day. It was as warm as a bath, and it was orange.', where: 'Scratched along the high-water mark' },
+  { id: 's2', stratum: 'cistern', text: 'We let down a lamp on a chain to learn the depth. The chain came back. The lamp is still burning. We can see it from here.', where: 'Cut into the well-head' },
+  { id: 's3', stratum: 'cistern', text: 'The twins were cut from one block. Neither has forgiven the other the missing half.', where: 'Mason\u2019s note, under a plinth' },
+  { id: 's4', stratum: 'cistern', text: 'My daughter learned to walk down here. She does it backwards, holding a candle.', where: 'Pencil, at the height of a table' },
+  { id: 's5', stratum: 'cistern', text: 'Do not pity it for standing still. It is not resting. It is leaning on the light with its whole weight.', where: 'Rule of the lamplighters, a later addition' },
+  { id: 's6', stratum: 'cistern', text: 'Moths in the choir stalls again. They at least are honest about what they want.', where: 'Choirmaster\u2019s diary, wet through' },
+  { id: 'u1', stratum: 'undersun', text: 'It was the bishop\u2019s idea to hold the sun above the tower one hour longer, for the harvest. The chain was forged in a week. We were proud of that chain.', where: 'Foundry stamp and confession' },
+  { id: 'u2', stratum: 'undersun', text: 'The first evening it did not set, people danced. By the fourth they had nailed blankets over the windows.', where: 'Parish record' },
+  { id: 'u3', stratum: 'undersun', text: 'They came out from under things: beds, eaves, cupped hands. We had left the night nowhere else to be.', where: 'Parish record, unsigned' },
+  { id: 'u4', stratum: 'undersun', text: 'It is not angry. It is tired, the way a child is tired, and it is the size of a county.', where: 'Gouged into bone' },
+  { id: 'u5', stratum: 'undersun', from: 11, text: 'Nothing can set while it is being watched. If you go to it with the lamp lit you will win what we won: a very long afternoon. If you can bear it, let the last blow fall in the dark.', where: 'Engraved on a link of the chain' },
+];
+
+/** The next inscription to show: unread ones first, and the one that points at the other ending when it matters. */
+export function nextInscription(stratum: Stratum, floor: number, shown: readonly string[], read: readonly string[], pick: number): Inscription | null {
+  const fit = INSCRIPTIONS.filter((i) => i.stratum === stratum && floor >= (i.from ?? 0) && !shown.includes(i.id));
+  const special = fit.find((i) => i.from !== undefined);
+  if (special) return special;
+  const fresh = fit.filter((i) => !read.includes(i.id));
+  const pool = fresh.length ? fresh : fit;
+  return pool.length ? pool[pick % pool.length]! : null;
+}
+
+export const BOSS_LINES: Partial<Record<EnemyKind, { arrive: string; fall: string }>> = {
+  sexton: { arrive: 'He has dug a place for everyone in the parish. He would like to finish.', fall: 'The spade stands up by itself for a moment.' },
+  saintA: { arrive: 'One of them is looking at you. Worry about the other.', fall: 'Neither of them is looking now. They have never been so alike.' },
+  drownedSun: { arrive: 'It fills the crypt from wall to wall. It has been kept awake for three hundred years.', fall: '' },
+};
+
+const DEATHS: Record<string, readonly string[]> = {
+  husk: ['A husk is slow. You had all the time in the world, and then a little less.', 'It had been walking towards you since before you were born.'],
+  lurcher: ['Two steps in the dark. You had allowed for one.', 'You looked away for as long as it takes to say so.'],
+  moth: ['It wanted the lamp. You were holding the lamp.'],
+  cantor: ['The note carried the length of the aisle, and you were standing in the aisle.', 'It held the note. You did not.'],
+  brute: ['It never hurried. It had seen where you were going.', 'There was no moving it. There was only moving you.'],
+  eclipse: ['Your light went in and did not come out.'],
+  snuffer: ['It only wanted the fire out. You were standing next to the fire.'],
+  wraith: ['It came through the wall you had put your back to.'],
+  sexton: ['There was one place left. It was your size.'],
+  saintA: ['You kept your eyes on her sister.'],
+  saintB: ['You kept your eyes on her sister.'],
+  drownedSun: ['For a moment it was daytime.', 'It did not notice. It turned over in its sleep.'],
+  other: ['The lamp went out first.'],
+};
+export function deathLine(killer: string | null, pick: number): string {
+  const lines = DEATHS[killer ?? 'other'] ?? DEATHS.other!;
+  return lines[pick % lines.length]!;
+}
+
+export const ENDINGS = {
+  dawn: {
+    title: 'A Long Afternoon',
+    text: [
+      'The chain parts. The sun goes up through the crypt, the cistern and the broken nave, and takes its old place above the tower.',
+      'Everything you turned your back on is standing where the light found it. There are a great many statues. People come out to lean on them and talk about the weather.',
+      'You fill the lamp at four. You trim it at five. At seven you look up, and it has not moved.',
+    ],
+    note: 'The chain in the Undersun speaks of another way to end this.',
+  },
+  dusk: {
+    title: 'Evening',
+    text: [
+      'There is no light left to see it by. Nobody is watching. After three hundred years, the sun sets.',
+      'Things pass you on the stair, going up, keeping politely to the wall. They have a long way to travel, back to the undersides of beds and eaves.',
+      'You sit on the tower steps with a cold lamp. It gets properly dark. Nobody had told you about the stars. Some hours later, without anyone\u2019s help, it gets light.',
+    ],
+    note: '',
+  },
+} as const;
+
+export const PREMISE = 'The sun went down under the cathedral and did not come up. You are the last lamplighter. Go and see about it.';
