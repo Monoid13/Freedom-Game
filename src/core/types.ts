@@ -112,6 +112,8 @@ export interface GameState {
   ending: 'dawn' | 'dusk' | null;
   /** Index into STATIONS, or null outside that mode. */
   station: number | null;
+  /** What a station asks for. Null outside that mode. */
+  goal: 'kill' | 'light' | 'stair' | null;
   /** Relic and tool ids never offered in this run. */
   locked: string[];
 }
@@ -188,5 +190,6 @@ export interface RelicInfo { id: string; name: string; text: string; flavour: st
 export interface ToolInfo { id: string; name: string; text: string; charges: number; targeting: 'none' | 'tile' | 'dir'; range: number }
 export interface OmenInfo { id: string; name: string; text: string }
 export interface LanternInfo { id: LanternId; name: string; text: string }
+export interface StationInfo { title: string; epigraph: string; goal: string; par: number }
 export interface VigilInfo { name: string; text: string }
 export interface TutorialInfo { title: string; text: string; goal: string }

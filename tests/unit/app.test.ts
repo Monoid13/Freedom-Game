@@ -1,14 +1,16 @@
 import { describe, expect, test } from 'vitest';
 import { DEEDS, deedFor, lockedIds, news, tally, topVigil } from '../../src/app/deeds';
 import { cleanSeed, dailyLantern, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
-import { keyIntent, PadReader, swipe } from '../../src/app/input';
+import { HINTS, nextHint } from '../../src/app/hints';
+import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type KeyChoice } from '../../src/app/input';
 import { defaultProfile, loadProfile, PROFILE_KEY, readProfile, recordRun, saveProfile, type RunRecord } from '../../src/app/profile';
 import { loadRun, RUN_KEY, RUN_VERSION, saveRun, validState, type Run } from '../../src/app/runsave';
 import { back, canGo, go, open, top, type Screen, type Stack } from '../../src/app/screens';
 import { memoryStore, openStore } from '../../src/app/storage';
-import { forecast, narrate, readEnemy, readTile, same } from '../../src/app/telling';
+import { actionFor, meaning } from '../../src/app/point';
+import { bellHurried, forecast, narrate, readEnemy, readTile, same } from '../../src/app/telling';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
-import { ENEMIES, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, type EnemyKind, type GameState } from '../../src/core/index';
+import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, step, TOOLS, type EnemyKind, type GameState } from '../../src/core/index';
 import { hasIcon } from '../../src/ui/icons';
 import '../../src/ui/icons-things';
 import { deathLine, INSCRIPTIONS, nextInscription } from '../../src/ui/story';
@@ -128,7 +130,7 @@ describe('run save', () => {
     const good = start();
     const bad: unknown[] = [
       null, [], 5, {}, { ...good, phase: 'lunch' }, { ...good, player: { ...good.player, x: 400 } }, { ...good, floor: { ...good.floor, tiles: [] } },
-      { ...good, enemies: [{ id: 1 }] }, { ...good, player: { ...good.player, tools: [{ id: 3 }] } }, { ...good, floor: { ...good.floor, darks: undefined } }, { ...good, shades: undefined },
+      { ...good, enemies: [{ id: 1 }] }, { ...good, player: { ...good.player, tools: [{ id: 3 }] } }, { ...good, floor: { ...good.floor, darks: undefined } }, { ...good, shades: undefined }, { ...good, goal: undefined }, { ...good, station: 3 },
     ];
     for (const state of bad) {
       expect(validState(state)).toBe(false);
@@ -250,6 +252,49 @@ describe('telling', () => {
     expect(hurt).toBeGreaterThan(50);
     expect(checked).toBeGreaterThan(1500);
   });
+  test('pointing at any tile names what a click there really does', () => {
+    const kinds = new Set<string>();
+    for (const seed of ['p1', 'p2', 'p3', 'p4']) {
+      for (const s of states(seed, 120)) {
+        if (s.phase !== 'play') continue;
+        for (let y = 0; y < s.floor.height; y++) {
+          for (let x = 0; x < s.floor.width; x++) {
+            const v = { x, y };
+            for (const turning of [false, true]) {
+              const m = meaning(s, v, turning);
+              const a = actionFor(s, v, turning);
+              const { title } = m.say;
+              expect(title).not.toMatch(/^If you wait/);
+              if (!a) { expect(title).toMatch(/^(Nothing to do here|You already face that way)$/); expect(m.hint).toBeTruthy(); kinds.add('nothing'); continue; }
+              if (a.type !== 'walk') {
+                expect(step(s, a).ok).toBe(true);
+                expect(title).toBe(forecast(s, a).title);
+                kinds.add(title.split(' ')[0]!);
+                continue;
+              }
+              const { plan } = a;
+              if (!plan.safe) { expect(title).toMatch(/^No safe way/); kinds.add('unsafe'); continue; }
+              expect(title).toMatch(new RegExp(`^Walk .+: ${plan.turns} turns?$`));
+              expect(plan.turns).toBeGreaterThan(0);
+              kinds.add(plan.ends);
+            }
+          }
+        }
+      }
+    }
+    for (const k of ['nothing', 'Wait', 'Step', 'Turn', 'Shove', 'on', 'light', 'beside', 'unsafe']) expect([...kinds]).toContain(k);
+  }, 30_000);
+  test('the bell is shown to count two a turn exactly when it does', () => {
+    for (const lantern of ['hooded', 'votive'] as const) {
+      let s = newRun({ seed: 'bell', lantern }).state;
+      s = step(s, { type: 'wait' }).state;
+      for (const a of [{ type: 'wait' }, { type: 'shutter' }, { type: 'wait' }, { type: 'shutter' }] as const) {
+        const after = step(s, a).state;
+        expect(s.floor.gatherIn - after.floor.gatherIn).toBe(bellHurried(after) ? 2 : 1);
+        s = after;
+      }
+    }
+  });
   test('every tile can be read', () => {
     const s = start();
     for (let y = 0; y < s.floor.height; y++) for (let x = 0; x < s.floor.width; x++) expect(readTile(s, { x, y }).name).toBeTruthy();
@@ -284,6 +329,49 @@ describe('walking', () => {
         if (r.events.some((e) => e.type === 'playerHurt' || e.type === 'enemyWindup')) expect(interrupted(s, r.events, r.state)).toBeTruthy();
       }
     }
+  });
+});
+
+describe('hints', () => {
+  test('every creature but the husk is introduced once, and every hint has a drawing', () => {
+    const s = start('hints');
+    const given: string[] = [];
+    for (const kind of Object.keys(ENEMIES) as EnemyKind[]) {
+      const met: GameState = { ...s, floor: { ...s.floor, tiles: s.floor.tiles.map((t) => (t === 'pit' || t === 'shrine' ? 'floor' : t)) }, enemies: [{ ...s.enemies[0]!, kind }] };
+      const h = nextHint(met, given);
+      if (kind === 'husk' || kind === 'saintB') { expect(h, kind).toBeNull(); continue; }
+      expect(h, kind).not.toBeNull();
+      given.push(h!.id);
+      expect(nextHint(met, given), kind).toBeNull();
+    }
+    for (const h of HINTS) expect(hasIcon(h.icon), h.icon).toBe(true);
+  });
+  test('the most pressing hint comes first', () => {
+    const s = start('hints');
+    const late: GameState = { ...s, player: { ...s.player, oil: 9 }, floor: { ...s.floor, gatherIn: 5 }, enemies: [{ ...s.enemies[0]!, kind: 'moth' }] };
+    expect(nextHint(late, [])?.id).toBe('gathering');
+    expect(nextHint(late, ['gathering'])?.id).toBe('oil');
+    expect(nextHint(late, ['gathering', 'oil'])?.id).toBe('moth');
+  });
+  test('lessons and stations are left alone', () => {
+    expect(nextHint(newRun({ seed: 'x', lantern: 'hooded', tutorial: true }).state, [])).toBeNull();
+    expect(nextHint(newStation(2).state, [])).toBeNull();
+  });
+});
+
+describe('keys', () => {
+  test('swapping keeps every command on exactly one key', () => {
+    let keys: KeyChoice = {};
+    keys = bind(keys, 'shutter', { code: 'Space', label: 'Space' });
+    keys = bind(keys, 'undo', { code: 'KeyW', label: 'W' });
+    expect(keyIntent({ code: 'Space', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }, keys)).toEqual({ type: 'shutter' });
+    expect(new Set(COMMAND_IDS.map((id) => keyFor(keys, id).code)).size).toBe(COMMAND_IDS.length);
+    expect(readKeys(JSON.parse(JSON.stringify(keys)))).toEqual(keys);
+  });
+  test('a stored choice that would lose a command is refused', () => {
+    expect(readKeys({ shutter: { code: 'Space', label: 'Space' } })).toEqual({});
+    expect(readKeys({ shutter: { code: 'Escape', label: 'Esc' } })).toEqual({});
+    expect(readKeys('no')).toEqual({});
   });
 });
 

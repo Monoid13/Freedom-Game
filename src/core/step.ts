@@ -1,4 +1,4 @@
-import type { Action, EnemyKind, GameEvent, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
+import type { Action, EnemyKind, GameEvent, Offer, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
@@ -9,6 +9,7 @@ import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLight
 import { boonOffers, declineBoon, giveTool, pathOffers, shrineOffers, takeOffer } from './offers.ts';
 import { applyTool, targetsFor, usable } from './tools.ts';
 import { hash } from './rng.ts';
+import { makeStation, STATION_DATA, type Station } from './stations.ts';
 import { makeTutorialFloor } from './tutorial.ts';
 
 type Verb = Preview['verb'];
@@ -24,11 +25,38 @@ export function newRun(o: NewRunOptions): StepResult {
       player: { x: 1, y: 1, dir: 1, hp, maxHp: hp, oil: maxOil, maxOil, ash: 0, shutterOpen: true, lantern: o.lantern, relics: [], tools: [], flags: {} },
       enemies: [], floor: null as unknown as GameState['floor'], offers: [],
       stats: { turns: 0, kills: 0, shoved: 0, pitKills: 0, braziersLit: 0, damageTaken: 0, ashEarned: 0, killedBy: null },
-      tutorial: o.tutorial ?? false, shades: 0, ending: null, station: null, locked: [...(o.locked ?? [])],
+      tutorial: o.tutorial ?? false, shades: 0, ending: null, station: null, goal: null, locked: [...(o.locked ?? [])],
     },
   };
   enterFloor(c, 1, null);
   return { state: c.s, events: c.ev, ok: true };
+}
+
+/** A fixed puzzle: phase 'won' when its goal is met, 'dead' when you fall. Undo by keeping earlier states. */
+export function newStation(index: number): StepResult {
+  const d = STATION_DATA[index];
+  if (!d) throw new RangeError(`There is no station ${index}.`);
+  return openStation(d, index);
+}
+
+/** Also used by the workshop, on drawings that are not in the table yet. */
+export function openStation(d: Station, index: number): StepResult {
+  const { state: s } = newRun({ seed: `station${index}`, lantern: d.lantern ?? 'hooded' }), made = makeStation(d, index), hearts = d.hearts ?? 1;
+  Object.assign(s, { floor: made.floor, enemies: made.enemies, nextId: made.nextId, station: index, goal: d.goal });
+  Object.assign(s.player, { x: made.start.x, y: made.start.y, dir: d.dir, hp: hearts, maxHp: hearts, shutterOpen: d.open ?? true, tools: (d.tools ?? []).map((t) => ({ ...t })) });
+  redraw(s);
+  return { state: s, events: [{ type: 'floorEnter', index: made.floor.index, stratum: made.floor.stratum, boss: made.floor.boss }], ok: true };
+}
+
+/** Reaching the stair proves itself in descend; the other two goals are checked after each half of the turn. */
+function checkGoal(c: Ctx): void {
+  const { s } = c;
+  if (s.phase !== 'play' || !s.goal) return;
+  if (s.goal === 'kill' ? !s.enemies.length : s.goal === 'light' && s.floor.braziers.every((b) => b.lit)) finish(c);
+}
+function finish(c: Ctx): void {
+  c.s.stats.turns++; // the last action counts towards par, though its turn never ends
+  setPhase(c, 'won');
 }
 
 function enterFloor(c: Ctx, index: number, omen: string | null): void {
@@ -68,12 +96,15 @@ const refuse = (s: GameState, reason: string): Turn =>
 
 const done = (c: Ctx, verb: Verb): Turn => ({ state: c.s, events: c.ev, ok: true, verb, snap: lightBits(c.s), held: [], freed: [] });
 
+const useless = (s: GameState, o: Offer): boolean => o.type === 'heal' && has(s, 'glass_heart');
+
 function choose(s0: GameState, index: number): Turn {
   const s = clone(s0), c: Ctx = { s, ev: [], bits: lightBits(s) }, offer = s.offers[index];
   if (index !== -1 && !offer) return refuse(s0, 'There is nothing there to choose.');
   if (s.phase === 'shrine') {
     if (!offer) { s.offers = []; setPhase(c, 'play'); return done(c, 'none'); }
     if (offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
+    if (useless(s, offer)) return refuse(s0, 'Glass does not mend.');
     gainAsh(c, -offer.cost);
     takeOffer(c, offer);
     s.floor.shrineStock.splice(index, 1);
@@ -83,6 +114,7 @@ function choose(s0: GameState, index: number): Turn {
   if (s.phase === 'boon') {
     const paid = s.offers.some((o) => o.cost > 0);
     if (offer && offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
+    if (offer && useless(s, offer)) return refuse(s0, 'Glass does not mend.');
     if (offer) { gainAsh(c, -offer.cost); takeOffer(c, offer); } else if (!paid) declineBoon(c);
     // The first is a gift. What is left can be bought.
     const price = (offer?.cost ?? 0) + K.BOON_PRICE;
@@ -125,6 +157,7 @@ function strike(c: Ctx, main: Vec): void {
   const { s } = c, p = s.player, target = enemyAt(s, main.x, main.y)!;
   const damage = 1 + (has(s, 'glass_heart') ? 1 : 0) + (has(s, 'knife_dark') && !p.shutterOpen ? 1 : 0) + flag(s, 'breath') + brittle(s);
   const cuts = cutsStone(c), tiles = [main];
+  if (has(s, 'mirror_shard')) tiles.push(ahead(p, turn(p.dir, 2)));
   if (has(s, 'pike')) tiles.push(ahead(main, p.dir));
   if (has(s, 'reapers_arc')) tiles.push(ahead(main, turn(p.dir, 1)), ahead(main, turn(p.dir, 3)));
   // Decide every target before anything is hurt: a death must not change who is stone.
@@ -198,7 +231,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
     }
   } else if (a.type === 'wait') {
     if (has(s, 'held_breath')) p.flags.breath = 1;
-    if (has(s, 'dripping_candle') && !s.floor.lights.some((l) => l.kind === 'candle' && same(l, p))) { trigger(c, 'dripping_candle'); addLight(c, 'candle', p, 1, 5); }
+    if (has(s, 'dripping_candle') && !s.floor.lights.some((l) => l.kind === 'candle' && same(l, p))) { trigger(c, 'dripping_candle'); addLight(c, 'candle', p, 1, 3); }
   } else {
     const slot = p.tools[a.slot], info = slot && TOOLS[slot.id];
     if (!slot || !info) return refuse(s0, 'You carry nothing there.');
@@ -211,6 +244,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
     applyTool(c, slot.id, target, (to) => arrive(c, to));
   }
 
+  checkGoal(c);
   if (s.phase !== 'play' || !spent) { redraw(s); return done(c, verb); }
 
   // The snapshot. Nothing creatures do changes it, or who it holds.
@@ -226,7 +260,8 @@ export function runTurn(s0: GameState, a: Action): Turn {
   for (const e of [...s.enemies]) {
     if (e.hp > 0 && !heldSet.has(e.id) && s.phase === 'play') act(c, e);
   }
-  if (s.phase === 'play') endOfTurn(c, snap);
+  checkGoal(c);
+  if (!stopped(s)) endOfTurn(c, snap);
   if (s.tutorial && isDead(s)) {
     // A lesson can be failed but not lost: the floor starts again.
     c.ev = c.ev.filter((e) => e.type !== 'phase');
@@ -244,6 +279,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
   return { state: s, events: c.ev, ok: true, verb, snap, held, freed };
 }
 
+const stopped = (s: GameState): boolean => s.phase !== 'play';
 const isDead = (s: GameState): boolean => s.phase === 'dead';
 
 function tellChanges(c: Ctx, before: Map<number, boolean>, now: (id: number) => boolean): void {
@@ -277,9 +313,9 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
   f.marks = f.marks.filter((m) => m.ttl === null || m.ttl > 0);
   if (p.flags.mirror) p.flags.mirror--;
 
-  if (p.shutterOpen && p.oil > 0 && !s.tutorial) {
+  if (p.shutterOpen && p.oil > 0 && !s.tutorial && !s.goal) {
     const useful = s.enemies.some((e) => snap[e.y * f.width + e.x]! & LANTERN);
-    if ((!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
+    if (!has(s, 'blind_saint') && (!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
   f.turn++;
@@ -291,9 +327,9 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (sun.data.tideIn === 1) c.ev.push({ type: 'enemySpecial', id: sun.id, name: 'tideTurning', at: at(sun) });
     if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 6; }
   }
-  if (!s.tutorial && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40)) {
+  if (!s.tutorial && !s.goal && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40)) {
     // A dark lantern calls them twice as fast.
-    f.gatherIn -= p.shutterOpen && p.oil > 0 ? 1 : 2;
+    f.gatherIn -= p.shutterOpen && p.oil > 0 || p.lantern === 'votive' ? 1 : 2;
     if (f.gatherIn <= 0) gather(c);
   }
 }
@@ -304,7 +340,7 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
  */
 function baskInFire(c: Ctx, snap: Uint8Array): void {
   const { s } = c, f = s.floor;
-  if (s.tutorial) return;
+  if (s.tutorial || s.goal) return;
   for (const e of [...s.enemies]) {
     const here = snap[e.y * f.width + e.x]!;
     if (isBoss(e.kind)) {
@@ -340,6 +376,7 @@ function descend(c: Ctx, to: Vec): void {
   const { s } = c, p = s.player, from = at(p);
   p.x = to.x; p.y = to.y;
   c.ev.push({ type: 'playerMove', from, to: at(to) });
+  if (s.goal) { finish(c); return; }
   if (s.tutorial) {
     if (s.floor.index >= TUTORIAL.length) setPhase(c, 'won'); else enterFloor(c, s.floor.index + 1, null);
     return;
@@ -357,7 +394,7 @@ export function step(state: GameState, action: Action): StepResult {
 export function legalActions(s: GameState): Action[] {
   if (s.phase === 'dead' || s.phase === 'won') return [];
   if (s.phase !== 'play') {
-    const out: Action[] = s.offers.flatMap((o, index): Action[] => (o.cost <= s.player.ash ? [{ type: 'choose', index }] : []));
+    const out: Action[] = s.offers.flatMap((o, index): Action[] => (o.cost <= s.player.ash && !useless(s, o) ? [{ type: 'choose', index }] : []));
     if (s.phase !== 'path') out.push({ type: 'choose', index: -1 });
     return out;
   }

@@ -98,7 +98,7 @@ function cone(out: Uint8Array, f: Floor, px: number, py: number, dir: Dir, gap: 
 
 export function lanternReach(s: GameState): number {
   const base = { hooded: 4, bullseye: 9, votive: 2, janus: 3 }[s.player.lantern];
-  return Math.max(1, base + (s.player.relics.includes('far_lens') ? 3 : 0) - (s.floor.omen === 'fog' ? 1 : 0));
+  return Math.max(1, base + (s.player.relics.includes('far_lens') ? 3 : 0) + (s.player.relics.includes('blind_saint') ? 2 : 0) - (s.floor.omen === 'fog' ? 1 : 0));
 }
 
 /** Light as bits per tile. Zero means dark. `echo` adds lantern light held over from before the action. */
@@ -117,7 +117,6 @@ export function lightBits(s: GameState, echo?: Uint8Array | null): Uint8Array {
       cone(out, f, p.x, p.y, p.dir, gap, reach, narrow, veil);
       if (p.lantern === 'janus' || (p.flags.mirror ?? 0) > 0) cone(out, f, p.x, p.y, ((p.dir + 2) & 3) as Dir, false, reach, narrow, veil);
     }
-    if (has('mirror_shard')) out[(p.y - DY[p.dir]) * f.width + p.x - DX[p.dir]]! |= LANTERN;
   }
   if (echo) for (let i = 0; i < out.length; i++) out[i]! |= echo[i]! & LANTERN;
   const hearth = reachSq(BRAZIER_RADIUS + (p.relics.includes('cracked_halo') ? 1 : 0) - (s.vigil >= 4 ? 1 : 0));

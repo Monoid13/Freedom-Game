@@ -74,3 +74,16 @@ Runs are from `npm run balance` at vigil 0 unless noted. "Lookahead" searches 5 
 | 2026-12-27 | Worker B | 50 floors: GL objects constant (13 textures, 6 framebuffers, 15 buffers), heap 3.2 to 3.4 MB. 4,500 turns: heap rises to about 4.5 MB by turn 2,000 and stays between 4.47 and 4.61 | The leak check compares after the warm-up | Nothing accumulates |
 | 2026-12-27 | Worker B | 390 px wide, 11 columns: tiles 38.4 px before, 41.5 px now | On small screens the outer wall may run off by 0.8 of a tile instead of 0.42, and painted windows and an undercroft fill the bands above and below | Larger tiles without turning the board or its directions |
 | 2026-12-27 | Worker B | The core now slides shoved creatures up to about ten tiles; the longest slide takes 230 ms and its crash still ends inside the 340 ms turn (unit test, 1 to 11 tiles) | Slides run at constant speed with grit and sparks behind them; crash, damage and sound wait for the arrival, and creatures answer after it | The commonest kill has to read as one throw and one blow |
+
+## Round 2 — Worker C: clarity, Stations, first-time help, faster browser tests
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-27 | Worker C | With the mouse on a far husk the heading said "Wait one turn" though a click walks; now checked on every tile of 4 runs, turning or not | One pure function decides what a click does and what the heading says; with nothing pointed at it reads "If you wait" | Words and deeds cannot drift apart when both come from the same answer |
+| 2026-12-27 | Worker C | Keys-only play showed only the outcome of waiting; a scripted beginner spent 33 turns shoving stone that could not move | Say what lies straight ahead, which steps hurt, and that a stuck shove spends the turn | Keyboard players get the same warning as mouse players |
+| 2026-12-27 | Worker C | A tap straight after a swipe was swallowed by the browser; found when tests ran faster | Buttons of the board act when the finger lands | A lost move is the worst fault a turn-based game can have |
+| 2026-12-27 | Worker C | Full browser run: about 15 minutes; nearly all of it drawing pixels in software | Skip draw calls except while a picture is taken, and share the tests over 4 processes: 200 to 320 s in full, 30 s for the smoke selection | Tests that are quick get run |
+| 2026-12-27 | Worker C | `app.ts` had 993 lines | Split into session, play, stage, point and pointer; the browser suite passed unchanged before anything else was altered | Each part can be read alone |
+| 2026-12-27 | Worker C | Stations cost one heart and have exact pars | Unlimited undo, no fatal-move question, nothing written to ledger or saved descent | A puzzle invites trying; caution belongs to the descent |
+| 2026-12-27 | Worker C | A scripted beginner met pits, the bell, shrines and six kinds of creature without a word | One short hint at the first meeting, once ever, gone after 6 actions, can be turned off | Help at the moment it matters, never twice |
+| 2026-12-27 | Worker C | Swapping keys can leave a command without one | Rebinding trades keys between commands; arrows, Enter and Escape are fixed | Nobody can lock themselves out |

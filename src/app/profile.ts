@@ -1,5 +1,6 @@
 /** Everything that outlives a run: settings, deeds, the codex, the ledger of past runs. */
 import type { LanternId } from '../core/index';
+import { readKeys, type KeyChoice } from './input';
 import { bool, counts, isDict, num, oneOf, parse, strings, type Dict, type Store } from './storage';
 
 export const PROFILE_KEY = 'vesperstone.profile';
@@ -20,9 +21,13 @@ export interface Settings {
   previewFirst: boolean;
   confirmLast: boolean;
   pad: 'auto' | 'show' | 'hide';
+  /** A short word the first time something new appears. */
+  hints: boolean;
+  /** Keys the player has chosen, by command. See input.ts. */
+  keys: KeyChoice;
 }
 
-export type RunKind = 'normal' | 'daily' | 'seeded' | 'tutorial';
+export type RunKind = 'normal' | 'daily' | 'seeded' | 'tutorial' | 'station';
 export type Ending = 'dawn' | 'dusk';
 
 export interface RunRecord {
@@ -72,11 +77,15 @@ export interface Profile {
   daily: Record<string, DailyRecord>;
   tutorialAsked: boolean;
   tutorialDone: boolean;
+  /** Hints already given. */
+  hinted: string[];
+  /** Fewest actions each station was solved in, by index. */
+  stations: Record<string, number>;
 }
 
 export const defaultSettings = (): Settings => ({
   master: 0.8, music: 0.6, sfx: 0.8, motion: 'system', contrast: false, quality: 'auto', textScale: 1,
-  previewFirst: false, confirmLast: true, pad: 'auto',
+  previewFirst: false, confirmLast: true, pad: 'auto', hints: true, keys: {},
 });
 
 export const defaultProfile = (): Profile => ({
@@ -85,7 +94,7 @@ export const defaultProfile = (): Profile => ({
   totals: { runs: 0, wins: 0, kills: 0, shoved: 0, pitKills: 0, braziers: 0, turns: 0, deepest: 0 },
   killsByKind: {}, deathsByKind: {}, vigilWon: -1, winsByLantern: {}, bestByLantern: {},
   feats: [], told: [], seenEnemies: [], seenRelics: [], seenTools: [], readInscriptions: [],
-  history: [], daily: {}, tutorialAsked: false, tutorialDone: false,
+  history: [], daily: {}, tutorialAsked: false, tutorialDone: false, hinted: [], stations: {},
 });
 
 function readSettings(v: unknown): Settings {
@@ -100,6 +109,8 @@ function readSettings(v: unknown): Settings {
     previewFirst: bool(v.previewFirst, d.previewFirst),
     confirmLast: bool(v.confirmLast, d.confirmLast),
     pad: oneOf(v.pad, ['auto', 'show', 'hide'] as const, d.pad),
+    hints: bool(v.hints, d.hints),
+    keys: readKeys(v.keys),
   };
 }
 
@@ -153,6 +164,7 @@ export function readProfile(raw: unknown): Profile {
     history: Array.isArray(v.history) ? v.history.map(readRecord).filter((r) => r !== null).slice(0, HISTORY_LIMIT) : [],
     daily,
     tutorialAsked: bool(v.tutorialAsked, false), tutorialDone: bool(v.tutorialDone, false),
+    hinted: strings(v.hinted), stations: counts(v.stations),
   };
 }
 
@@ -186,9 +198,15 @@ export function see(profile: Profile, what: { enemies?: string[]; relics?: strin
   };
 }
 
+/** Remember the fewest actions a station took. */
+export function solved(profile: Profile, index: number, actions: number): Profile {
+  const best = profile.stations[index];
+  return best !== undefined && best <= actions ? profile : { ...profile, stations: { ...profile.stations, [index]: actions } };
+}
+
 /** Enter a finished run in the ledger. Practice runs leave no trace. */
 export function recordRun(profile: Profile, r: RunRecord, day: string | null): Profile {
-  if (r.kind === 'tutorial') return profile;
+  if (r.kind === 'tutorial' || r.kind === 'station') return profile;
   const bump = (map: Record<string, number>, key: string): Record<string, number> => ({ ...map, [key]: (map[key] ?? 0) + 1 });
   const p: Profile = {
     ...profile,

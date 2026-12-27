@@ -1,20 +1,39 @@
 /** Exhaustive search over a small floor: every state reachable by legal actions, with a filter on turns allowed. */
 import { legalActions, step, type Action, type GameState, type StepResult } from '../src/core/index.ts';
 
-const key = (s: GameState): string => JSON.stringify([
-  s.phase, s.floor.index, s.player.x, s.player.y, s.player.dir, s.player.hp, s.player.shutterOpen,
-  s.enemies.map((e) => [e.id - s.enemies[0]!.id, e.kind, e.x, e.y, e.dir, e.hp, e.windup, e.data]), s.floor.braziers.map((b) => b.lit), s.floor.stairsOpen,
-]);
+/** Everything that can matter to the future, and nothing that only counts time. */
+const key = (s: GameState): string => {
+  const p = s.player, f = s.floor;
+  return JSON.stringify([
+    s.phase, f.index, p.x, p.y, p.dir, p.hp, p.shutterOpen, p.tools.map((t) => t.charges), p.flags.mirror, p.flags.breath, p.flags.vane,
+    s.enemies.map((e) => [e.id - s.enemies[0]!.id, e.kind, e.x, e.y, e.dir, e.hp, e.windup, e.data]), f.braziers.map((b) => b.lit), f.stairsOpen,
+    f.lights.map((l) => [l.x, l.y, l.ttl]), f.darks.map((d) => [d.x, d.y, d.ttl]), f.marks.map((m) => [m.x, m.y, m.ttl]),
+  ]);
+};
 
-export interface Graph { states: number; solutionLength: number | null; stuck: GameState[]; solution: Action[] }
+export interface Graph {
+  /** How many states were seen; `complete` is false if the limit stopped the search. */
+  states: number; complete: boolean; solutionLength: number | null; solution: Action[];
+  /** Reachable states from which the floor can no longer be finished. */
+  stuck: GameState[];
+  /** How many different shortest solutions there are. */
+  ways: number;
+}
 
-/** `allow` may forbid a turn; a forbidden turn is simply not taken. Leaving the floor counts as solved. */
-export function explore(start: GameState, allow: (before: GameState, r: StepResult) => boolean = () => true, limit = 400_000): Graph {
-  const ids = new Map([[key(start), 0]]), states = [start], depth = [0], back: number[][] = [[]], from: { at: number; a: Action }[] = [{ at: -1, a: { type: 'wait' } }];
+/**
+ * `allow` may forbid a turn; a forbidden turn is simply not taken. Leaving the floor or winning counts as solved.
+ * The search is breadth first, so the solution is as short as can be. With `first` it stops at that depth.
+ */
+export function explore(start: GameState, allow: (before: GameState, r: StepResult) => boolean = () => true, limit = 400_000, first = false): Graph {
+  const ids = new Map([[key(start), 0]]), states = [start], depth = [0], ways = [1], back: number[][] = [[]], from: { at: number; a: Action }[] = [{ at: -1, a: { type: 'wait' } }];
   const goals: number[] = [];
-  for (let i = 0; i < states.length && states.length < limit; i++) {
+  let i = 0;
+  for (; i < states.length && states.length < limit; i++) {
     const s = states[i]!;
+    if (s.phase === 'dead') continue;
     if (s.phase !== 'play' || s.floor.index !== start.floor.index) { goals.push(i); continue; }
+    // Every state one turn short of the first goal is expanded by now, so the ways are complete; finish this depth only.
+    if (first && goals.length) { if (depth[i]! > depth[goals[0]!]!) break; continue; }
     for (const a of legalActions(s)) {
       const r = step(s, a);
       if (!allow(s, r)) continue;
@@ -22,13 +41,18 @@ export function explore(start: GameState, allow: (before: GameState, r: StepResu
       const restarted = r.events.some((e) => e.type === 'floorEnter') && r.state.floor.index === start.floor.index;
       const k = restarted ? key(start) : key(r.state);
       let j = ids.get(k);
-      if (j === undefined) { j = states.length; ids.set(k, j); states.push(r.state); depth.push(depth[i]! + 1); back.push([]); from.push({ at: i, a }); }
+      if (j === undefined) { j = states.length; ids.set(k, j); states.push(r.state); depth.push(depth[i]! + 1); ways.push(0); back.push([]); from.push({ at: i, a }); }
+      if (depth[j] === depth[i]! + 1) ways[j]! += ways[i]!;
       back[j]!.push(i);
     }
   }
   const ok = new Set(goals), queue = [...goals];
   for (let q = 0; q < queue.length; q++) for (const p of back[queue[q]!]!) if (!ok.has(p)) { ok.add(p); queue.push(p); }
   const solution: Action[] = [];
-  if (goals.length) for (let i = goals[0]!; from[i]!.at >= 0; i = from[i]!.at) solution.unshift(from[i]!.a);
-  return { states: states.length, solutionLength: goals.length ? depth[goals[0]!]! : null, stuck: states.filter((_, i) => !ok.has(i)), solution };
+  if (goals.length) for (let g = goals[0]!; from[g]!.at >= 0; g = from[g]!.at) solution.unshift(from[g]!.a);
+  const best = goals.length ? depth[goals[0]!]! : null;
+  return {
+    states: states.length, complete: goals.length > 0 && first ? true : i >= states.length, solutionLength: best, solution,
+    stuck: first ? [] : states.filter((s, n) => s.phase !== 'dead' && !ok.has(n)), ways: goals.filter((g) => depth[g] === best).reduce((n, g) => n + ways[g]!, 0),
+  };
 }

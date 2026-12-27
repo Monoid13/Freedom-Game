@@ -37,6 +37,26 @@ export function route(state: GameState, goal: Vec): Dir[] | null {
   return null;
 }
 
+export interface WalkPlan {
+  dirs: Dir[];
+  /** Turns it takes if nothing gets in the way. */
+  turns: number;
+  /** How it ends: on the tile, with the thing on it used, or beside something that cannot be walked onto. */
+  ends: 'on' | 'light' | 'descend' | 'shrine' | 'beside';
+  /** The first step can be taken without coming to harm. */
+  safe: boolean;
+}
+
+export function planWalk(state: GameState, goal: Vec): WalkPlan | null {
+  const dirs = route(state, goal);
+  if (!dirs?.length) return null;
+  const tile = tileAt(state, goal);
+  const cold = state.floor.braziers.some((b) => !b.lit && same(b, goal));
+  const ends = enemyAt(state, goal) ? 'beside' : tile === 'floor' ? 'on' : tile === 'shrine' ? 'shrine'
+    : tile === 'brazier' && cold ? 'light' : tile === 'stairs' && state.floor.stairsOpen ? 'descend' : 'beside';
+  return { dirs, ends, turns: dirs.length - (ends === 'beside' ? 1 : 0), safe: safeStep(state, dirs[0]!) };
+}
+
 export function pathTiles(from: Vec, dirs: readonly Dir[]): Vec[] {
   let at: Vec = from;
   return dirs.map((d) => (at = ahead(at, d)));

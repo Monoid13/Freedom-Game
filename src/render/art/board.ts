@@ -3,6 +3,7 @@ import type { Floor, Stratum, Tile } from '../../core/index';
 import { hash2, noise2, rng } from '../noise';
 import { PALETTES, type StratumPalette } from '../palette';
 import { type Ctx, INK, circle, crack, darker, lighter, makeCanvas, mix } from './ink';
+import { CHECK, type Room, inlay, lay, litter, roomFace, roomOf } from './rooms';
 
 /** Visible height of a wall's front, as a share of the tile. */
 export const FACE = 0.52;
@@ -15,11 +16,12 @@ export interface BoardArt { albedo: HTMLCanvasElement; material: HTMLCanvasEleme
 const SOLID = (t: Tile | undefined): boolean => t === undefined || t === 'wall';
 
 interface Job {
-  a: Ctx; m: Ctx; s: number; p: StratumPalette; st: Stratum; seed: number;
+  a: Ctx; m: Ctx; s: number; p: StratumPalette; st: Stratum; room: Room; seed: number;
   at(x: number, y: number): Tile | undefined;
 }
 
-export function paintBoard(floor: Floor, tilePx: number): BoardArt {
+/** Paints in small steps: ask for the next until it is done. The last step returns the finished pictures. */
+export function* paintBoard(floor: Floor, tilePx: number): Generator<undefined, BoardArt, undefined> {
   const { width: w, height: h } = floor;
   const a = makeCanvas(w * tilePx, h * tilePx);
   const m = makeCanvas(w * tilePx, h * tilePx);
@@ -27,19 +29,39 @@ export function paintBoard(floor: Floor, tilePx: number): BoardArt {
   m.ctx.fillStyle = 'rgb(0,0,0)';
   m.ctx.fillRect(0, 0, m.canvas.width, m.canvas.height);
   const job: Job = {
-    a: a.ctx, m: m.ctx, s: tilePx, p, st: floor.stratum, seed: floor.index * 977 + w * 31 + h,
+    a: a.ctx, m: m.ctx, s: tilePx, p, st: floor.stratum, room: roomOf(floor), seed: floor.index * 977 + w * 31 + h,
     at: (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? undefined : floor.tiles[y * w + x]),
   };
-  const each = (fn: (x: number, y: number, t: Tile) => void): void => {
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) fn(x, y, job.at(x, y)!);
-  };
-  each((x, y, t) => { if (t !== 'wall' && t !== 'pit') paintFloor(job, x, y); });
-  if (p.water) paintWater(job, w, h);
-  each((x, y, t) => { if (t !== 'wall' && t !== 'pit') decorate(job, x, y, t); });
-  each((x, y, t) => { if (t === 'pit') paintPit(job, x, y); });
-  each((x, y, t) => { if (t !== 'wall' && t !== 'pit') occlusion(job, x, y); });
-  each((x, y, t) => { if (t === 'wall') paintWall(job, x, y); });
-  each((x, y, t) => { if (t !== 'wall') wallDressing(job, x, y); });
+  const { room } = job;
+  const wet = p.water > 0;
+  const open = (t: Tile | undefined): boolean => t !== 'wall' && t !== 'pit';
+  // Later passes paint over earlier ones, so each goes over the whole board, a row a step.
+  const passes: ((x: number, y: number, t: Tile) => void)[] = [
+    (x, y, t) => { if (open(t)) paintFloor(job, x, y); },
+    (x, y, t) => { if (open(t)) decorate(job, x, y, t); },
+    (x, y, t) => { if (t === 'pit') paintPit(job, x, y); else if (t !== 'wall') occlusion(job, x, y); },
+    (x, y, t) => { if (t === 'wall') paintWall(job, x, y); },
+    (x, y, t) => { if (t !== 'wall') wallDressing(job, x, y); },
+  ];
+  for (const [i, pass] of passes.entries()) {
+    if (i === 1) {
+      if (room.inlay !== 'none') {
+        const walk = new Path2D();
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (open(job.at(x, y))) walk.rect(x * 100, y * 100, 100, 100);
+        a.ctx.save();
+        a.ctx.setTransform(tilePx / 100, 0, 0, tilePx / 100, 0, 0);
+        a.ctx.clip(walk);
+        inlay(a.ctx, room, w, h);
+        a.ctx.restore();
+        yield;
+      }
+      if (wet) { paintWater(job, w, h); yield; }
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) pass(x, y, job.at(x, y)!);
+      yield;
+    }
+  }
   return { albedo: a.canvas, material: m.canvas };
 }
 
@@ -100,34 +122,12 @@ function paintFloor(j: Job, x: number, y: number): void {
     c.fillStyle = j.p.grout;
     c.fillRect(0, 0, 100, 100);
     // A quiet checker lets the eye count tiles in the dark.
-    const check = (x + y) % 2 ? 0.0 : 0.13;
+    const check = (x + y) % 2 ? 0 : CHECK[j.room.laying];
     const tone = (): string => {
-      const base = j.p.floor[Math.floor(r() * j.p.floor.length)]!;
+      const base = mix(j.p.floor[Math.floor(r() * j.p.floor.length)]!, j.room.tint, j.room.lean);
       return darker(base, check + r() * 0.09 + (noise2(x * 0.45, y * 0.45, j.seed) - 0.5) * 0.22 + 0.06);
     };
-    const kind = r();
-    const cut = 38 + r() * 24;
-    if (j.st === 'undersun') {
-      // Hexagon-cut basalt, dark and close-fitting.
-      slab(c, r, 0, 0, 100, 100, tone(), INK);
-      if (kind < 0.55) {
-        c.strokeStyle = 'rgba(15,8,12,0.65)';
-        c.lineWidth = 1.7;
-        c.stroke(new Path2D('M50,3L50,28L74,42L97,42M74,42L74,70L50,84L26,70L26,42L50,28M26,42L3,42M50,84L50,97'));
-      }
-    } else if (kind < 0.36) {
-      slab(c, r, 0, 0, 100, 100, tone(), INK);
-    } else if (kind < 0.58) {
-      slab(c, r, 0, 0, 100, cut, tone(), INK);
-      slab(c, r, 0, cut, 100, 100 - cut, tone(), INK);
-    } else if (kind < 0.78) {
-      slab(c, r, 0, 0, cut, 100, tone(), INK);
-      slab(c, r, cut, 0, 100 - cut, 100, tone(), INK);
-    } else {
-      slab(c, r, 0, 0, 100, 50, tone(), INK);
-      slab(c, r, 0, 50, cut, 50, tone(), INK);
-      slab(c, r, cut, 50, 100 - cut, 50, tone(), INK);
-    }
+    lay(j.room.laying, c, r, x, y, (sx, sy, w, h, shade = 0) => slab(c, r, sx, sy, w, h, darker(tone(), shade), INK));
     // Pitting and stains, in ink.
     for (let i = 0; i < 26; i++) {
       c.fillStyle = r() < 0.6 ? `rgba(16,11,16,${0.12 + r() * 0.22})` : `rgba(255,246,226,${0.05 + r() * 0.1})`;
@@ -185,11 +185,12 @@ function decorate(j: Job, x: number, y: number, t: Tile): void {
   if (t !== 'floor') return;
   const r = rng(Math.floor(hash2(x, y, j.seed + 77) * 1e9));
   const roll = r();
+  if (hash2(x, y, j.seed + 91) < j.room.mess) local(j, x, y, (c) => { clipTile(c); litter(j.room.litter, c, r, j.room); });
   local(j, x, y, (c, m) => {
     c.lineCap = 'round';
     c.lineJoin = 'round';
     if (j.st === 'cloister') {
-      if (roll < 0.07) {
+      if (roll < 0.05 && j.room.inlay === 'none') {
         // Inlaid rose.
         c.save();
         c.translate(50, 50);
@@ -243,8 +244,6 @@ function decorate(j: Job, x: number, y: number, t: Tile): void {
       m.lineWidth = 2;
       m.stroke(new Path2D(d));
       m.restore();
-    } else if (roll < 0.42) {
-      bones(c, r);
     }
   });
 }
@@ -260,21 +259,6 @@ function moss(c: Ctx, r: () => number, color: string, n: number): void {
     c.fill(new Path2D(circle(px, py, 1.6 + r() * 3.2)));
   }
   c.globalAlpha = 1;
-}
-
-function bones(c: Ctx, r: () => number): void {
-  c.translate(30 + r() * 40, 30 + r() * 40);
-  c.rotate(r() * 6.28);
-  const bone = '#bba98a';
-  for (let i = 0; i < 2; i++) {
-    c.rotate(0.9);
-    const p = new Path2D('M-17,-2C-21,-7 -26,-3 -22,0C-26,3 -21,7 -17,3L15,3C19,7 24,3 20,0C24,-3 19,-7 15,-2Z');
-    c.fillStyle = darker(bone, 0.12);
-    c.fill(p);
-    c.strokeStyle = INK;
-    c.lineWidth = 2;
-    c.stroke(p);
-  }
 }
 
 function paintPit(j: Job, x: number, y: number): void {
@@ -395,7 +379,8 @@ function paintWall(j: Job, x: number, y: number): void {
       c.clip();
       m.fillStyle = `rgb(0,0,${MAT.face})`;
       m.fillRect(-0.3, faceTop, 100.6, 100 - faceTop + 0.3);
-      if (j.st === 'cloister') faceCloister(j, c, m, r, x, y, faceTop);
+      if (roomFace(j.room, c, m, MAT.face, r, x, faceTop, j.p.wallFace)) { /* the room's own */ }
+      else if (j.st === 'cloister' || j.room.face === 'windows' || j.room.face === 'niches') faceCloister(j, c, m, r, x, y, faceTop);
       else if (j.st === 'cistern') faceCistern(j, c, m, r, x, y, faceTop);
       else faceUndersun(j, c, m, r, x, y, faceTop);
       c.restore();
@@ -448,17 +433,17 @@ function masonry(c: Ctx, r: () => number, base: string, top: number, rowH: numbe
 function faceCloister(j: Job, c: Ctx, m: Ctx, r: () => number, x: number, y: number, top: number): void {
   masonry(c, r, j.p.wallFace, top, 13, 34);
   const kind = hash2(x, y, j.seed + 41);
-  if (x % 2 === 0) {
+  if (x % 2 === 0 || j.room.face === 'windows') {
     // Lancet niche; a few still hold moonlit glass.
     const d = `M32,102V${top + 24}Q34,${top + 9} 50,${top + 4}Q66,${top + 9} 68,${top + 24}V102Z`;
     const p = new Path2D(d);
-    const win = kind < 0.45;
+    const win = kind < (j.room.face === 'windows' ? 1 : j.room.face === 'niches' ? 0.12 : 0.45);
     c.fillStyle = win ? '#43618f' : '#17131c';
     c.fill(p);
     c.save();
     c.clip(p);
     if (win) {
-      const cols = ['#6f9ad0', '#3c5a94', '#8fb0d8', '#7a4258'];
+      const cols = j.st === 'cloister' ? ['#6f9ad0', '#3c5a94', '#8fb0d8', '#7a4258'] : [lighter(j.room.cloth, 0.2), j.room.cloth, j.room.trim, lighter(j.room.cloth, 0.4)];
       for (let i = 0; i < 12; i++) {
         c.fillStyle = cols[Math.floor(r() * 4)]!;
         c.fillRect(30 + (i % 3) * 13.4, top + Math.floor(i / 3) * 13, 13, 13);
@@ -533,7 +518,7 @@ function faceCistern(j: Job, c: Ctx, m: Ctx, r: () => number, x: number, y: numb
 function faceUndersun(j: Job, c: Ctx, m: Ctx, r: () => number, x: number, y: number, top: number): void {
   c.fillStyle = darker(j.p.wallFace, 0.62);
   c.fillRect(0, top, 100, 60);
-  const skulls = hash2(x, y, j.seed + 41) < 0.6;
+  const skulls = hash2(x, y, j.seed + 41) < (j.room.face === 'skulls' ? 0.95 : j.room.face === 'ribs' ? 0.08 : 0.5);
   if (skulls) {
     for (let row = 0; row < 2; row++) {
       for (let i = 0; i < 4; i++) {

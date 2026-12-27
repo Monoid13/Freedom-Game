@@ -97,6 +97,8 @@ export class Scene {
   reveal = 1;
   shake = 0;
   flash = 0;
+  /** The moment the stair opens: a ring of warm light runs through the room and into the windows. */
+  wave: { x: number; y: number; at: number } | null = null;
   flashColor: readonly [number, number, number] = [1, 0, 0];
   reducedMotion = false;
   /** Lit braziers by id with the time they caught, for the flare-up. */
@@ -137,6 +139,7 @@ export class Scene {
     this.fx.clear();
     this.brazierAt.clear();
     this.shake = this.flash = 0;
+    this.wave = null;
     this.slashAt = NEVER;
     const n = state.floor.width * state.floor.height * 4;
     this.mask = new Uint8Array(n);
@@ -674,6 +677,14 @@ export class Scene {
         this.chips(x, y, 16, 0, 6.283, 2.2);
         fx.emit(x, y, { count: 30, life: 1.4, size: 0.06, speed: 0.4, lift: 1.7, color: [1.6, 1.1, 0.5], jitter: 0.4 });
         this.jolt(0.4);
+        const all = this.state!.floor.braziers.filter((b) => b.lit);
+        // It starts at the fire that did it, and every other fire answers.
+        const last = all.reduce<(typeof all)[number] | null>((a, b) => (!a || (this.brazierAt.get(b.id) ?? -1) > (this.brazierAt.get(a.id) ?? -1) ? b : a), null);
+        const from = last ?? ev.at;
+        this.wave = { x: from.x + 0.5, y: from.y + 0.5, at: this.now };
+        for (const b of all) {
+          fx.emit(b.x + 0.5, b.y + 0.4, { count: 14, life: 1.1, size: 0.07, speed: 0.9, lift: 2.4, gravity: 0.5, color: EMBER, jitter: 0.2, z: 0.3 });
+        }
         break;
       }
       case 'pickup': {

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { computeLight, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, toolTargets, VIGILS, type GameState } from '../../src/core/index';
 import { KILL_OIL, MAX_TOOLS } from '../../src/core/config';
 import { boonOffers, giveTool, pathOffers, takeOffer } from '../../src/core/offers';
+import { heal } from '../../src/core/engine';
 import { lightBits } from '../../src/core/light';
 import { makeFloor } from '../../src/core/gen';
 import { E, face, has, move, N, play, S, scene, shutter, tool, W, wait, who } from './core-scene';
@@ -12,9 +13,10 @@ const relic = (id: string, name: string, body: (relics: string[]) => void): void
 const litAt = (s: GameState, x: number, y: number): boolean => computeLight(s).lit[y * s.floor.width + x]!;
 
 describe('relics', () => {
-  relic('mirror_shard', 'lights the tile behind', (relics) => {
-    expect(litAt(scene('#####\n#.@.#\n#####', { relics }), 1, 1)).toBe(true);
-    expect(litAt(scene('#####\n#.@.#\n#####'), 1, 1)).toBe(false);
+  relic('mirror_shard', 'strikes flesh behind you as well', (relics) => {
+    const art = '#####\n#h@h#\n#####';
+    expect(play(scene(art, { relics, open: false }), move(E)).s.enemies).toHaveLength(0);
+    expect(play(scene(art, { open: false }), move(E)).s.enemies).toHaveLength(1);
   });
   relic('weathervane', 'one free turn after each step', (relics) => {
     const { s } = play(scene('######\n#@...#\n#....#\n######', { relics }), move(E));
@@ -42,13 +44,14 @@ describe('relics', () => {
     expect(r.s.player.hp).toBe(3);
     expect(r.s.player.flags.tolled).toBe(1);
   });
-  relic('kindling', 'shoving stone into a brazier lights it', (relics) => {
+  relic('kindling', 'stone shoved into a brazier burns and lights it', (relics) => {
+    expect(play(scene('#####\n#@hb#\n#####', { relics }), move(E)).s.enemies).toHaveLength(0);
     expect(play(scene('#####\n#@hb#\n#####', { relics }), move(E)).s.floor.braziers[0]!.lit).toBe(true);
     expect(play(scene('#####\n#@hb#\n#####'), move(E)).s.floor.braziers[0]!.lit).toBe(false);
   });
   relic('dripping_candle', 'waiting leaves a candle', (relics) => {
     const s = play(scene('#####\n#.@.#\n#####', { relics, open: false }), wait).s;
-    expect(s.floor.lights[0]).toMatchObject({ kind: 'candle', radius: 1, ttl: 4 });
+    expect(s.floor.lights[0]).toMatchObject({ kind: 'candle', radius: 1, ttl: 2 });
   });
   relic('held_breath', 'the strike after waiting is harder', (relics) => {
     const s = play(scene('######\n#..r.#\n#..@.#\n######', { relics, dir: S }), wait).s;
@@ -122,12 +125,20 @@ describe('relics', () => {
   relic('glass_heart', 'both blades deal more', (relics) => {
     expect(who(play(scene('#####\n#r@.#\n#####', { relics, dir: E }), move(W)).s, 'brute')!.hp).toBe(1);
     expect(play(scene('#####\n#h@.#\n#####', { relics, open: false }), wait, wait).s.player.hp).toBe(3);
+    const hurt = scene('###\n#@#\n###', { relics, hp: 1 });
+    heal({ s: hurt, ev: [], bits: lightBits(hurt) }, 2);
+    expect(hurt.player.hp).toBe(1);
+    Object.assign(hurt, { phase: 'shrine', offers: [{ id: 'heal', type: 'heal', cost: 0 }] });
+    expect(step(hurt, { type: 'choose', index: 0 }).ok).toBe(false);
+    expect(legalActions(hurt)).toEqual([{ type: 'choose', index: -1 }]);
   });
-  relic('blind_saint', 'no closing; kills give twice the oil', (relics) => {
+  relic('blind_saint', 'no closing, and no oil burnt', (relics) => {
     const s = scene('#####\n#h@.#\n#####', { relics, dir: E, oil: 10 });
     expect(step(s, shutter).ok).toBe(false);
+    const hall = '##########\n#@.......#\n##########';
+    expect([litAt(scene(hall), 7, 1), litAt(scene(hall, { relics }), 7, 1), litAt(scene(hall, { relics }), 8, 1)]).toEqual([false, true, false]);
     expect(legalActions(s)).not.toContainEqual(shutter);
-    expect(play(s, move(W)).s.player.oil).toBe(10 + 2 * KILL_OIL - 1);
+    expect(play(s, move(W)).s.player.oil).toBe(10 + KILL_OIL);
     const closed = scene('###\n#@#\n###', { open: false });
     takeOffer({ s: closed, ev: [], bits: lightBits(closed) }, { id: 'blind_saint', type: 'relic', cost: 0 });
     expect(closed.player.shutterOpen).toBe(true);

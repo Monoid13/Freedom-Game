@@ -3,6 +3,7 @@ import { ECLIPSE_REACH_SQ, ENEMIES } from '../core/index';
 import { type Frame, bearerKey, creatureKey, pillarKey } from './art/atlas';
 import { FLAME_AT, VIEWS } from './art/bearers';
 import { type BoardArt, paintBoard } from './art/board';
+import { roomOf } from './art/rooms';
 import { isBoss } from './art/creatures';
 import { clamp01, lerp, outBack, outCubic } from './easing';
 import { type GL, type Program, QuadBatch, type Target, type TargetFormat, freeTarget, getContext, pickHdr, program, target, texture, uploadCanvas } from './gl';
@@ -40,6 +41,8 @@ interface Layers { flat: QuadBatch; under: QuadBatch; figures: QuadBatch; over: 
 type ItemType = 'actor' | 'ghost' | 'player' | 'brazier' | 'prop' | 'pickup' | 'light';
 interface Item { y: number; type: ItemType; ref: unknown; key: string; x: number; seed: number }
 
+/** How long the light of the last brazier takes to run through the room. */
+const WAVE_MS = 1250;
 const RED: RGB = [0.92, 0.12, 0.05];
 const HELD: RGB = [0.62, 0.68, 0.78];
 const RIM_FLESH: RGB = [0.4, 0.04, 0.025];
@@ -224,10 +227,18 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (scene.boardDirty) {
       scene.boardDirty = false;
       const px = Math.min(quality === 'low' ? 56 : 112, Math.max(48, Math.ceil(layout.tile * css.dpr)));
-      canvasArt = paintBoard(f, px);
+      painting = paintBoard(f, px);
       const same = shown === boardKey(s);
       canvasPx = px;
       return same;
+    }
+    if (painting) {
+      const until = performance.now() + STAGE_MS;
+      do {
+        const { done, value } = painting.next();
+        if (done) { canvasArt = value; painting = null; }
+      } while (painting && performance.now() < until);
+      return shown === boardKey(s);
     }
     if (!canvasArt) return true;
     shown = boardKey(s);
@@ -245,6 +256,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     scene.maskDirty = true;
     return true;
   }
+  let painting: ReturnType<typeof paintBoard> | null = null;
   let canvasArt: BoardArt | null = null;
   let canvasPx = 64;
   /** The floor whose picture is on the GPU. */
@@ -394,6 +406,11 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   };
 
   let pal: StratumPalette = PALETTES.cloister;
+  /** 0..1: how near the Gathering is, and how near death. */
+  let dread = 0;
+  let pain = 0;
+  /** Tint of the room's cold light. */
+  let air: RGB = [1, 1, 1];
 
   /* ---------- stage list ---------- */
 
@@ -904,7 +921,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.uniform1i(p.u('uTaps'), quality === 'high' ? 6 : 3);
     const lift = contrast ? 1.3 : 1;
     const v = scene.inverted;
-    gl.uniform3f(p.u('uAmbient'), lerp(pal.ambient[0], 0.12, v) * lift, lerp(pal.ambient[1], 0.3, v) * lift, lerp(pal.ambient[2], 0.32, v) * lift);
+    gl.uniform3f(p.u('uAmbient'), lerp(pal.ambient[0] * air[0], 0.12, v) * lift, lerp(pal.ambient[1] * air[1], 0.3, v) * lift, lerp(pal.ambient[2] * air[2], 0.32, v) * lift);
     gl.uniform4f(p.u('uFill'), scene.player.x + 0.5, scene.player.y + 0.5, 0.5, 2.6);
     gl.uniform2f(p.u('uBoard'), s.floor.width, s.floor.height);
     gl.uniform1f(p.u('uTime'), time);
@@ -959,6 +976,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   function draw(g: Gpu, s: GameState): void {
     pal = PALETTES[s.floor.stratum];
+    air = roomOf(s.floor).air;
     gatherLights(s, pal);
     stage(s);
     gatherThreats(s);
@@ -1030,6 +1048,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     bindTex(7, g.texSurround);
     gl.uniform1i(b.u('uSurround'), 7);
     gl.uniform1f(b.u('uGlow'), scene.player.flame);
+    const age = scene.wave ? (scene.now - scene.wave.at) / WAVE_MS : 1;
+    gl.uniform4f(b.u('uWave'), scene.wave?.x ?? 0, scene.wave?.y ?? 0, Math.min(1, age), age < 1 ? (scene.reducedMotion ? 0.35 : 1) : 0);
     gl.uniform2f(b.u('uTexel'), 1.2 / (s.floor.width * boardPx), 1.2 / (s.floor.height * boardPx));
     gl.uniform4f(b.u('uScreen'), g.main!.w, g.main!.h, 1 / g.main!.w, 1 / g.main!.h);
     gl.uniform1f(b.u('uPredict'), predictMix);
@@ -1095,10 +1115,13 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.uniform1f(fin.u('uBloomAmt'), 0.34);
     gl.uniform1f(fin.u('uTime'), scene.reducedMotion ? 0 : time);
     gl.uniform1f(fin.u('uGrain'), quality === 'high' ? 0.03 : 0.018);
-    gl.uniform1f(fin.u('uVignette'), 0.38);
+    gl.uniform1f(fin.u('uVignette'), 0.38 + 0.3 * dread);
     gl.uniform1f(fin.u('uFade'), 1);
     const fl = scene.reducedMotion ? 0 : scene.flash * 0.5;
-    gl.uniform3f(fin.u('uFlash'), scene.flashColor[0] * fl, scene.flashColor[1] * fl, scene.flashColor[2] * fl);
+    // One heart left: a slow double beat at the edges, where it covers nothing.
+    const beat = (time % 1.5) / 1.5;
+    const throb = pain * (scene.reducedMotion ? 0.5 : Math.exp(-(((beat - 0.12) / 0.07) ** 2)) + 0.6 * Math.exp(-(((beat - 0.33) / 0.09) ** 2)) + 0.15);
+    gl.uniform3f(fin.u('uFlash'), scene.flashColor[0] * fl + 0.075 * throb, scene.flashColor[1] * fl + 0.004 * throb, scene.flashColor[2] * fl + 0.006 * throb);
     gl.uniform3fv(fin.u('uShadowTint'), pal.gradeShadow as unknown as number[]);
     gl.uniform3fv(fin.u('uLightTint'), pal.gradeLight as unknown as number[]);
     quad(g);
@@ -1175,6 +1198,11 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       scene.update(dt);
       const on = overlay?.preview?.ok && s.phase === 'play' ? 1 : 0;
       predictMix += (on - predictMix) * Math.min(1, dt * 0.016);
+      // The dark leans in during the last turns before the Gathering.
+      const near = s.phase === 'play' && s.floor.gatherIn <= 3 ? (4 - Math.max(1, s.floor.gatherIn)) / 3 : 0;
+      const hurt = s.phase === 'play' && s.player.hp === 1 ? 1 : 0;
+      dread += (near - dread) * Math.min(1, dt * 0.004);
+      pain += (hurt - pain) * Math.min(1, dt * 0.004);
       uploadMask(gpu);
       draw(gpu, s);
     },

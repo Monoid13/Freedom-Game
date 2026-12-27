@@ -6,6 +6,7 @@ import { SOUNDS, type SoundId } from '../audio/sfx';
 import { SCORES } from '../audio/theory';
 import type { MusicScene } from '../audio/index';
 import { paintCell, planSheet } from './art/atlas';
+import { paintIcon } from './art/icon';
 import { createRenderer, createTitleScene } from './index';
 import { hash2 } from './noise';
 import { BEARER_SEED } from './renderer';
@@ -121,7 +122,7 @@ if (page === 'atlas') {
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'width:100vw;height:100vh';
   document.body.append(canvas);
-  const t = createTitleScene(canvas, { quality: q.get('low') ? 'low' : 'high' });
+  const t = createTitleScene(canvas, { quality: q.get('low') ? 'low' : 'high', reducedMotion: !!q.get('still'), scene: (q.get('scene') ?? 'title') as 'title', from: num('from', 0) });
   t.resize(innerWidth, innerHeight, devicePixelRatio);
   Object.assign(lab, { r: t });
   if (!q.get('manual')) { const loop = (ms: number): void => { t.frame(ms); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
@@ -255,6 +256,14 @@ async function measure(seconds: number, fill: (m: Mixer) => void, volumes = { ma
 }
 lab.fix = fixture;
 lab.audio = {
+  /** Mono samples of whatever `fill` plays, for scripts that analyse. */
+  pcm: async (seconds: number, fill: (m: Mixer) => void): Promise<Float32Array> => {
+    const ctx = new OfflineAudioContext(1, seconds * 44100, 44100);
+    const m = new Mixer(ctx);
+    m.setVolumes({ master: 0.8, music: 0.7, sfx: 0.85 }, false);
+    fill(m);
+    return (await ctx.startRendering()).getChannelData(0);
+  },
   sounds: Object.keys(SOUNDS), scenes: Object.keys(SCORES),
   sound: (id: SoundId, count = 1) => measure(/(Rise|Descend|Death|mourn)/.test(id) || id === 'death' || id === 'victory' || id === 'toll' ? 10 : 6, (m) => m.play(id, 0.05, 0, count)),
   music: (scene: MusicScene, level: number, seconds = 40) => measure(seconds, (m) => m.piece(scene, 0, level).run(seconds, 0)),
@@ -263,4 +272,5 @@ lab.audio = {
     ['hurt', 'crash', 'sunDeath', 'toll', 'wrath', 'swing', 'ignite', 'stairs', 'crumble'].forEach((id) => m.play(id as SoundId, 3, 0, 3));
   }, { master: 1, music: 1, sfx: 1 }),
 };
+lab.icon = (px: number, bleed: boolean): string => paintIcon(px, bleed).toDataURL('image/png');
 lab.labReady = true;

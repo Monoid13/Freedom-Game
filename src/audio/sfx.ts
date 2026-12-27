@@ -117,11 +117,11 @@ export const wetOf = (id: SoundId): number => (id.startsWith('ui_') || MINOR.has
 /** Trim per sound in dB, set by measuring each one offline against a target peak (hurt -8, blade -16, feet -23 dBFS). */
 export const TRIM: Record<SoundId, number> = {
   step: 6, splash: 10, turn: 14, open: 14, close: 6, slash: 16, cut: 8, grind: 8, bump: 6, crash: 6, fall: 5, dissolve: 7, crumble:
-  6, scuttle: 19, heavy: 2, flutter: 12, windup: 11, swing: 6, chant: 5, freeze: 15, wake: 21, spawn: 6, hurt: 5, heal: 6, oil: 2,
-  lowOil: 14, lampOut: 6, ash: 10, ignite: 6, snuff: 7, stairs: 6, pickup: 8, treasure: 6, tool: 12, flare: 10, fade: 13, gather: 6,
+  6, scuttle: 19, heavy: 2, flutter: 12, windup: 13, swing: 8, chant: 10.5, freeze: 15, wake: 21, spawn: 8.5, hurt: 5, heal: 6, oil: 2,
+  lowOil: 14, lampOut: 9, ash: 10, ignite: 6, snuff: 7, stairs: 7.5, pickup: 8, treasure: 6, tool: 12, flare: 10, fade: 13, gather: 10.5,
   relic: 10, toll: 3, raise: 6, wrath: 3, tideHigh: 4, tideLow: 3, omen: 5, sextonRise: 2, saintsDescend: 3, sunRise: 0, sextonDeath: 4, saintDeath: 4,
   sunDeath: 0, mourn: 3, turning: 7, death: 3, victory: 2, chime: 6, enter: 4,
-  deny: 8, ui_deny: 8, ui_hover: 11, ui_click: 9, ui_back: 10, ui_open: 8, ui_boon: 5,
+  deny: 13, ui_deny: 13, ui_hover: 11, ui_click: 9, ui_back: 10, ui_open: 8, ui_boon: 5,
 };
 
 type Play = (k: Kit, o: AudioNode, t: number, count: number) => void;
@@ -130,8 +130,11 @@ const chord = (k: Kit, o: AudioNode, t: number, notes: readonly number[], gap: n
   notes.forEach((n, i) => bell(k, o, t + i * gap, hz(n), gain, decay, 5));
 
 const refuse: Play = (k, o, t) => {
-  tone(k, o, t, hz(45), { type: 'triangle', gain: 0.13, decay: 0.09 });
-  tone(k, o, t + 0.07, hz(44), { type: 'triangle', gain: 0.11, decay: 0.11 });
+  // Two dry knocks on wood, going down.
+  for (const [at, m] of [[0, 57], [0.075, 56]] as const) {
+    tone(k, o, t + at, hz(m), { type: 'triangle', gain: 0.13, decay: 0.09 });
+    hiss(k, o, t + at, { freq: 1300, q: 2.2, gain: 0.12, decay: 0.035 });
+  }
 };
 
 /** Tuned parts ring in D, so effects sit inside the music instead of on top of it. */
@@ -181,10 +184,12 @@ export const SOUNDS: Record<SoundId, Play> = {
     // A second that wants to resolve and is not allowed to.
     tone(k, o, t, hz(57), { type: 'sawtooth', gain: 0.06, attack: 0.09, decay: 0.32, lowpass: 1100 });
     tone(k, o, t, hz(58), { type: 'sawtooth', gain: 0.05, attack: 0.12, decay: 0.3, lowpass: 1100 });
+    // The same rub an octave up, thin and bright, where the music leaves room.
+    for (const m of [81, 82]) tone(k, o, t + 0.02, hz(m), { type: 'sawtooth', gain: 0.032, attack: 0.08, decay: 0.28, lowpass: 3200 });
     if (n > 1) tone(k, o, t, hz(51), { type: 'sawtooth', gain: 0.05, attack: 0.09, decay: 0.34, lowpass: 800 });
   },
   swing: (k, o, t) => { hiss(k, o, t, { freq: 340, to: 1500, q: 1, gain: 0.26, attack: 0.05, decay: 0.12 }); thump(k, o, t + 0.075, 62, 0.28, 0.18); },
-  chant: (k, o, t) => { for (const m of [62, 63, 69]) choir(k, o, t, m, 0.09, 0.32); hiss(k, o, t + 0.06, { freq: 800, to: 2600, q: 0.8, gain: 0.11, attack: 0.05, decay: 0.2 }); },
+  chant: (k, o, t) => { for (const m of [62, 63, 69]) choir(k, o, t, m, 0.09, 0.32); hiss(k, o, t + 0.04, { freq: 1100, to: 3000, q: 1.6, gain: 0.26, attack: 0.05, decay: 0.2 }); },
   freeze: (k, o, t, n) => { crackle(k, o, t, { count: 4 + Math.min(4, n), span: 0.16, freq: 2100, gain: 0.17 }); tone(k, o, t + 0.02, hz(86), { to: hz(81), bend: 0.12, gain: 0.028, decay: 0.24 }); },
   wake: (k, o, t, n) => {
     crackle(k, o, t, { count: 6 + Math.min(4, n), span: 0.18, freq: 1000, gain: 0.26 });
@@ -202,7 +207,7 @@ export const SOUNDS: Record<SoundId, Play> = {
   lowOil: (k, o, t) => { hiss(k, o, t, { freq: 3400, q: 1.6, gain: 0.07, decay: 0.05 }); hiss(k, o, t + 0.09, { freq: 2700, q: 1.6, gain: 0.05, decay: 0.05 }); tone(k, o, t, hz(81), { gain: 0.022, decay: 0.12 }); },
   lampOut: (k, o, t) => {
     crackle(k, o, t, { count: 6, span: 0.24, freq: 3000, gain: 0.2 });
-    hiss(k, o, t + 0.16, { freq: 1700, to: 180, q: 0.7, gain: 0.25, attack: 0.02, decay: 0.7 });
+    hiss(k, o, t + 0.16, { freq: 2300, to: 300, q: 0.9, gain: 0.42, attack: 0.02, decay: 0.7 });
     bell(k, o, t + 0.2, hz(45), 0.24, 2.6);
   },
   ash: (k, o, t) => tone(k, o, t + 0.04, hz(86), { gain: 0.035, decay: 0.3 }),
@@ -226,7 +231,10 @@ export const SOUNDS: Record<SoundId, Play> = {
   gather: (k, o, t) => {
     // A horn from under the floor.
     for (const [m, g] of [[38, 0.16], [39, 0.075], [45, 0.09]] as const) tone(k, o, t, hz(m), { type: 'sawtooth', gain: g, attack: 0.32, decay: 1.5, lowpass: 420 });
+    // Its breath, high enough to be heard over any music.
+    for (const [m, g] of [[62, 0.05], [63, 0.03], [69, 0.035]] as const) tone(k, o, t + 0.05, hz(m), { type: 'sawtooth', gain: g, attack: 0.36, decay: 1.3, lowpass: 2400 });
     hiss(k, o, t, { freq: 180, q: 0.8, gain: 0.16, attack: 0.4, decay: 1 });
+    hiss(k, o, t + 0.1, { freq: 1500, q: 1.2, gain: 0.07, attack: 0.4, decay: 0.8 });
   },
   relic: (k, o, t) => chord(k, o, t, [81, 86], 0.05, 0.065, 0.9),
   toll: (k, o, t) => { bell(k, o, t, hz(38), 0.62, 4.5); thump(k, o, t, 48, 0.3, 0.3); },
@@ -310,7 +318,7 @@ export const SOUNDS: Record<SoundId, Play> = {
     tone(k, o, t + 0.2, hz(26), { gain: 0.3, attack: 0.2, decay: 2.4 });
   },
   victory: (k, o, t) => { chord(k, o, t, [62, 66, 69, 74, 78, 81], 0.13, 0.17, 3.6); for (const m of [50, 57, 62, 66]) choir(k, o, t + 0.2, m, 0.09, 2.4); },
-  chime: (k, o, t) => chord(k, o, t + 0.05, [69, 74], 0.1, 0.12, 1.6),
+  chime: (k, o, t) => chord(k, o, t + 0.05, [81, 86], 0.1, 0.14, 1.6),
   enter: (k, o, t) => { thump(k, o, t, 40, 0.36, 0.6); hiss(k, o, t, { type: 'lowpass', freq: 300, q: 1, gain: 0.2, attack: 0.15, decay: 1 }); bell(k, o, t + 0.12, hz(50), 0.2, 2.8, 6); },
   deny: refuse,
   ui_deny: refuse,
