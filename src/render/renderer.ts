@@ -142,8 +142,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   function ensureAtlas(g: Gpu): void {
     const want = wantedAtlasScale();
-    // Never shrink while playing: repainting costs more than the texels.
-    if (atlas && (atlasScale === want || (quality !== 'low' && atlasScale > want))) return;
+    // Never shrink while playing: repainting costs a visible hitch, spare texels cost nothing.
+    if (atlas && atlasScale >= want) return;
     atlas = buildAtlas(want);
     atlasScale = want;
     uploadAtlas(g, atlas);
@@ -913,8 +913,6 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         }
         sizeDirty = true;
         scene.boardDirty = true;
-        atlas = null;
-        clearFrames();
       }
       applyDensity();
     },
