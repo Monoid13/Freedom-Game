@@ -1,10 +1,11 @@
 /** Every full screen that is not the board. Each function returns a fresh element; none of them holds game state. */
-import { ENEMIES, LANTERNS, OMENS, RELICS, TOOLS, VIGILS } from '../core/index';
+import { ENEMIES, LANTERNS, OMENS, RELICS, STATIONS, TOOLS, VIGILS } from '../core/index';
 import type { EnemyKind, GameState, LanternId, Offer } from '../core/index';
 import { dailyLantern, shareText } from '../app/daily';
 import { DEEDS, deedFor, hasLantern, isDone, lockedIds, topVigil, type Deed } from '../app/deeds';
 import { LANTERN_IDS, type Profile, type RunKind, type RunRecord, type Settings } from '../app/profile';
 import { cap, nameOf, plural } from '../app/telling';
+import { bind, canBind, capOf, COMMAND_IDS, COMMANDS, keyFor, type CommandId, type KeyChoice } from '../app/input';
 import { fill, h, setText } from './dom';
 import { hasIcon, icon, rule } from './icons';
 import { ENDINGS, INSCRIPTIONS, PREMISE, RULES, STRATA, type Inscription } from './story';
@@ -27,7 +28,7 @@ function sheet(title: string, cls: string, body: (Node | null)[], close?: () => 
 
 export function titleView(o: {
   resume: { floor: number; lantern: LanternId } | null; daily: { day: string; best: number | null }; notice: string | null;
-  go: (to: 'resume' | 'new' | 'daily' | 'tutorial' | 'codex' | 'records' | 'settings' | 'credits') => void;
+  go: (to: 'resume' | 'new' | 'daily' | 'tutorial' | 'stations' | 'codex' | 'records' | 'settings' | 'credits') => void;
 }): HTMLElement {
   const r = o.resume;
   return h('section', { class: 'screen title', 'aria-labelledby': 'game-name' },
@@ -38,8 +39,7 @@ export function titleView(o: {
       r ? button('Continue', () => o.go('resume'), 'primary', `Floor ${r.floor}, ${LANTERNS[r.lantern].name}`) : null,
       button(r ? 'New descent' : 'Descend', () => o.go('new'), r ? '' : 'primary'),
       button('Daily descent', () => o.go('daily'), '', o.daily.best === null ? o.daily.day : `Best today: ${o.daily.best}`),
-      button('Lessons', () => o.go('tutorial')),
-      h('div', { class: 'title-row' }, button('Codex', () => o.go('codex'), 'minor'), button('Ledger', () => o.go('records'), 'minor'),
+      h('div', { class: 'title-row' }, button('Lessons', () => o.go('tutorial'), 'minor'), button('Stations', () => o.go('stations'), 'minor'), button('Codex', () => o.go('codex'), 'minor'), button('Ledger', () => o.go('records'), 'minor'),
         button('Settings', () => o.go('settings'), 'minor'), button('Credits', () => o.go('credits'), 'minor'))),
     o.notice ? h('p', { class: 'notice', role: 'status' }, o.notice) : null);
 }
@@ -50,6 +50,45 @@ export const offerView = (yes: () => void, no: () => void): HTMLElement =>
     h('p', {}, 'Five short lessons teach the one rule everything here obeys. They take about three minutes, and you can leave them at any time.'),
     h('div', { class: 'row' }, button('Take the lessons', yes, 'primary'), button('Skip them', no)),
   ]);
+
+// ---------------------------------------------------------------- stations
+
+const DEPTHS = ['cloister', 'cistern', 'undersun'] as const;
+export function stationsView(o: { best: Record<string, number>; start: (index: number) => void; back: () => void }): HTMLElement {
+  const next = STATIONS.findIndex((_, i) => o.best[i] === undefined);
+  const card = (i: number): HTMLElement => {
+    const s = STATIONS[i]!;
+    const best = o.best[i];
+    const perfect = best !== undefined && best <= s.par;
+    const said = best === undefined ? `Not yet solved. It can be done in ${s.par}.` : perfect ? `Solved in ${best}, as few as it can be done in.` : `Solved in ${best}. It can be done in ${s.par}.`;
+    return h('button', { type: 'button', class: `station ${best === undefined ? '' : 'done'} ${i === next ? 'next' : ''}`, 'aria-label': `${i + 1}. ${s.title}. ${said}`, title: said, onclick: () => o.start(i) },
+      h('span', { class: 'num' }, String(i + 1)), h('strong', {}, s.title),
+      h('small', {}, best === undefined ? `par ${s.par}` : [icon(perfect ? 'star' : 'check'), `${best} of ${s.par}`]));
+  };
+  const done = Object.keys(o.best).length;
+  return sheet('The Stations', 'stations', [
+    h('p', { class: 'lead' }, 'Small rooms with one answer each. Nothing is left to chance, and anything can be taken back.'),
+    h('p', { class: 'hint' }, `${done} of ${STATIONS.length} solved. Par is the fewest actions a station can be done in.`),
+    ...DEPTHS.map((d, n) => h('section', {}, h('h2', {}, STRATA[d].name), h('div', { class: 'station-grid' }, STATIONS.slice(n * 8, n * 8 + 8).map((_, i) => card(n * 8 + i))))),
+    h('div', { class: 'row' }, button('Back', o.back)),
+  ], o.back);
+}
+
+export function solvedView(o: { index: number; actions: number; before: number | null; next: () => void; again: () => void; all: () => void }): HTMLElement {
+  const { title, par } = STATIONS[o.index]!;
+  const last = o.index === STATIONS.length - 1;
+  const best = o.before === null ? '' : o.actions < o.before ? ` Your best before was ${o.before}.` : o.actions > o.before ? ` Your best is ${o.before}.` : '';
+  return sheet(title, 'solved', [
+    h('p', { class: 'lead' }, o.actions <= par ? `Solved in ${o.actions}. It cannot be done in fewer.` : `Solved in ${o.actions}. It can be done in ${par}.`),
+    best ? h('p', { class: 'hint' }, best.trim()) : null,
+    h('div', { class: 'row' }, last ? null : button('Next station', o.next, 'primary'), button('Again', o.again, last ? 'primary' : ''), button('All stations', o.all)),
+  ]);
+}
+
+export const fallenView = (o: { undo: () => void; again: () => void; all: () => void }): HTMLElement => sheet('You fall', 'fallen', [
+  h('p', { class: 'lead' }, 'One blow is enough here. Take back the last action, or as many as you like.'),
+  h('div', { class: 'row' }, button('Undo', o.undo, 'primary'), button('Start again', o.again), button('All stations', o.all)),
+]);
 
 // ---------------------------------------------------------------- lantern select
 
@@ -163,20 +202,22 @@ const carving = (i: Inscription): HTMLElement =>
 
 // ---------------------------------------------------------------- pause, confirm
 
-export const pauseView = (o: { state: GameState; kind: RunKind; go: (to: 'back' | 'settings' | 'codex' | 'leave' | 'quit') => void }): HTMLElement =>
+export const pauseView = (o: { state: GameState; kind: RunKind; keys: KeyChoice; go: (to: 'back' | 'settings' | 'codex' | 'leave' | 'quit' | 'restart' | 'stations') => void }): HTMLElement =>
   sheet('Paused', 'pause', [
-    h('p', { class: 'hint' }, o.kind === 'tutorial' ? 'Lessons' : `Seed ${o.state.seed}. Floor ${o.state.floor.index}, ${plural(o.state.stats.turns, 'turn')}, ${plural(o.state.stats.kills, 'kill')}.`),
+    h('p', { class: 'hint' }, o.kind === 'tutorial' ? 'Lessons' : o.kind === 'station' ? `Station ${o.state.station! + 1}, ${STATIONS[o.state.station!]!.title}` : `Seed ${o.state.seed}. Floor ${o.state.floor.index}, ${plural(o.state.stats.turns, 'turn')}, ${plural(o.state.stats.kills, 'kill')}.`),
     h('div', { class: 'stack' },
       button('Return', () => o.go('back'), 'primary'), button('Codex', () => o.go('codex')), button('Settings', () => o.go('settings')),
-      o.kind === 'tutorial' ? null : button('Save and leave', () => o.go('leave')), button(o.kind === 'tutorial' ? 'End the lessons' : 'Abandon this descent', () => o.go('quit'), 'danger')),
-    controls(),
+      o.kind === 'station' ? [button('Start again', () => o.go('restart')), button('All stations', () => o.go('stations'))]
+        : [o.kind === 'tutorial' ? null : button('Save and leave', () => o.go('leave')), button(o.kind === 'tutorial' ? 'End the lessons' : 'Abandon this descent', () => o.go('quit'), 'danger')]),
+    controls(o.keys),
   ], () => o.go('back'));
 
-function controls(): HTMLElement {
+function controls(keys: KeyChoice): HTMLElement {
+  const k = (...ids: CommandId[]): string => ids.map((id) => keyFor(keys, id).label).join(' ');
   const rows: [string, string][] = [
-    ['Arrows or WASD', 'Step, strike, shove, light'], ['Shift + direction', 'Turn in place'], ['F', 'Shutter'], ['Space', 'Wait'],
-    ['1 2 3', 'Tools'], ['X', 'Look around'], ['Click', 'Act, or walk there'], ['Right click', 'Turn towards'],
-    ['Swipe or tap', 'Act'], ['Hold', 'Inspect'], ['Pad: A, X, B', 'Confirm or wait, shutter, back'], ['Pad: LB, Y, RB', 'Turn, look, next tool'],
+    [`Arrows, or ${k('north', 'west', 'south', 'east')}`, 'Step, strike, shove, light'], [`Shift or ${k('turn')}, then a direction`, 'Turn in place'], [k('shutter'), 'Shutter'], [k('wait'), 'Wait'],
+    [k('tool1', 'tool2', 'tool3'), 'Tools'], [k('look'), 'Look around'], [`${k('undo')}, ${k('restart')}`, 'Undo, start again (stations)'], ['Click', 'Act, or walk there'], ['Right click', 'Turn towards'],
+    ['Swipe or tap', 'Act'], ['Hold', 'Inspect'], ['Pad: A, X, B', 'Confirm or wait, shutter, back'], ['Pad: LB, Y, RB', 'Turn, look, next tool'], ['Pad: Back', 'Undo (stations)'],
   ];
   return h('details', { class: 'controls' }, h('summary', {}, 'Controls'), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 }
@@ -186,7 +227,7 @@ export const confirmView = (o: { title: string; text: string; yes: string; no: s
 
 // ---------------------------------------------------------------- settings
 
-export function settingsView(o: { settings: Settings; durable: boolean; change: (patch: Partial<Settings>) => void; erase: () => void; back: () => void }): HTMLElement {
+export function settingsView(o: { settings: Settings; durable: boolean; change: (patch: Partial<Settings>) => void; erase: () => void; keys: () => void; back: () => void }): HTMLElement {
   const s = o.settings;
   const slider = (label: string, key: 'master' | 'music' | 'sfx' | 'textScale', min: number, max: number, step: number): HTMLElement => {
     const show = (v: number): string => `${Math.round(v * 100)}%`;
@@ -195,7 +236,7 @@ export function settingsView(o: { settings: Settings; durable: boolean; change: 
     input.addEventListener('input', () => { const v = Number(input.value); setText(out, show(v)); o.change({ [key]: v }); });
     return h('div', { class: 'setting' }, h('label', { for: `set-${key}` }, label), input, out);
   };
-  const toggle = (label: string, key: 'contrast' | 'previewFirst' | 'confirmLast', note: string): HTMLElement => {
+  const toggle = (label: string, key: 'contrast' | 'previewFirst' | 'confirmLast' | 'hints', note: string): HTMLElement => {
     const el = h('button', { type: 'button', role: 'switch', class: 'switch', id: `set-${key}`, 'aria-checked': String(s[key]), 'aria-describedby': `note-${key}` }, h('i'));
     let on = s[key];
     el.addEventListener('click', () => { on = !on; el.setAttribute('aria-checked', String(on)); o.change({ [key]: on }); });
@@ -216,10 +257,55 @@ export function settingsView(o: { settings: Settings; durable: boolean; change: 
     choice('Detail', 'quality', [['auto', 'Automatic'], ['high', 'High'], ['low', 'Low']]),
     h('h2', {}, 'Play'), toggle('Ask before a fatal move', 'confirmLast', 'When an action is certain to cost your last heart, it needs a second press.'),
     toggle('Show, then act', 'previewFirst', 'The first press shows what will happen. The second press does it.'),
+    toggle('Hints', 'hints', 'A short word the first time something new appears.'),
+    h('div', { class: 'setting erase' }, h('span', {}, 'Keys', h('small', {}, 'Put any command on another key.')), button('Change keys', o.keys)),
     choice('Direction pad', 'pad', [['auto', 'On touch'], ['show', 'Always'], ['hide', 'Never']]),
     h('div', { class: 'setting erase' }, h('span', {}, 'Saved progress', h('small', {}, 'Lanterns, deeds, codex and ledger, kept in this browser.')), button('Erase all progress', o.erase, 'danger')),
     o.durable ? null : h('p', { class: 'notice' }, 'This browser is not letting the game save. Progress will be lost when the page closes.'),
     h('div', { class: 'row' }, button('Done', o.back, 'primary')),
+  ], o.back);
+}
+
+export function keysView(o: { keys: KeyChoice; change: (keys: KeyChoice) => void; back: () => void }): HTMLElement {
+  let { keys } = o;
+  let open: CommandId | null = null;
+  const said = h('p', { class: 'hint', role: 'status' });
+  const caps = new Map<CommandId, HTMLButtonElement>();
+  const show = (): void => {
+    for (const [id, el] of caps) {
+      const { label } = keyFor(keys, id);
+      setText(el, id === open ? 'Press a key' : label);
+      el.classList.toggle('listening', id === open);
+      el.setAttribute('aria-label', `${COMMANDS[id].name}: ${id === open ? 'press a key' : label}`);
+    }
+  };
+  const set = (next: KeyChoice): void => { keys = next; o.change(keys); };
+  const list = h('dl', { class: 'keys' }, COMMAND_IDS.map((id) => {
+    const el = h('button', { type: 'button', class: 'keycap', onclick: () => { open = open === id ? null : id; setText(said, open ? 'Press the new key, or Escape to leave it as it is.' : ''); show(); } });
+    el.addEventListener('blur', () => { if (open === id) { open = null; show(); } });
+    caps.set(id, el);
+    return [h('dt', {}, COMMANDS[id].name), h('dd', {}, el)];
+  }));
+  // While a key is awaited it must reach nothing else: not the menu, not the button itself.
+  list.addEventListener('keydown', (e) => {
+    if (!open || e.repeat) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = open;
+    if (e.code === 'Escape') { open = null; setText(said, ''); show(); return; }
+    if (/^(Shift|Control|Alt|Meta)/.test(e.code)) return;
+    if (!canBind(e)) { setText(said, 'That key is taken by the game or the browser. Try another.'); return; }
+    const other = COMMAND_IDS.find((c) => c !== id && keyFor(keys, c).code === e.code);
+    open = null;
+    set(bind(keys, id, capOf(e)));
+    setText(said, other ? `${COMMANDS[other].name} had that key and is now on ${keyFor(keys, other).label}.` : `${COMMANDS[id].name} is on ${keyFor(keys, id).label}.`);
+    show();
+  });
+  list.addEventListener('keyup', (e) => { if (e.code === 'Space' && said.textContent) e.preventDefault(); });
+  show();
+  return sheet('Keys', 'keyboard', [
+    h('p', { class: 'hint' }, 'Choose a command, then press its new key. The arrows, Enter, Escape, and Shift with a direction always work.'), list, said,
+    h('div', { class: 'row' }, button('Done', o.back, 'primary'), button('As they were', () => { open = null; set({}); setText(said, 'Every key is back where it began.'); show(); })),
   ], o.back);
 }
 

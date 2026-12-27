@@ -27,6 +27,8 @@ export interface PlayHost {
   /** Something was chosen and the choice stays open. */
   chooseAgain(): void;
   music(): void;
+  /** Begin this station again. */
+  restart(): void;
 }
 
 export class Play {
@@ -97,7 +99,8 @@ export class Play {
     }
     const key = JSON.stringify(action);
     const { settings } = this.session.profile;
-    const ask = (settings.confirmLast && f.fatal) || settings.previewFirst;
+    // Nothing is at stake where every action can be taken back.
+    const ask = (settings.confirmLast && f.fatal && s.station === null) || settings.previewFirst;
     if (ask && this.armed !== key) {
       this.armed = key;
       const hint = f.fatal ? 'This costs your last heart. Press again to do it anyway.' : 'Press again to do it.';
@@ -128,6 +131,7 @@ export class Play {
     if (fall?.type === 'enemyDeath' && !state.enemies.length) lines.push(BOSS_LINES[fall.kind]!.fall);
     if (again) lines.push('The lesson begins again.');
     const log = newFloor && !again ? [] : [...run.log, ...lines].slice(-40);
+    session.remember(before);
     session.run = { ...run, state, floorDamage: newFloor ? 0 : run.floorDamage + lost, log };
     session.persist();
     session.meet(state);
@@ -158,8 +162,8 @@ export class Play {
     if (before.phase !== 'play') { this.leaveBoard(); return; }
     // Leaving the board: let the last turn be seen first. Coming from a menu: at once.
     this.pendingPhase = true;
-    const { phase, tutorial } = this.state;
-    const look = tutorial || (phase !== 'won' && phase !== 'dead') ? 0 : LAST_LOOK[phase];
+    const { phase, tutorial, station } = this.state;
+    const look = station !== null ? 450 : tutorial || (phase !== 'won' && phase !== 'dead') ? 0 : LAST_LOOK[phase];
     this.lookUntil = performance.now() + (this.stage.reduced ? look / 3 : look);
   }
   private leaveBoard(): void { this.pendingPhase = false; this.host.enterPhase(); }
@@ -173,7 +177,7 @@ export class Play {
 
   floorBanner(): void {
     const s = this.state;
-    if (s.tutorial) return;
+    if (s.tutorial || s.station !== null) return;
     const boss = s.floor.boss ? s.enemies.find((e) => e.kind in BOSS_LINES) : undefined;
     const first = (s.floor.index - 1) % 4 === 0;
     const st = STRATA[s.floor.stratum];
@@ -195,6 +199,8 @@ export class Play {
       case 'dir': this.direction(i.dir, i.turn || this.turning); break;
       case 'shutter': this.act({ type: 'shutter' }); break;
       case 'wait': this.act(WAIT); break;
+      case 'undo': this.undo(); break;
+      case 'restart': if (this.state.station !== null) this.host.restart(); break;
       case 'turnMode': this.turning = !this.turning; this.refresh(); break;
       case 'look': this.aim = null; this.lookAt = this.lookAt ? null : { x: player.x, y: player.y }; this.refresh(); break;
       case 'tool': this.useTool(i.slot); break;
@@ -314,6 +320,19 @@ export class Play {
     this.hud.announce(why);
   }
 
+  /** Stations only: one action back, as often as there are actions. */
+  undo(): void {
+    if (this.state.station === null) return;
+    const state = this.session.undo();
+    if (!state) { this.audio.ui('deny'); return; }
+    this.clear();
+    this.audio.ui('back');
+    this.stage.reset(state);
+    this.hud.log([]);
+    this.hud.announce('One action taken back.');
+    this.refresh();
+  }
+
   // ------------------------------------------------------------ pointer, already translated to tiles
 
   private get live(): boolean { return !!this.session.run && this.host.playing(); }
@@ -377,7 +396,7 @@ export class Play {
     const s = this.state;
     const hover = stage.touched ? null : this.hover;
     hud.update(s);
-    hud.mode({ turn: this.turning, look: !!this.lookAt, tool: this.aim?.slot ?? null });
+    hud.mode({ turn: this.turning, look: !!this.lookAt, tool: this.aim?.slot ?? null, undo: this.session.canUndo });
     if (s.phase !== 'play') { stage.overlay(null); return; }
 
     if (this.aim) {

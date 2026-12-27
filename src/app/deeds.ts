@@ -44,7 +44,7 @@ export const news = (p: Profile): Deed[] => DEEDS.filter((d) => isDone(d, p) && 
 
 /** Fold one turn into the lifetime totals. */
 export function tally(p: Profile, before: GameState, events: readonly GameEvent[], floorDamage: number): Profile {
-  if (before.tutorial) return p;
+  if (before.tutorial || before.station !== null) return p;
   let next = p;
   const edit = (): Profile => (next === p ? (next = { ...p, totals: { ...p.totals }, killsByKind: { ...p.killsByKind }, feats: [...p.feats] }) : next);
   const addFeat = (id: string): void => { if (!next.feats.includes(id)) edit().feats.push(id); };

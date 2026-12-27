@@ -33,6 +33,8 @@ export class App {
   private pad = new PadReader();
   private returnFocus: (HTMLElement | null)[] = [];
   private outcome: Outcome | null = null;
+  /** Fewest actions the station just solved had taken before. */
+  private bestBefore: number | null = null;
   private confirmBox: { title: string; text: string; yes: string; no: string; then: (yes: boolean) => void } | null = null;
   private dead = false;
 
@@ -51,6 +53,7 @@ export class App {
       enterPhase: () => this.enterPhase(),
       chooseAgain: () => this.show(),
       music: () => this.music(),
+      restart: () => this.beginStation(this.state!.station!),
     });
     this.applySettings();
     this.listen();
@@ -74,7 +77,11 @@ export class App {
 
   // ------------------------------------------------------------ screens
 
-  private go(to: Screen): void { this.stack = go(this.stack, to); this.returnFocus = []; this.show(); }
+  private go(to: Screen): void {
+    this.stack = go(this.stack, to);
+    this.returnFocus = [];
+    this.show();
+  }
   private open(to: Screen): void {
     this.returnFocus.push(document.activeElement as HTMLElement | null);
     this.stack = open(this.stack, to);
@@ -147,11 +154,24 @@ export class App {
         },
         back: () => this.go('title'),
       });
+      case 'stations': return views.stationsView({ best: this.session.profile.stations, start: (i) => this.beginStation(i), back: () => this.go('title') });
+      case 'solved': {
+        const { station, stats } = this.state!;
+        return views.solvedView({
+          index: station!, actions: stats.turns, before: this.bestBefore,
+          next: () => this.beginStation(station! + 1), again: () => this.beginStation(station!), all: () => this.leaveStation(),
+        });
+      }
+      case 'fallen': return views.fallenView({ undo: () => { this.close(); this.play.undo(); }, again: () => this.beginStation(this.state!.station!), all: () => this.leaveStation() });
+      case 'keys': return views.keysView({
+        keys: this.session.profile.settings.keys, back: () => this.close(),
+        change: (keys) => { this.session.save({ settings: { ...this.session.profile.settings, keys } }); this.applySettings(); this.audio.ui('click'); },
+      });
       case 'boon': case 'path': case 'shrine': return this.choice();
       case 'summary': return this.outcome && this.summary(this.outcome);
-      case 'pause': return views.pauseView({ state: this.state!, kind: this.session.run!.kind, go: (to) => this.fromPause(to) });
+      case 'pause': return views.pauseView({ state: this.state!, kind: this.session.run!.kind, keys: this.session.profile.settings.keys, go: (to) => this.fromPause(to) });
       case 'settings': return views.settingsView({
-        settings: this.session.profile.settings, durable: this.session.durable, back: () => this.close(),
+        settings: this.session.profile.settings, durable: this.session.durable, back: () => this.close(), keys: () => this.open('keys'),
         change: (patch) => {
           this.session.save({ settings: { ...this.session.profile.settings, ...patch } });
           this.applySettings();
@@ -176,10 +196,11 @@ export class App {
     this.open('confirm');
   }
 
-  private fromTitle(to: 'resume' | 'new' | 'daily' | 'tutorial' | 'codex' | 'records' | 'settings' | 'credits'): void {
+  private fromTitle(to: 'resume' | 'new' | 'daily' | 'tutorial' | 'stations' | 'codex' | 'records' | 'settings' | 'credits'): void {
     this.audio.ui('click');
     if (to === 'codex' || to === 'records' || to === 'settings' || to === 'credits') { this.open(to); return; }
     if (to === 'resume') { this.resume(); return; }
+    if (to === 'stations') { this.go('stations'); return; }
     const start = (): void => {
       if (to === 'tutorial') this.begin('tutorial', 'hooded', 0, 'lessons');
       else if (to === 'daily') { const day = utcDay(new Date()); this.begin('daily', dailyLantern(day), 0, dailySeed(day), day); }
@@ -196,10 +217,12 @@ export class App {
   }
   private chooseLantern(): void { this.session.lastVigil = Math.min(this.session.lastVigil, topVigil(this.session.profile)); this.go('lantern'); }
 
-  private fromPause(to: 'back' | 'settings' | 'codex' | 'leave' | 'quit'): void {
+  private fromPause(to: 'back' | 'settings' | 'codex' | 'leave' | 'quit' | 'restart' | 'stations'): void {
     if (to === 'back') this.close();
     else if (to === 'settings' || to === 'codex') this.open(to);
     else if (to === 'leave') this.go('title');
+    else if (to === 'restart') this.beginStation(this.state!.station!);
+    else if (to === 'stations') this.leaveStation();
     else if (this.session.run?.kind === 'tutorial') this.endLessons(false);
     else this.ask({ title: 'Abandon this descent?', text: 'It will be entered in the ledger as it stands. You cannot come back to it.', yes: 'Abandon', no: 'Go on' }, (yes) => {
       this.close();
@@ -239,13 +262,35 @@ export class App {
   }
 
   private endLessons(done: boolean): void {
-    this.session.endLessons(done);
+    this.session.endAside(done);
     this.go('title');
   }
 
+  private beginStation(index: number): void {
+    const events = this.session.beginStation(index);
+    const state = this.state!;
+    this.outcome = null;
+    this.play.clear();
+    this.go('play');
+    this.stage.reset(state);
+    this.audio.onEvents(events, state);
+    this.play.refresh();
+    this.stage.layout();
+    this.hud.log([]);
+  }
+  private leaveStation(): void {
+    this.session.endAside();
+    this.go('stations');
+  }
+
   private enterPhase(): void {
-    const { phase, tutorial } = this.state!;
+    const { phase, tutorial, station } = this.state!;
     const over = phase === 'won' || phase === 'dead';
+    if (station !== null) {
+      if (phase === 'won') { this.bestBefore = this.session.solve(); this.audio.ui('boon'); }
+      this.open(phase === 'won' ? 'solved' : 'fallen');
+      return;
+    }
     if (tutorial && over) {
       if (phase === 'dead') { this.begin('tutorial', 'hooded', 0, 'lessons'); return; }
       this.session.notice = 'The lessons are done. The rest you learn by going down.';
@@ -298,7 +343,7 @@ export class App {
   }
 
   private key(e: KeyboardEvent): void {
-    const intent = keyIntent(e);
+    const intent = keyIntent(e, this.session.profile.settings.keys);
     if (!intent) return;
     this.audio.unlock();
     this.play.forgetPointer();
@@ -319,6 +364,7 @@ export class App {
       if (!e.repeat) this.menuIntent(intent);
       return;
     }
+    if ((intent.type === 'undo' || intent.type === 'restart') && !e.repeat) { this.menuIntent(intent); return; }
     if (intent.type !== 'dir' || typing && (intent.dir === 1 || intent.dir === 3 || !e.code.startsWith('Arrow'))) return;
     if (el instanceof HTMLInputElement && el.type === 'range' && (intent.dir === 1 || intent.dir === 3)) {
       if (e.code.startsWith('Arrow')) return;
@@ -334,6 +380,8 @@ export class App {
 
   private menuIntent(i: Intent): void {
     const layer = this.layers.lastElementChild;
+    if (i.type === 'undo' && this.screen === 'fallen') { this.close(); this.play.undo(); return; }
+    if (i.type === 'restart' && (this.screen === 'fallen' || this.screen === 'solved')) { this.beginStation(this.state!.station!); return; }
     if (i.type === 'dir' && layer) {
       const d = [[0, -1], [1, 0], [0, 1], [-1, 0]][i.dir]!;
       moveFocus(layer, d[0]!, d[1]!);
@@ -341,8 +389,10 @@ export class App {
     } else if (i.type === 'confirm') (document.activeElement as HTMLElement | null)?.click();
     else if (i.type === 'back') {
       if (this.screen === 'confirm') this.confirmBox?.then(false);
+      else if (this.screen === 'fallen') { this.close(); this.play.undo(); }
+      else if (this.screen === 'solved') this.leaveStation();
       else if (this.stack.length > 1) this.close();
-      else if (this.screen === 'lantern' || this.screen === 'summary' || this.screen === 'offer') this.go('title');
+      else if (this.screen === 'lantern' || this.screen === 'stations' || this.screen === 'summary' || this.screen === 'offer') this.go('title');
       else if (['boon', 'path', 'shrine'].includes(this.screen)) this.open('pause');
     } else if (i.type === 'menu' && ['boon', 'path', 'shrine'].includes(this.screen)) this.open('pause');
     else if (i.type === 'menu' && this.screen === 'pause') this.close();
@@ -353,6 +403,7 @@ export class App {
   private applySettings(): void {
     const { master, music, sfx } = this.session.profile.settings;
     this.audio.setVolumes({ master, music, sfx });
+    this.hud.keys(this.session.profile.settings.keys);
     this.stage.applySettings();
   }
 
@@ -360,7 +411,7 @@ export class App {
     const s = this.state;
     let scene: MusicScene = 'title';
     if (base(this.stack) === 'summary' && this.outcome) scene = this.outcome.record.won ? 'won' : 'dead';
-    else if (s && base(this.stack) !== 'title' && base(this.stack) !== 'lantern' && base(this.stack) !== 'offer') scene = s.floor.boss ? 'boss' : s.floor.stratum;
+    else if (s && IN_RUN.includes(base(this.stack))) scene = s.floor.boss ? 'boss' : s.floor.stratum;
     let intensity = 0;
     if (s && scene !== 'title' && s.phase === 'play') {
       const free = previewAction(s, WAIT).freed;

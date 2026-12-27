@@ -87,7 +87,7 @@ export function forecast(state: GameState, action: Action): Forecast {
   };
   // Not simply damage against hearts: a relic may catch the last blow.
   const fatal = preview.damage > 0 && (step(state, action).state.phase === 'dead' || (state.tutorial && preview.damage >= state.player.hp));
-  if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? (state.tutorial ? 'You fall, and the lesson starts again.' : 'You die.') : `You lose ${plural(preview.damage, 'heart')}.` });
+  if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? (state.tutorial ? 'You fall, and the lesson starts again.' : state.station !== null ? 'You fall.' : 'You die.') : `You lose ${plural(preview.damage, 'heart')}.` });
   say('good', preview.kills, 'is killed', 'are killed');
   const alive = (id: number): boolean => !preview.kills.includes(id);
   say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be freed', 'will be freed');

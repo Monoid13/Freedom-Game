@@ -18,7 +18,8 @@ import { extname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { build } from 'vite';
 import { playRun } from '../../tools/bots.ts';
-import { legalActions, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
+import { explore } from '../../tools/solve.ts';
+import { legalActions, newStation, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
 
 const require = createRequire(import.meta.url);
 /** `playwright` or `playwright-core`, from the project or installed globally. */
@@ -142,7 +143,7 @@ async function visit(view, options = {}) {
         const d = document.documentElement;
         if (d.scrollWidth > innerWidth || d.scrollHeight > innerHeight) out.push(`page is ${d.scrollWidth}x${d.scrollHeight}`);
         const visible = (e) => e.offsetParent !== null && !e.closest('[inert]') && getComputedStyle(e).visibility !== 'hidden';
-        for (const e of document.querySelectorAll('.btn, .act, .offer-card, .lantern, .place, .vitals, .tutor, .card, .forecast, .sheet-body, .panel, .boss')) {
+        for (const e of document.querySelectorAll('.btn, .act, .offer-card, .lantern, .station, .keycap, .place, .vitals, .tutor, .card, .forecast, .sheet-body, .panel, .boss')) {
           if (!visible(e)) continue;
           if (e.scrollWidth > e.clientWidth + 1) out.push(`${e.className} is cut off sideways: "${e.textContent.slice(0, 40)}"`);
           if (!e.matches('.sheet-body, .panel') && e.scrollHeight > e.clientHeight + 1) out.push(`${e.className} is cut off below: "${e.textContent.slice(0, 60)}"`);
@@ -457,6 +458,116 @@ test('gamepad: menus and turns', 8, async () => {
   await t.done();
 });
 
+/** Take a tool action the way a player does: pick the tool, bring the marker to the target, confirm. */
+async function useTool(t, a) {
+  await t.press(String(a.slot + 1));
+  if (!a.target) return;
+  const p = await t.point(a.target);
+  await t.page.mouse.move(p.x, p.y);
+  await t.page.mouse.click(p.x, p.y);
+}
+
+test('stations: solved with known answers, taken back to the exact earlier state, never recorded', 25, async () => {
+  const t = await visit(SMALL);
+  await descend(t, 'e2e parked');
+  await t.expectAction({ type: 'wait' }, () => t.press('Space'));
+  const parked = await t.state();
+  await t.press('Escape');
+  await t.click('Save and leave');
+  const ledger = () => t.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); return [p.totals, p.history, p.killsByKind, localStorage['vesperstone.run']]; });
+  const before = await ledger();
+  await t.click('Stations');
+  await t.on('stations');
+  await t.page.getByRole('button', { name: /^1\. / }).click();
+  await t.on('play');
+  for (const index of [0, 1, 9]) {
+    if (index === 9) {
+      await t.click('All stations');
+      await t.on('stations');
+      await t.page.getByRole('button', { name: /^10\. / }).click();
+      await t.on('play');
+    }
+    const start = newStation(index).state;
+    equal(await t.state(), start, `station ${index + 1} begins as the simulation says`);
+    const { solution } = explore(start, undefined, 400_000, true);
+    // Wander off first, then take every step back.
+    const seen = [start];
+    for (const a of legalActions(start).filter((x) => x.type !== 'tool').slice(0, 3)) {
+      const now = await t.state();
+      const r = step(now, a);
+      if (!r.ok || r.state.phase !== 'play') break;
+      await t.expectAction(a, () => pressAction(t, a, 0));
+      seen.push(r.state);
+    }
+    assert(seen.length > 2, 'something was done that can be taken back');
+    for (const earlier of seen.slice(0, -1).reverse()) {
+      await t.press('z');
+      equal(await t.state(), earlier, 'undo gives back the exact earlier state');
+    }
+    for (const [i, a] of solution.entries()) {
+      const take = () => (a.type === 'tool' ? useTool(t, a) : pressAction(t, a, i));
+      if (i < solution.length - 1) await t.expectAction(a, take); else await take();
+    }
+    await t.on('solved');
+    assert((await t.page.locator('.solved .lead').innerText()).includes('cannot be done in fewer'), 'par is recognised');
+    if (index === 0) await t.press('Enter'); // the next station
+    if (index === 0) await t.on('play');
+  }
+  await t.click('Again');
+  await t.on('play');
+  equal(await t.state(), newStation(9).state, 'again means from the start');
+  // Fall, and take it back.
+  await t.press('Escape');
+  await t.click('All stations');
+  await t.page.getByRole('button', { name: /^2\. / }).click();
+  await t.on('play');
+  await t.press('Shift+ArrowLeft');
+  let last;
+  for (let i = 0; i < 12; i++) {
+    await t.settled();
+    last = await t.state();
+    const { phase } = step(last, { type: 'wait' }).state;
+    await t.press('Space');
+    if (phase === 'dead') break;
+  }
+  await t.on('fallen');
+  await t.click('Undo');
+  await t.on('play');
+  equal(await t.state(), last, 'the last action before the fall is taken back');
+  await t.press('Escape');
+  await t.click('All stations');
+  await t.press('Escape');
+  await t.on('title');
+  equal(await ledger(), before, 'stations leave no trace in the ledger or in the saved descent');
+  equal(await t.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']).stations), { 0: STATIONS[0].par, 1: STATIONS[1].par, 9: STATIONS[9].par }, 'the best results are kept');
+  await resume(t);
+  equal(await t.state(), parked, 'the descent waited');
+  await t.done();
+}, true);
+
+test('keys: any command can move to another key, and nothing is ever without one', 12, async () => {
+  const t = await visit(SMALL);
+  await t.click('Settings');
+  await t.click('Change keys');
+  await t.on('keys');
+  await t.page.getByRole('button', { name: /^Shutter:/ }).click();
+  await t.press('Space'); // belonged to waiting, which gets F in exchange
+  await t.page.getByRole('button', { name: 'Wait: F' }).waitFor();
+  await t.page.getByRole('button', { name: /^Look around:/ }).click();
+  await t.press('Enter');
+  await t.page.getByRole('status').filter({ hasText: 'taken by the game' }).waitFor();
+  await t.press('Escape');
+  await t.on('keys');
+  await t.press('Escape');
+  await t.press('Escape');
+  await reload(t);
+  await descend(t, 'e2e rebound');
+  await t.expectAction({ type: 'shutter' }, () => t.press('Space'));
+  await t.expectAction({ type: 'wait' }, () => t.press('f'));
+  assert(await t.page.locator('.act.wait kbd', { hasText: 'F' }).count(), 'the button shows the new key');
+  await t.done();
+});
+
 test('a fatal move needs a second press, unless the player turned that off', 16, async () => {
   const t = await visit(DESK);
   await descend(t, 'e2e fatal');
@@ -537,7 +648,27 @@ for (const view of VIEWPORTS) {
     }
     await t.click('Settings');
     await t.shot('settings');
+    await t.click('Change keys');
+    await t.shot('keys');
+    await t.press('Escape');
     await closed();
+    await t.click('Stations');
+    await t.shot('stations');
+    await t.page.getByRole('button', { name: /^10\. / }).click();
+    await t.on('play');
+    await t.press('Shift+ArrowUp');
+    await t.shot('station');
+    await t.click('Menu');
+    await t.shot('station-pause');
+    await t.click('All stations');
+    await t.page.getByRole('button', { name: /^1\. / }).click();
+    await t.on('play');
+    for (const a of explore(await t.state(), undefined, 400_000, true).solution) await page.evaluate((x) => window.__vesper.dispatch(x), a);
+    await t.on('solved');
+    await t.shot('station-solved');
+    await t.click('All stations');
+    await t.press('Escape');
+    await t.on('title');
     await t.click('Credits');
     await t.shot('credits');
     await t.click('Back');

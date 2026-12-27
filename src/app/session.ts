@@ -1,10 +1,10 @@
 /** What the player has: the profile, the descent in progress, and the disk they live on. No screens, no drawing. */
-import { computeLight, newRun, previewAction } from '../core/index';
+import { computeLight, newRun, newStation, previewAction } from '../core/index';
 import type { GameEvent, GameState, LanternId, Offer } from '../core/index';
 import { INSCRIPTIONS, nextInscription, type Inscription } from '../ui/story';
 import { hash, score } from './daily';
 import { lockedIds, news, topVigil, type Deed } from './deeds';
-import { defaultProfile, loadProfile, recordRun, saveProfile, see, type Profile, type RunKind, type RunRecord } from './profile';
+import { defaultProfile, loadProfile, recordRun, saveProfile, see, solved, type Profile, type RunKind, type RunRecord } from './profile';
 import { clearRun, loadRun, RUN_VERSION, saveRun, type Run } from './runsave';
 import type { Store } from './storage';
 
@@ -14,8 +14,10 @@ export interface Outcome { run: Run; record: RunRecord; deeds: Deed[]; vigilOpen
 export class Session {
   profile: Profile;
   run: Run | null;
-  /** The real descent, set aside while the player takes the lessons. Lessons are never written to disk. */
+  /** The real descent, set aside during lessons and stations. Those two are never written to disk. */
   private parked: Run | null = null;
+  /** Every state of the station in progress, oldest first, so that any number of actions can be taken back. */
+  private past: GameState[] = [];
   /** Something to say on the title screen, once. */
   notice: string | null = null;
   lastLantern: LanternId = 'hooded';
@@ -51,6 +53,7 @@ export class Session {
 
   /** Anything seen on a floor becomes a codex entry. */
   meet(s: GameState): void {
+    if (s.station !== null) return;
     const offered = (t: Offer['type']): string[] => s.offers.filter((o) => o.type === t).map((o) => o.id);
     const next = see(this.profile, {
       enemies: s.enemies.map((e) => e.kind), relics: [...s.player.relics, ...offered('relic')],
@@ -66,7 +69,7 @@ export class Session {
     // The daily offers everything to everyone, so that scores can be compared.
     const locked = kind === 'normal' || kind === 'seeded' ? lockedIds(this.profile) : [];
     const { state, events } = newRun({ seed, lantern, vigil, tutorial, locked });
-    if (tutorial && this.run?.kind !== 'tutorial') this.parked = this.run;
+    if (tutorial) this.park();
     this.run = { version: RUN_VERSION, kind, day, state, floorDamage: 0, inscriptions: [], log: [] };
     if (kind === 'normal' || kind === 'seeded') { this.lastLantern = lantern; this.lastVigil = vigil; }
     this.save({ tutorialAsked: true });
@@ -75,11 +78,46 @@ export class Session {
     return events;
   }
 
-  persist(): void { if (this.run && this.run.kind !== 'tutorial') saveRun(this.store, this.run); }
+  private park(): void { if (this.run && !this.aside) this.parked = this.run; }
+  /** Practice: lessons and stations. They leave no trace in the ledger or on the disk. */
+  get aside(): boolean { return this.run?.kind === 'tutorial' || this.run?.kind === 'station'; }
+  persist(): void { if (this.run && !this.aside) saveRun(this.store, this.run); }
 
-  /** Back from the lessons to whatever was going on before them. */
-  endLessons(done: boolean): void {
+  // ------------------------------------------------------------ stations
+
+  beginStation(index: number): GameEvent[] {
+    const { state, events } = newStation(index);
+    this.park();
+    this.past = [];
+    this.run = { version: RUN_VERSION, kind: 'station', day: null, state, floorDamage: 0, inscriptions: [], log: [] };
+    return events;
+  }
+
+  /** The state before an action, kept so that it can be taken back. */
+  remember(state: GameState): void { if (state.station !== null) this.past.push(state); }
+  get canUndo(): boolean { return this.past.length > 0; }
+  /** Take back the last action. Returns the state that is current again, or null when there was nothing to take back. */
+  undo(): GameState | null {
+    const state = this.past.pop();
+    if (!state || !this.run) return null;
+    this.run = { ...this.run, state, log: [] };
+    return state;
+  }
+
+  /** Enter a solution. Returns the best before this one. */
+  solve(): number | null {
+    const { station, stats } = this.run!.state;
+    const before = this.profile.stations[station!] ?? null;
+    this.profile = solved(this.profile, station!, stats.turns);
+    this.save();
+    return before;
+  }
+
+  /** Back from practice to whatever was going on before it. */
+  endAside(done = false): void {
     if (done) this.save({ tutorialDone: true });
+    if (!this.aside) return;
+    this.past = [];
     this.run = this.parked;
     this.parked = null;
   }
