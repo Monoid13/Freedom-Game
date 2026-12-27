@@ -8,7 +8,7 @@ export const ECLIPSE_REACH_SQ = 4;
 export const START_HP = 5;
 export const START_OIL = 60;
 export const DESCEND_OIL = 8;
-export const KILL_OIL = 4;
+export const KILL_OIL = 3;
 export const FLASK_OIL = 15;
 export const DECLINE_ASH = 2;
 export const MAX_TOOLS = 3;
@@ -16,7 +16,9 @@ export const GATHER_FIRST = 42;
 export const GATHER_NEXT = 11;
 export const GATHER_MIN = 3;
 /** From this visit on, each Gathering also takes a heart. */
-export const GATHER_BITE = 7;
+export const GATHER_BITE = 9;
+/** Turns a creature hesitates at the edge of fixed light before it walks in. */
+export const BALK = 3;
 /** Turns a creature can stand as stone in fixed light before it crumbles. Its count is data.bask. */
 export const CRUMBLE = 10;
 export const BOSS_HEAL = 2;
@@ -41,6 +43,6 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */
-export const BUDGET = [0, 3, 4.5, 6, 0, 7, 8.5, 10, 0, 11, 12, 13, 0];
+export const BUDGET = [0, 3, 5, 7, 0, 9, 11, 13, 0, 14, 15.5, 17, 0];
 export const BRAZIERS = [0, 2, 2, 3, 3, 3, 3, 3, 4, 3, 3, 4, 4];
 export const LANTERN_OIL: Record<LanternId, number> = { hooded: 60, bullseye: 60, votive: 60, janus: 60 };

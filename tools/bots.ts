@@ -9,6 +9,8 @@ const BOSSES = new Set(['sexton', 'saintA', 'saintB', 'drownedSun']);
 class Compass {
   /** How often each tile of this floor has been stood on, so that a bot tires of a place. */
   visits = new Map<number, number>();
+  /** How much progress outweighs safety. Set once per decision, so that waiting never looks like progress. */
+  hurry = 1;
   private cache = new Map<string, Int16Array>();
   field(s: GameState): Int16Array {
     const f = s.floor;
@@ -34,18 +36,18 @@ export function evaluate(s: GameState, compass: Compass): number {
   if (s.phase === 'dead') return -1e6;
   if (s.phase === 'won') return 1e6;
   const p = s.player, f = s.floor;
-  let v = p.hp * 80 + Math.min(p.oil, 40) * 1.2 + p.oil * 0.3 + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
+  let v = p.hp * 65 + Math.min(p.oil, 40) * 1.2 + p.oil * 0.3 + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
   for (const t of p.tools) v += t.charges * 14;
-  v += f.index * 1500;
-  if (s.phase === 'boon' || s.phase === 'path') return v + 900;
-  const hurry = 1 + Math.min(4, Math.max(0, f.turn - 20) / 15), stale = compass.visits.get(p.y * f.width + p.x) ?? 0;
+  v += f.index * 15000;
+  if (s.phase === 'boon' || s.phase === 'path') return v + 9000;
+  const hurry = compass.hurry, stale = compass.visits.get(p.y * f.width + p.x) ?? 0;
   v -= Math.min(30, stale * stale) * 1.5;
   const here = f.braziers.filter((b) => b.lit).length, states = creatureStates(s);
   if (f.boss) {
     for (const e of s.enemies) if (BOSSES.has(e.kind)) v -= e.hp * 70 + Math.min(9, near(e, p)) * 3 * hurry;
     v += here * 3;
     if (f.stairsOpen) v += 200 - compass.field(s)[p.y * f.width + p.x]! * 4;
-  } else v += here * 70 + (f.stairsOpen ? 80 : 0) - compass.field(s)[p.y * f.width + p.x]! * 4 * hurry;
+  } else v += here * 70 * hurry + (f.stairsOpen ? 80 * hurry : 0) - compass.field(s)[p.y * f.width + p.x]! * 4 * hurry;
   let beside = 0;
   for (const e of s.enemies) {
     v -= e.data.hollow ? 6 : 6 + e.hp * 6;
@@ -75,6 +77,7 @@ function playActions(s: GameState, r: Rng, root: boolean): Action[] {
 }
 
 function lookahead(s: GameState, compass: Compass, r: Rng, o: SearchOptions): Action {
+  compass.hurry = 1 + Math.min(4, Math.max(0, s.floor.turn - 20) / 15);
   interface Node { s: GameState; first: Action; v: number }
   let beam: Node[] = [{ s, first: { type: 'wait' }, v: 0 }], best: Node | null = null;
   for (let depth = 0; depth < o.depth; depth++) {
