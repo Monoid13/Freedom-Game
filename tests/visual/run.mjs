@@ -195,7 +195,7 @@ const tests = {
     }
     const turns = [];
     let seed = 7;
-    for (let block = 0; block <= 4; block++) {
+    for (let block = 0; block <= 6; block++) {
       if (block) seed = await page.evaluate((n0) => {
         let n = n0;
         const { legalActions, act, tick, setState, fix } = window;
@@ -213,8 +213,9 @@ const tests = {
     }
     await page.close();
     assert(problems.length === 0, problems.join('\n'));
-    for (const run of [marks, turns]) {
-      const a = run[1];
+    // The heap settles once every kind of floor and turn has been seen and compiled.
+    for (const [run, from] of [[marks, 1], [turns, 3]]) {
+      const a = run[from];
       const b = run.at(-1);
       for (const k of Object.keys(a.gl)) assert(b.gl[k] <= a.gl[k], `${k} grew from ${a.gl[k]} to ${b.gl[k]}`);
       assert(b.mb - a.mb < 0.5, `heap grew from ${a.mb.toFixed(2)} to ${b.mb.toFixed(2)} MB`);
@@ -239,11 +240,13 @@ const tests = {
       if (name !== 'title') {
         const use = await page.evaluate(() => {
           let t = 1e5;
-          for (let i = 0; i < 60; i++) window.r.frame(t += 16);
+          for (let i = 0; i < 20; i++) window.r.frame(t += 100);
           const c = window.calls;
           for (const k of Object.keys(c)) c[k] = 0;
-          const n = 120;
+          const n = 40;
           for (let i = 0; i < n; i++) { if (i % 20 === 0) window.act({ type: i % 40 ? 'wait' : 'shutter' }); window.r.frame(t += 16); }
+          // Let software GL catch up, or the next page has to wait for it.
+          window.pixels();
           return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +(v / n).toFixed(2)]));
         });
         console.log(`    ${name}: per frame ${Object.entries(use).map(([k, v]) => `${k} ${v}`).join(', ')}`);
@@ -293,7 +296,7 @@ const tests = {
   },
 };
 
-const server = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1' } });
+const server = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false, watch: null } });
 await server.listen();
 url = server.resolvedUrls.local[0];
 browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });

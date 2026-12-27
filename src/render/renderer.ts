@@ -674,7 +674,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         freshSprite(it.x, it.y);
         sp.flat = YIELDS;
         if (!mirror) under(FX.shadow, it.x, it.y, 0.4, 0.16, BLACK, 0.6);
-        if (!lit) { sp.rr += pal.rim[0] * 0.09; sp.rg += pal.rim[1] * 0.09; sp.rb += pal.rim[2] * 0.09; }
+        sp.rr += pal.rim[0] * 0.09; sp.rg += pal.rim[1] * 0.09; sp.rb += pal.rim[2] * 0.09;
         const f = prop(lit ? 'brazierLit' : 'brazier');
         putSprite(g, f, f);
         if (lit) {
