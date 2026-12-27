@@ -1,20 +1,21 @@
 name: CI
 on:
-  pull_request:
   push:
-    branches: [main]
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+env:
+  # The repository stores SHA-256 objects, so fresh clones must be initialised the same way.
+  GIT_DEFAULT_HASH: sha256
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
