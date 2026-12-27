@@ -61,7 +61,15 @@ function stepToward(c: Ctx, e: Enemy, goals: Vec[], shunLight = false): boolean 
   if (best < 0) return false;
   const to = ahead(e, best as Dir);
   e.dir = best as Dir;
-  if (same(to, s.player) || enemyAt(s, to.x, to.y) || f.marks.some((m) => m.kind === 'salt' && same(m, to))) return false;
+  const sleeper = enemyAt(s, to.x, to.y);
+  if (sleeper?.kind === 'moth' && e.kind !== 'moth' && !c.bits[to.y * w + to.x] && !sleeper.windup) {
+    // A moth at rest is no plug: whoever wants to pass changes places with it.
+    const from = at(e);
+    moveEnemy(c, e, to);
+    moveEnemy(c, sleeper, from);
+    return true;
+  }
+  if (same(to, s.player) || sleeper || f.marks.some((m) => m.kind === 'salt' && same(m, to))) return false;
   if (c.bits[to.y * w + to.x]! & fixed) {
     // Nothing waits for ever: hunger wins after a few turns.
     e.data.balk = (e.data.balk ?? 0) + 1;
@@ -80,9 +88,9 @@ export function windUp(c: Ctx, e: Enemy, tiles: Vec[], damage: number): void {
 const beside = (e: Vec, v: Vec): boolean => manhattan(e, v) === 1;
 
 /** The three tiles in front. */
-const arc = (e: Enemy): Vec[] => {
+const arc = (f: Floor, e: Enemy): Vec[] => {
   const front = ahead(e, e.dir);
-  return [front, ahead(front, turn(e.dir, 1)), ahead(front, turn(e.dir, 3))];
+  return [front, ahead(front, turn(e.dir, 1)), ahead(front, turn(e.dir, 3))].filter((v) => !opaque(f, v.x, v.y));
 };
 
 const opaque = (f: Floor, x: number, y: number): boolean => { const t = tileAt(f, x, y); return t === 'wall' || t === 'pillar'; };
@@ -103,7 +111,9 @@ export function trace(s: GameState, from: Vec, dx: number, dy: number, reach: nu
 export const SONG = 9;
 const song = (s: GameState, e: Enemy): Vec[] => trace(s, e, DX[e.dir], DY[e.dir], SONG);
 function rays(s: GameState, e: Enemy): Vec[] {
-  const diagonal = e.data.beat === 1;
+  // In its last third it burns every way at once.
+  const last = 3 * e.hp <= e.maxHp, diagonal = e.data.beat === 1;
+  if (last) return DIRS.flatMap((d) => [...trace(s, e, DX[d], DY[d], 12), ...trace(s, e, DX[d] + DX[turn(d, 1)], DY[d] + DY[turn(d, 1)], 12)]);
   return DIRS.flatMap((d) => (diagonal ? trace(s, e, DX[d] + DX[turn(d, 1)], DY[d] + DY[turn(d, 1)], 12) : trace(s, e, DX[d], DY[d], 12)));
 }
 
@@ -148,6 +158,7 @@ export function act(c: Ctx, e: Enemy): void {
     if (e.kind === 'drownedSun') { e.windup.tiles = rays(s, e); e.data.beat = e.data.beat === 1 ? 0 : 1; e.data.rest = 1; }
     if (e.kind === 'moth') { drain(c, e); return; }
     if (e.kind === 'snuffer') { snuff(c, e); return; }
+    if (e.kind === 'brute') e.data.rest = 1;
     enemyStrike(c, e);
     return;
   }
@@ -166,9 +177,11 @@ export function act(c: Ctx, e: Enemy): void {
       melee(c, e);
       return;
     case 'brute':
+      // The bell is heavy: after a swing it needs a turn to lift it. That is the moment to strike.
+      if (e.data.rest) { e.data.rest = 0; return; }
       if (!beside(e, p) && !(stepToward(c, e, [p]) && beside(e, p))) return;
       e.dir = dirTo(e, p);
-      windUp(c, e, arc(e), 2);
+      windUp(c, e, arc(s.floor, e), 2);
       return;
     case 'eclipse':
       if (melee(c, e)) return;
@@ -242,12 +255,12 @@ function sexton(c: Ctx, e: Enemy): void {
     e.data.toll = 0;
     e.data.wait = 5;
     const graves = darkGraves(c).sort((a, b) => manhattan(a, p) - manhattan(b, p));
-    for (const g of graves.slice(0, roused ? 2 : 1)) raise(c, 'husk', g);
+    for (const g of graves.slice(0, roused ? 2 : 1)) raise(c, e.hp <= 2 ? 'lurcher' : 'husk', g);
     special(c, e, 'raise');
     return;
   }
   e.data.wait = Math.max(0, (e.data.wait ?? 0) - 1);
-  if (roused && beside(e, p)) { e.dir = dirTo(e, p); windUp(c, e, arc(e), 1); return; }
+  if (roused && beside(e, p)) { e.dir = dirTo(e, p); windUp(c, e, arc(s.floor, e), 1); return; }
   if (!e.data.wait && s.enemies.length < (roused ? 5 : 3) && darkGraves(c).length) { e.data.toll = 1; special(c, e, 'toll'); return; }
   stepToward(c, e, [p]);
 }

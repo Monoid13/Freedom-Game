@@ -42,12 +42,13 @@ export function evaluate(s: GameState, compass: Compass): number {
   if (s.phase === 'dead') return -1e6;
   if (s.phase === 'won') return 1e6;
   const p = s.player, f = s.floor;
-  let v = p.hp * 65 + Math.min(p.oil, 20) * 1.5 + Math.min(p.oil, 40) * 0.4 + p.oil * 0.1 + f.gatherIn + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
+  // Someone who has heard the bell a dozen times would rather bleed than wait.
+  let v = p.hp * Math.max(15, 65 - 5 * Math.max(0, f.gatherings - 12)) + Math.min(p.oil, 20) * 1.5 + Math.min(p.oil, 40) * 0.4 + p.oil * 0.1 + f.gatherIn + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
   for (const t of p.tools) v += t.charges * 14;
   v += f.index * 15000;
   if (s.phase === 'boon' || s.phase === 'path') return v + 9000;
   const hurry = compass.hurry, stale = compass.visits.get(p.y * f.width + p.x) ?? 0;
-  v -= Math.min(30, stale * stale) * 1.5 * (f.gatherings > 5 ? 2 : 1);
+  v -= Math.min(30, stale * stale) * 1.5 + Math.min(150, Math.max(0, stale - 6) * 12);
   const here = f.braziers.filter((b) => b.lit).length, states = creatureStates(s);
   if (f.boss) {
     for (const e of s.enemies) if (BOSSES.has(e.kind)) v -= e.hp * 70 + Math.min(9, near(e, p)) * 3 * hurry;

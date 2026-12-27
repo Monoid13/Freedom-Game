@@ -2,7 +2,7 @@ import type { Action, GameEvent, Offer, GameState, NewRunOptions, Preview, StepR
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
-import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, type Ctx } from './engine.ts';
+import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, lightBrazier, shove, trigger, addLight, isBoss, tendShade, type Ctx } from './engine.ts';
 import { ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
 import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
 import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
@@ -65,6 +65,7 @@ function enterFloor(c: Ctx, index: number, omen: string | null): void {
     seed: s.seed, index, omen, vigil: s.vigil, lantern: p.lantern, relics: p.relics, locked: s.locked, nextId: s.nextId,
   });
   s.floor = made.floor;
+  s.floor.gatherIn = Math.max(K.GATHER_NEXT, s.floor.gatherIn - K.SHADE_TOLL * s.shades);
   s.enemies = made.enemies;
   s.nextId = made.nextId;
   s.phase = 'play';
@@ -231,7 +232,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
     }
   } else if (a.type === 'wait') {
     if (has(s, 'held_breath')) p.flags.breath = 1;
-    if (has(s, 'dripping_candle') && !s.floor.lights.some((l) => l.kind === 'candle' && same(l, p))) { trigger(c, 'dripping_candle'); addLight(c, 'candle', p, 1, 3); }
+    if (has(s, 'dripping_candle') && !s.floor.marks.some((m) => m.kind === 'shade' && same(m, p)) && !s.floor.lights.some((l) => l.kind === 'candle' && same(l, p))) { trigger(c, 'dripping_candle'); addLight(c, 'candle', p, 1, 3); }
   } else {
     const slot = p.tools[a.slot], info = slot && TOOLS[slot.id];
     if (!slot || !info) return refuse(s0, 'You carry nothing there.');
@@ -261,6 +262,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
     if (e.hp > 0 && !heldSet.has(e.id) && s.phase === 'play') act(c, e);
   }
   checkGoal(c);
+  if (!stopped(s)) tendShade(c, snap, verb === 'wait');
   if (!stopped(s)) endOfTurn(c, snap);
   if (s.tutorial && isDead(s)) {
     // A lesson can be failed but not lost: the floor starts again.
@@ -318,7 +320,12 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (!has(s, 'blind_saint') && (!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
-  for (const e of s.enemies) if (e.data.loose === 1) e.data.loose = 0;
+  const saints = s.enemies.filter((e) => e.kind === 'saintA' || e.kind === 'saintB');
+  for (const e of s.enemies) if (e.data.loose === 1) e.data.loose = 0; else if (saints.length === 1 && e === saints[0] && isStoneIn(s, snap, e)) {
+    // No light holds the last saint two turns running.
+    e.data.loose = 1;
+    c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) });
+  }
   f.turn++;
   s.stats.turns++;
 
@@ -328,7 +335,8 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (sun.data.tideIn === 1) c.ev.push({ type: 'enemySpecial', id: sun.id, name: 'tideTurning', at: at(sun) });
     if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 3 * sun.hp > sun.maxHp ? 8 : 5; }
   }
-  if (!s.tutorial && !s.goal && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40)) {
+  const quiet = f.boss && !s.enemies.some((e) => isBoss(e.kind));
+  if (!s.tutorial && !s.goal && !quiet && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40)) {
     // A closed lantern calls them twice as fast.
     f.gatherIn -= p.shutterOpen || p.lantern === 'votive' ? 1 : 2;
     if (f.gatherIn <= 0) gather(c);
@@ -358,20 +366,21 @@ function baskInFire(c: Ctx, snap: Uint8Array): void {
   }
 }
 
+/** The bell calls a creature, except where a keeper stands. A late toll also wakes everything: light holds nothing for one turn. */
 function gather(c: Ctx): void {
   const { s } = c, f = s.floor, count = ++f.gatherings;
   c.ev.push({ type: 'gathering' });
   c.bits = lightBits(s);
-  const spots = gatherSpots(s, c.bits).slice(0, 4);
-  if (f.boss) {
-    // Where a keeper stands the bell calls nobody. It wakes the keeper.
-    for (const e of s.enemies) if (isBoss(e.kind)) { e.data.loose = 1; c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) }); }
-  } else if (spots.length && s.enemies.length < K.GATHER_CROWD && s.enemies.filter((e) => e.data.called).length < K.CALLED) {
+  if (f.boss || count >= K.GATHER_BITE) {
+    const loose = count >= K.GATHER_DOOM ? 2 : 1;
+    for (const e of s.enemies) if ((e.data.loose ?? 0) < loose) { e.data.loose = loose; c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) }); }
+  }
+  const spots = f.boss ? [] : gatherSpots(s, c.bits).slice(0, 4);
+  if (spots.length && s.enemies.length < K.GATHER_CROWD && s.enemies.filter((e) => e.data.called).length < K.CALLED) {
     const roll = hash(`${s.rng}/${count}`);
     s.rng = roll;
     raise(c, count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!).data.called = 1;
   }
-  if (count >= K.GATHER_BITE) hurtPlayer(c, 1, 'other', true);
   f.gatherIn = Math.max(K.GATHER_MIN, K.GATHER_NEXT - count);
 }
 
@@ -384,7 +393,6 @@ function descend(c: Ctx, to: Vec): void {
     if (s.floor.index >= TUTORIAL.length) setPhase(c, 'won'); else enterFloor(c, s.floor.index + 1, null);
     return;
   }
-  if (s.floor.boss) heal(c, K.BOSS_HEAL);
   s.offers = boonOffers(s);
   setPhase(c, 'boon');
 }

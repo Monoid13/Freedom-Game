@@ -1,5 +1,5 @@
 import type { Dir, Enemy, EnemyKind, GameEvent, GameState, LightSource, Vec } from './types.ts';
-import { ASH, KILL_OIL } from './config.ts';
+import { ASH, KILL_OIL, LAST_FLOOR } from './config.ts';
 import { ENEMIES } from './data.ts';
 import { ahead, at, DX, DY, enemyAt, inside, onRim, same, tileAt } from './grid.ts';
 import { isStoneIn } from './light.ts';
@@ -119,22 +119,46 @@ export function killEnemy(c: Ctx, e: Enemy, cause: Cause): void {
     gainOil(c, KILL_OIL * (f.omen === 'drought' ? 2 : 1) + (cause === 'pit' && f.omen === 'pits' ? 8 : 0));
   }
   if (s.station !== null || !isBoss(e.kind) || s.enemies.some((o) => isBoss(o.kind))) return;
-  // A keeper who falls while you stand in darkness leaves its shade with you.
-  if (!c.bits[s.player.y * f.width + s.player.x]) {
-    s.shades++;
-    c.ev.push({ type: 'enemySpecial', id: e.id, name: 'shade', at: at(e) });
+  // A keeper leaves its shade where it fell: something to take in the dark, or to burn with any light. See tendShade.
+  const last = e.kind === 'drownedSun';
+  if (!last || s.shades >= 2) {
+    f.marks.push({ id: s.nextId++, kind: 'shade', x: e.x, y: e.y, ttl: null });
+    s.player.flags.kneel = 1;
+    c.ev.push({ type: 'enemySpecial', id: e.id, name: 'shadeLeft', at: at(e) });
   }
-  if (e.kind === 'drownedSun') {
-    s.phase = 'won';
-    s.ending = s.shades >= 3 ? 'dusk' : 'dawn';
+  if (last) {
     for (const o of s.enemies) c.ev.push({ type: 'enemyDeath', id: o.id, kind: o.kind, at: at(o), cause: 'other' });
     s.enemies = [];
-    c.ev.push({ type: 'phase', phase: 'won' });
+    for (const b of f.braziers) if (b.lit) { b.lit = false; c.ev.push({ type: 'brazier', id: b.id, lit: false, at: at(b) }); }
+    f.lights = [];
+    if (s.shades < 2) win(c, 'dawn');
   } else {
     for (const o of s.enemies) c.ev.push({ type: 'enemyDeath', id: o.id, kind: o.kind, at: at(o), cause: 'other' });
     s.enemies = [];
     openStairs(c);
   }
+}
+
+function win(c: Ctx, ending: 'dawn' | 'dusk'): void {
+  c.s.phase = 'won';
+  c.s.ending = ending;
+  c.ev.push({ type: 'phase', phase: 'won' });
+}
+
+/**
+ * After every action on a keeper's floor. `bits` is the light as it now falls. Kneeling (waiting) on a shade in the
+ * dark takes it; light on it burns it, except in the very turn it was left. What becomes of the Sun's shade ends the run.
+ */
+export function tendShade(c: Ctx, bits: Uint8Array, waited: boolean): void {
+  const { s } = c, f = s.floor, mark = f.marks.find((m) => m.kind === 'shade');
+  if (!mark) return;
+  if (flag(s, 'kneel')) { s.player.flags.kneel = 0; return; }
+  const lit = bits[mark.y * f.width + mark.x] !== 0;
+  if (!lit && !(waited && same(mark, s.player))) return;
+  f.marks = f.marks.filter((m) => m !== mark);
+  if (!lit) s.shades++;
+  c.ev.push({ type: 'enemySpecial', id: mark.id, name: lit ? 'shadeBurnt' : 'shade', at: at(mark) });
+  if (f.index === LAST_FLOOR) win(c, lit ? 'dawn' : 'dusk');
 }
 
 export function openStairs(c: Ctx): void {
@@ -269,5 +293,10 @@ export function enemyStrike(c: Ctx, e: Enemy): void {
     const other = enemyAt(s, v.x, v.y);
     if (other && other !== e && !isBoss(other.kind) && !isStoneIn(s, c.bits, other)) hurtEnemy(c, other, damage, 'other');
   }
-  if (hit) hurtPlayer(c, damage, e.kind);
+  if (hit) { hurtPlayer(c, damage, e.kind); return; }
+  // A blow at one tile that meets nobody carries the creature into it, so stepping back and forth is no defence.
+  const to = w.tiles[0]!;
+  if (w.tiles.length === 1 && LUNGERS.has(e.kind) && tileAt(s.floor, to.x, to.y) === 'floor' && !enemyAt(s, to.x, to.y)
+    && !s.floor.marks.some((m) => m.kind === 'salt' && same(m, to))) moveEnemy(c, e, to);
 }
+const LUNGERS: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['husk', 'lurcher', 'eclipse', 'wraith']);

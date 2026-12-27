@@ -52,7 +52,7 @@ export interface LightSource extends Vec { id: number; kind: 'flare' | 'candle' 
 export interface DarkPool extends Vec { id: number; radius: number; ttl: number }
 
 /** Things drawn on the floor. Graves raise husks; salt cannot be crossed by creatures. ttl null = permanent. */
-export interface FloorMark extends Vec { id: number; kind: 'grave' | 'salt'; ttl: number | null }
+export interface FloorMark extends Vec { id: number; kind: 'grave' | 'salt' | 'shade'; ttl: number | null }
 
 export interface Pickup extends Vec { id: number; kind: 'oil' | 'heart' | 'ash' | 'tool'; amount: number; toolId?: string }
 
