@@ -14,7 +14,7 @@ The lead updates this section whenever responsibilities change.
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
 | Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Round 1 integration, round 2 planning |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 1: Rules, light, enemies and bosses, floor generation, relics, tools, tutorial floors, balance bots |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 2: make light the best strategy, gentler first boss, uses for ash and pits, the Stations puzzle mode |
 | Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-audio` | Round 2: keep every creature visible behind props, boss sequences, memory and speed proof, phone portrait |
 | Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-app` | Round 1: Menus, HUD, input, saves, progression, narrative, accessibility, browser tests |
 
