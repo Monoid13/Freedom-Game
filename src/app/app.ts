@@ -26,6 +26,8 @@ export class App {
   private store: Store;
   private profile: Profile;
   private run: Run | null;
+  /** The real descent, set aside while the player takes the lessons. Lessons are never written to disk. */
+  private parked: Run | null = null;
   private notice: string | null = null;
   private stack: Stack = ['title'];
   private layers = document.createElement('div');
@@ -147,7 +149,7 @@ export class App {
         const notice = this.notice;
         this.notice = null;
         return views.titleView({
-          resume: this.run ? { floor: this.run.state.floor.index, lantern: this.run.state.player.lantern, kind: this.run.kind } : null,
+          resume: this.run ? { floor: this.run.state.floor.index, lantern: this.run.state.player.lantern } : null,
           daily: { day: today, best: this.profile.daily[today]?.score ?? null }, notice,
           go: (to) => this.fromTitle(to),
         });
@@ -178,6 +180,7 @@ export class App {
           saveProfile(this.store, this.profile);
           clearRun(this.store);
           this.run = null;
+          this.parked = null;
           this.notice = 'All progress has been erased.';
           if (base(this.stack) !== 'title') this.go('title'); else { this.stack = ['title']; this.returnFocus = []; this.show(); }
         }),
@@ -204,7 +207,7 @@ export class App {
       else if (!this.profile.tutorialAsked && !this.profile.tutorialDone) this.go('offer');
       else this.chooseLantern();
     };
-    if (!this.run || this.run.kind === 'tutorial') { start(); return; }
+    if (!this.run || to === 'tutorial') { start(); return; }
     this.ask({ title: 'Leave the other descent?', text: `You have a descent waiting on floor ${this.run.state.floor.index}. Beginning another ends it, and it goes into the ledger as it stands.`, yes: 'End it', no: 'Keep it' }, (yes) => {
       this.close();
       if (!yes) return;
@@ -218,7 +221,7 @@ export class App {
     if (to === 'back') this.close();
     else if (to === 'settings' || to === 'codex') this.open(to);
     else if (to === 'leave') this.go('title');
-    else if (this.run?.kind === 'tutorial') { this.endLessons(); }
+    else if (this.run?.kind === 'tutorial') this.endLessons(false);
     else this.ask({ title: 'Abandon this descent?', text: 'It will be entered in the ledger as it stands. You cannot come back to it.', yes: 'Abandon', no: 'Go on' }, (yes) => {
       this.close();
       if (!yes || !this.run) return;
@@ -236,12 +239,13 @@ export class App {
     // The daily offers everything to everyone, so that scores can be compared.
     const locked = kind === 'normal' || kind === 'seeded' ? lockedIds(this.profile) : [];
     const { state, events } = newRun({ seed, lantern, vigil, tutorial, locked });
+    if (tutorial && this.run?.kind !== 'tutorial') this.parked = this.run;
     this.run = { version: RUN_VERSION, kind, day, state, floorDamage: 0, inscriptions: [], log: [] };
     if (!tutorial) { this.lastLantern = kind === 'daily' ? this.lastLantern : lantern; this.lastVigil = kind === 'daily' ? this.lastVigil : vigil; }
     this.save({ tutorialAsked: true });
     this.finished = null;
     this.resetTurnState();
-    saveRun(this.store, this.run);
+    this.persist();
     this.meet(state);
     this.go('play');
     this.renderer?.reset(state);
@@ -269,6 +273,8 @@ export class App {
     this.hud.hideBanner();
     this.hud.card(null, false);
   }
+
+  private persist(): void { if (this.run && this.run.kind !== 'tutorial') saveRun(this.store, this.run); }
 
   private save(patch: Partial<Profile>): void {
     this.profile = { ...this.profile, ...patch };
@@ -326,10 +332,10 @@ export class App {
     };
   }
 
-  private endLessons(): void {
-    this.save({ tutorialDone: true });
-    clearRun(this.store);
-    this.run = null;
+  private endLessons(done: boolean): void {
+    if (done) this.save({ tutorialDone: true });
+    this.run = this.parked;
+    this.parked = null;
     this.go('title');
   }
 
@@ -355,7 +361,7 @@ export class App {
         carved = nextInscription(s.floor.stratum, s.floor.index, run.inscriptions.map((i) => i.split(':')[1]!), this.profile.readInscriptions, hash(`${s.seed}${s.floor.index}`));
         if (carved) {
           run.inscriptions = [...run.inscriptions, key + carved.id];
-          saveRun(this.store, run);
+          this.persist();
           this.profile = see(this.profile, { inscriptions: [carved.id] });
           saveProfile(this.store, this.profile);
         }
@@ -440,7 +446,7 @@ export class App {
     if (fall?.type === 'enemyDeath' && !state.enemies.length) lines.push(BOSS_LINES[fall.kind]!.fall);
     if (again) lines.push('The lesson begins again.');
     this.run = { ...run, state, floorDamage: newFloor ? 0 : run.floorDamage + lost, log: newFloor && !again ? [] : [...run.log, ...lines].slice(-40) };
-    saveRun(this.store, this.run);
+    this.persist();
     this.meet(state);
     saveProfile(this.store, this.profile);
     this.audio.onEvents(events, state);
@@ -470,7 +476,7 @@ export class App {
     const s = this.run!.state;
     if (s.tutorial && (s.phase === 'won' || s.phase === 'dead')) {
       const won = s.phase === 'won';
-      if (won) { this.notice = 'The lessons are done. The rest you learn by going down.'; this.endLessons(); }
+      if (won) { this.notice = 'The lessons are done. The rest you learn by going down.'; this.endLessons(true); }
       else { this.begin('tutorial', 'hooded', 0, 'lessons'); }
       return;
     }

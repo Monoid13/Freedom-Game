@@ -26,7 +26,7 @@ function sheet(title: string, cls: string, body: (Node | null)[], close?: () => 
 // ---------------------------------------------------------------- title
 
 export function titleView(o: {
-  resume: { floor: number; lantern: LanternId; kind: RunKind } | null; daily: { day: string; best: number | null }; notice: string | null;
+  resume: { floor: number; lantern: LanternId } | null; daily: { day: string; best: number | null }; notice: string | null;
   go: (to: 'resume' | 'new' | 'daily' | 'tutorial' | 'codex' | 'records' | 'settings' | 'credits') => void;
 }): HTMLElement {
   const r = o.resume;
@@ -35,7 +35,7 @@ export function titleView(o: {
       h('h1', { id: 'game-name' }, 'Vesperstone'), rule(),
       h('p', { class: 'motto' }, 'Light holds them. Only darkness lets you end them.')),
     h('nav', { class: 'title-menu', 'aria-label': 'Main menu' },
-      r ? button('Continue', () => o.go('resume'), 'primary', r.kind === 'tutorial' ? `Lesson ${r.floor}` : `Floor ${r.floor}, ${LANTERNS[r.lantern].name}`) : null,
+      r ? button('Continue', () => o.go('resume'), 'primary', `Floor ${r.floor}, ${LANTERNS[r.lantern].name}`) : null,
       button(r ? 'New descent' : 'Descend', () => o.go('new'), r ? '' : 'primary'),
       button('Daily descent', () => o.go('daily'), '', o.daily.best === null ? o.daily.day : `Best today: ${o.daily.best}`),
       button('Lessons', () => o.go('tutorial')),
@@ -167,7 +167,7 @@ export const pauseView = (o: { state: GameState; kind: RunKind; go: (to: 'back' 
     h('p', { class: 'hint' }, o.kind === 'tutorial' ? 'Lessons' : `Seed ${o.state.seed}. Floor ${o.state.floor.index}, ${plural(o.state.stats.turns, 'turn')}, ${plural(o.state.stats.kills, 'kill')}.`),
     h('div', { class: 'stack' },
       button('Return', () => o.go('back'), 'primary'), button('Codex', () => o.go('codex')), button('Settings', () => o.go('settings')),
-      button('Save and leave', () => o.go('leave')), button(o.kind === 'tutorial' ? 'End the lessons' : 'Abandon this descent', () => o.go('quit'), 'danger')),
+      o.kind === 'tutorial' ? null : button('Save and leave', () => o.go('leave')), button(o.kind === 'tutorial' ? 'End the lessons' : 'Abandon this descent', () => o.go('quit'), 'danger')),
     controls(),
   ], () => o.go('back'));
 

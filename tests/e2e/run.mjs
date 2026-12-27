@@ -270,6 +270,14 @@ test('keyboard: sixty turns match the simulation, then reload and resume exactly
       }
   assert(turns >= 24, `only ${turns} turns were played`);
   const before = await t.state();
+  await t.press('Escape');
+  await t.click('Save and leave');
+  await t.click('Lessons');
+  await t.on('play');
+  await t.press('Space');
+  await t.press('Escape');
+  await t.click('End the lessons');
+  await t.on('title'); // the lessons do not touch the descent in progress
   await reload(t);
   await t.shot('title-continue');
   await resume(t);
