@@ -75,6 +75,8 @@ const VIEWPORTS = [
   { name: '844x390', width: 844, height: 390, touch: true },
   { name: '1366x768', width: 1366, height: 768, touch: false },
   { name: '2560x1440', width: 2560, height: 1440, touch: false },
+  // The commonest phone.
+  { name: '390x844', width: 390, height: 844, touch: true },
 ];
 let browser;
 let url;
@@ -800,7 +802,7 @@ test('tools: aim with keys, use, cancel', 20, async () => {
   await t.done();
 });
 
-for (const view of VIEWPORTS.slice(0, 3)) {
+for (const view of [...VIEWPORTS.slice(0, 3), VIEWPORTS[4]]) {
   test(`hints at ${view.name}: every one can be read and none covers the board`, 12, async () => {
     const t = await visit(view, { init: () => { localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, settings: { quality: 'low', motion: 'reduced' } }); } });
     await descend(t, 'e2e hints');
@@ -853,7 +855,7 @@ test('forecast: the longest that real descents produce fits on every small scree
   } finally { await vite.close(); }
   const longest = [...said].sort((a, b) => b[1] - a[1]).slice(0, 60).map(([key]) => JSON.parse(key));
   assert(said.size > 500, `only ${said.size} different forecasts were seen`);
-  for (const view of VIEWPORTS.slice(0, 2)) {
+  for (const view of [...VIEWPORTS.slice(0, 2), VIEWPORTS[4]]) {
     const t = await visit(view);
     await descend(t, 'e2e words');
     await edit(t, "s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }];"); // the row that takes the most room
