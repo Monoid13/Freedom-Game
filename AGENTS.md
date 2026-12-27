@@ -23,6 +23,7 @@ The lead updates this section whenever responsibilities change.
 - Each worker must operate on its own branch and Git worktree.
 - Commit and push completed changes regularly.
 - Create, review, test, and merge pull requests.
+- Only the lead may merge pull requests or merge into `main`. Workers never merge their own or each other's work into `main`.
 - Branch naming convention: `<type>/<scope>-<short-desc>`.
 - Never merge untested or broken code.
 
