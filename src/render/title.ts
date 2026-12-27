@@ -106,12 +106,12 @@ const STATUES: readonly Statue[] = [
 const TILE = 0.42;
 const FLOOR = 0.46;
 /** Milliseconds a frame for painting: the scene's own art first, then the game's. */
-const JOB_MS = 10;
+const JOB_MS = 6;
 const AHEAD_MS = 3;
 /** Height that stays put when the view zooms. */
 const ANCHOR = 0.62;
 
-interface Fig { a: WebGLTexture; b: WebGLTexture; e: WebGLTexture; w: number; foot: number }
+interface Fig { a: WebGLTexture | null; b: WebGLTexture | null; e: WebGLTexture | null; w: number; foot: number }
 interface Gpu {
   layer: Program; down: Program; up: Program; final: Program; fx: Program;
   tri: WebGLVertexArrayObject; buf: WebGLBuffer; batch: QuadBatch;
@@ -135,16 +135,16 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
   let disposed = false;
   const view = new Float32Array(4);
 
-  function upload(c: HTMLCanvasElement): WebGLTexture {
+  function upload(c: HTMLCanvasElement, keep = false): WebGLTexture {
     const t = texture(gl, gl.LINEAR_MIPMAP_LINEAR);
     uploadCanvas(gl, t, c, true, true);
-    c.width = c.height = 0;
+    if (!keep) c.width = c.height = 0;
     return t;
   }
 
   /** Everything is painted by small jobs, one or two a frame, and the scene fades in when they are done. */
   function build(): Gpu {
-    const px = low ? 560 : 900;
+    const px = low ? 560 : 800;
     const cell = low ? 256 : 420;
     const tri = gl.createVertexArray()!;
     const buf = gl.createBuffer()!;
@@ -161,24 +161,36 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       arcades: [], nave: null, rose: null, hero: null, figs: [], jobs: [],
       hdr: pickHdr(gl), main: null, mips: [], ups: [],
     };
+    // Painting and uploading are separate jobs: both are slow for large pictures.
+    const picture = (paint: () => HTMLCanvasElement, done: (t: WebGLTexture) => void): (() => void)[] => {
+      let c: HTMLCanvasElement;
+      return [() => { c = paint(); }, () => done(upload(c))];
+    };
     g.jobs.push(
-      () => { g.nave = upload(paintNave(px)); },
-      () => { g.rose = upload(paintRose(low ? 384 : 768)); },
+      ...picture(() => paintNave(px), (t) => { g.nave = t; }),
+      ...picture(() => paintRose(low ? 384 : 768), (t) => { g.rose = t; }),
       () => {
         const h = paintHero(low ? 420 : 900);
-        const a = upload(h.albedo);
-        g.hero = { a, b: a, e: upload(h.emissive), w: HERO.units / 100, foot: HERO.foot / 100 };
+        g.hero = { w: HERO.units / 100, foot: HERO.foot / 100, a: null, b: null, e: null };
+        g.jobs.push(() => { g.hero!.e = upload(h.emissive); }, () => { g.hero!.a = g.hero!.b = upload(h.albedo); });
       },
-      ...DEPTHS.map((d, i) => () => { g.arcades[i] = upload(paintArcade(px, d, 31 + i * 7)); }),
-      ...STATUES.flatMap((s, i) => [
+      ...DEPTHS.flatMap((d, i) => picture(() => paintArcade(px, d, 31 + i * 7), (t) => { g.arcades[i] = t; })),
+      ...STATUES.flatMap((s, i) => {
+        let f: ReturnType<typeof paintCreature>;
+        return [
+          () => { f = paintCreature(s.kind, s.pose, cell); },
           () => {
-            const f = paintCreature(s.kind, s.pose, false, cell);
-            const a = upload(f.albedo);
+            // Kept on the canvas: it is hardened next.
+            const a = upload(f.albedo, true);
             g.figs[i] = { a, b: a, e: upload(f.emissive), w: f.w, foot: f.foot };
           },
-          () => { g.figs[i]!.b = upload(paintCreature(s.kind, s.pose, true, cell).albedo); },
-      ]),
+          () => f.harden(),
+          () => { g.figs[i]!.b = upload(f.albedo); },
+        ];
+      }),
+      () => targets(g),
     );
+    for (const p of [g.layer, g.down, g.up, g.final, g.fx]) p.finish();
     g.jobs.reverse();
     return g;
   }
@@ -202,7 +214,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     }
   }
 
-  const bind = (unit: number, t: WebGLTexture): void => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
+  const bind = (unit: number, t: WebGLTexture | null): void => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
   const into = (t: Target | null): void => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null);
     gl.viewport(0, 0, t ? t.w : canvas.width, t ? t.h : canvas.height);
@@ -258,7 +270,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     gl.uniform1f(L.u('uTime'), time);
     gl.uniform4f(L.u('uLamp'), lx, ly, hd, flick);
     gl.uniform3f(L.u('uRose'), WINDOW.x, WINDOW.y, WINDOW.r);
-    const plane = (kind: number, tex: WebGLTexture, d: number): void => {
+    const plane = (kind: number, tex: WebGLTexture | null, d: number): void => {
       gl.uniform1i(L.u('uKind'), kind);
       gl.uniform1f(L.u('uDepth'), d);
       gl.uniform4f(L.u('uRect'), -SPAN.x, SPAN.y, SPAN.w, SPAN.h);
@@ -266,14 +278,14 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       bind(0, tex);
       quad(g);
     };
-    plane(1, g.nave!, 3);
+    plane(1, g.nave, 3);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const R = WINDOW.r * 1.15;
     gl.uniform1i(L.u('uKind'), 2);
     gl.uniform4f(L.u('uRect'), WINDOW.x - R, WINDOW.y - R, R * 2, R * 2);
     setView(L, 4.4);
-    bind(0, g.rose!);
+    bind(0, g.rose);
     quad(g);
     const figure = (f: Fig, x: number, d: number, scale: number, flip: boolean, st: number, eye: number, breath: number): void => {
       gl.uniform1i(L.u('uKind'), 3);
@@ -389,7 +401,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       if (disposed || !gpu || gl.isContextLost()) return;
       if (gpu.jobs.length) {
         const until = performance.now() + JOB_MS;
-        while (gpu.jobs.length && performance.now() < until) gpu.jobs.pop()!();
+        do gpu.jobs.pop()!(); while (gpu.jobs.length && performance.now() < until);
         return;
       }
       time += dt;

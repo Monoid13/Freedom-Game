@@ -1,7 +1,7 @@
 import type { Dir, Enemy, EnemyKind, GameEvent, GameState, LightSource, Vec } from './types.ts';
 import { ASH, KILL_OIL } from './config.ts';
 import { ENEMIES } from './data.ts';
-import { ahead, at, enemyAt, inside, onRim, same, tileAt } from './grid.ts';
+import { ahead, at, DX, DY, enemyAt, inside, onRim, same, tileAt } from './grid.ts';
 import { isStoneIn } from './light.ts';
 
 /** One turn in progress. `s` is a private copy, so everything here may mutate it. */
@@ -115,16 +115,22 @@ export function killEnemy(c: Ctx, e: Enemy, cause: Cause): void {
   }
   // What the Gathering brings, and what the Sexton raises, is hollow: it pays nothing.
   if (!e.data.hollow) {
-    gainAsh(c, ASH[e.kind] * (cause === 'pit' && f.omen === 'pits' ? 2 : 1));
-    gainOil(c, KILL_OIL * (has(s, 'blind_saint') ? 2 : 1) * (f.omen === 'drought' ? 2 : 1));
+    gainAsh(c, ASH[e.kind] * (cause === 'pit' ? 2 : 1));
+    gainOil(c, KILL_OIL * (has(s, 'blind_saint') ? 2 : 1) * (f.omen === 'drought' ? 2 : 1) + (cause === 'pit' && f.omen === 'pits' ? 8 : 0));
   }
-  if (!isBoss(e.kind)) return;
+  if (!isBoss(e.kind) || s.enemies.some((o) => isBoss(o.kind))) return;
+  // A keeper who falls while you stand in darkness leaves its shade with you.
+  if (!c.bits[s.player.y * f.width + s.player.x]) {
+    s.shades++;
+    c.ev.push({ type: 'enemySpecial', id: e.id, name: 'shade', at: at(e) });
+  }
   if (e.kind === 'drownedSun') {
     s.phase = 'won';
+    s.ending = s.shades >= 3 ? 'dusk' : 'dawn';
     for (const o of s.enemies) c.ev.push({ type: 'enemyDeath', id: o.id, kind: o.kind, at: at(o), cause: 'other' });
     s.enemies = [];
     c.ev.push({ type: 'phase', phase: 'won' });
-  } else if (!s.enemies.some((o) => isBoss(o.kind))) {
+  } else {
     for (const o of s.enemies) c.ev.push({ type: 'enemyDeath', id: o.id, kind: o.kind, at: at(o), cause: 'other' });
     s.enemies = [];
     openStairs(c);
@@ -182,8 +188,17 @@ export function moveEnemy(c: Ctx, e: Enemy, to: Vec): void {
 
 const flies = (e: Enemy): boolean => e.kind === 'moth' || e.kind === 'wraith';
 
-/** Push a creature. It loses its wind-up if it moves. Returns true when it left its tile. */
+/** Push a creature. It slides until something stops it, and loses its wind-up if it moves. Returns true when it left its tile. */
 export function shove(c: Ctx, e: Enemy, dir: Dir): boolean {
+  const { s } = c, from = at(e), grazed = new Set<Enemy>(), moved = slide(c, e, dir, grazed);
+  if (has(s, 'long_shove') && grazed.size) {
+    trigger(c, 'long_shove');
+    for (const o of grazed) if (o !== e) hurtEnemy(c, o, 1 + brittle(s), 'collide');
+  }
+  return moved || !same(from, e);
+}
+
+function slide(c: Ctx, e: Enemy, dir: Dir, grazed: Set<Enemy>): boolean {
   const { s } = c, f = s.floor, from = at(e);
   let moved = false;
   for (;;) {
@@ -212,14 +227,14 @@ export function shove(c: Ctx, e: Enemy, dir: Dir): boolean {
     }
     e.x = to.x; e.y = to.y;
     e.windup = null;
+    if (!moved) s.stats.shoved++;
     moved = true;
-    s.stats.shoved++;
+    for (const d of [(dir + 1) & 3, (dir + 3) & 3] as Dir[]) { const o = enemyAt(s, to.x + DX[d], to.y + DY[d]); if (o) grazed.add(o); }
     if (tile === 'pit' && !flies(e)) {
       report('pit', e);
       killEnemy(c, e, 'pit');
       return true;
     }
-    if (!has(s, 'long_shove')) { report('moved', e); return true; }
   }
 }
 

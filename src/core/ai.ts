@@ -77,17 +77,6 @@ export function windUp(c: Ctx, e: Enemy, tiles: Vec[], damage: number): void {
   c.ev.push({ type: 'enemyWindup', id: e.id, tiles: tiles.map(at) });
 }
 
-const unseen = (c: Ctx): boolean => !c.bits[c.s.player.y * c.s.floor.width + c.s.player.x];
-
-/**
- * Your own light is what lets you see a blow coming. While the tile you stand on is dark,
- * a creature strikes in the same action that brings it beside you, with no wind-up.
- */
-function swing(c: Ctx, e: Enemy, tiles: Vec[], damage: number): void {
-  windUp(c, e, tiles, damage);
-  if (unseen(c)) { if (e.kind === 'moth') drain(c, e); else enemyStrike(c, e); }
-}
-
 const beside = (e: Vec, v: Vec): boolean => manhattan(e, v) === 1;
 
 /** The three tiles in front. */
@@ -131,7 +120,7 @@ function melee(c: Ctx, e: Enemy, damage = 1): boolean {
   const p = c.s.player;
   if (!beside(e, p)) return false;
   e.dir = dirTo(e, p);
-  swing(c, e, [at(p)], damage);
+  windUp(c, e, [at(p)], damage);
   return true;
 }
 
@@ -147,7 +136,10 @@ export function raise(c: Ctx, kind: EnemyKind, v: Vec): void {
 const darkGraves = (c: Ctx): Vec[] => c.s.floor.marks.filter((m) => m.kind === 'grave' && !c.bits[m.y * c.s.floor.width + m.x]
   && !enemyAt(c.s, m.x, m.y) && !same(m, c.s.player));
 
-/** Called only for creatures the snapshot leaves free. */
+/**
+ * Called only for creatures the snapshot leaves free. Whatever reaches your side winds up in the same action,
+ * so a creature beside you is always about to strike, and always says so one turn ahead.
+ */
 export function act(c: Ctx, e: Enemy): void {
   const { s } = c, p = s.player;
   if (e.windup) {
@@ -161,7 +153,7 @@ export function act(c: Ctx, e: Enemy): void {
   switch (e.kind) {
     case 'husk': case 'wraith': {
       const damage = e.kind === 'wraith' ? 2 : 1;
-      if (!melee(c, e, damage) && stepToward(c, e, [p]) && unseen(c)) melee(c, e, damage);
+      if (!melee(c, e, damage) && stepToward(c, e, [p])) melee(c, e, damage);
       return;
     }
     case 'moth':
@@ -170,17 +162,17 @@ export function act(c: Ctx, e: Enemy): void {
     case 'lurcher':
       if (melee(c, e)) return;
       if (stepToward(c, e, [p], true) && !beside(e, p)) stepToward(c, e, [p], true);
-      if (unseen(c)) melee(c, e);
+      melee(c, e);
       return;
     case 'brute':
-      if (!beside(e, p) && !(stepToward(c, e, [p]) && unseen(c) && beside(e, p))) return;
+      if (!beside(e, p) && !(stepToward(c, e, [p]) && beside(e, p))) return;
       e.dir = dirTo(e, p);
-      swing(c, e, arc(e), 2);
+      windUp(c, e, arc(e), 2);
       return;
     case 'eclipse':
       if (melee(c, e)) return;
       e.data.beat = e.data.beat === 1 ? 0 : 1;
-      if (e.data.beat === 1 && stepToward(c, e, [p]) && unseen(c)) melee(c, e);
+      if (e.data.beat === 1 && stepToward(c, e, [p])) melee(c, e);
       return;
     case 'cantor': cantor(c, e); return;
     case 'snuffer': snuffer(c, e); return;
@@ -239,20 +231,23 @@ function snuff(c: Ctx, e: Enemy): void {
   }
 }
 
-/** Tolls once (a warning), then raises husks from every dark grave, two at most. */
+/**
+ * Tolls once (a warning), then raises husks from the dark graves nearest you. Until he is first hurt he is a lesson:
+ * one husk at a time, and no swing of the spade. After that, two husks, and he strikes.
+ */
 function sexton(c: Ctx, e: Enemy): void {
-  const { s } = c, p = s.player;
+  const { s } = c, p = s.player, roused = e.hp < e.maxHp;
   if (e.data.toll) {
     e.data.toll = 0;
     e.data.wait = 5;
     const graves = darkGraves(c).sort((a, b) => manhattan(a, p) - manhattan(b, p));
-    for (const g of graves.slice(0, 2)) raise(c, 'husk', g);
+    for (const g of graves.slice(0, roused ? 2 : 1)) raise(c, 'husk', g);
     special(c, e, 'raise');
     return;
   }
   e.data.wait = Math.max(0, (e.data.wait ?? 0) - 1);
-  if (beside(e, p)) { e.dir = dirTo(e, p); swing(c, e, arc(e), 1); return; }
-  if (!e.data.wait && s.enemies.length < 5 && darkGraves(c).length) { e.data.toll = 1; special(c, e, 'toll'); return; }
+  if (roused && beside(e, p)) { e.dir = dirTo(e, p); windUp(c, e, arc(e), 1); return; }
+  if (!e.data.wait && s.enemies.length < (roused ? 5 : 3) && darkGraves(c).length) { e.data.toll = 1; special(c, e, 'toll'); return; }
   stepToward(c, e, [p]);
 }
 
