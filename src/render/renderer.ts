@@ -15,6 +15,7 @@ import {
   SHADOW_FS, SHADOW_RES, SHADOW_VS, SPRITE_FS, SPRITE_LAYOUT, SPRITE_STRIDE, SPRITE_VS, UP_FS,
 } from './shaders';
 import { Sheet } from './sheet';
+import { paintSurround } from './art/surround';
 import { BOSS } from './timeline';
 import type { Insets, Overlay, Quality, Renderer, RendererOptions } from './types';
 
@@ -23,7 +24,7 @@ interface Gpu {
   shadow: Program; board: Program; sprite: Program; fx: Program; down: Program; up: Program; final: Program;
   layers: Layers;
   tri: WebGLVertexArrayObject; triBuf: WebGLBuffer;
-  texAlbedo: WebGLTexture; texMaterial: WebGLTexture; texMask: WebGLTexture; texGrid: WebGLTexture;
+  texAlbedo: WebGLTexture; texMaterial: WebGLTexture; texMask: WebGLTexture; texGrid: WebGLTexture; texSurround: WebGLTexture;
   /** next is a finer sheet being painted while the present one is in use. */
   sheet: Sheet | null; next: Sheet | null;
   shadowRt: Target; hdr: TargetFormat;
@@ -119,7 +120,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       fx: program(gl, FX_VS, FX_FS), down: program(gl, POST_VS, DOWN_FS), up: program(gl, POST_VS, UP_FS), final: program(gl, POST_VS, FINAL_FS),
       layers, tri, triBuf,
       texAlbedo: texture(gl, gl.LINEAR_MIPMAP_LINEAR), texMaterial: texture(gl, gl.LINEAR), texMask: texture(gl, gl.LINEAR),
-      texGrid: texture(gl, gl.NEAREST), sheet: null, next: null,
+      texGrid: texture(gl, gl.NEAREST), texSurround: texture(gl, gl.LINEAR_MIPMAP_LINEAR), sheet: null, next: null,
       shadowRt: target(gl, SHADOW_RES, MAX_LIGHTS, small, gl.NEAREST), hdr,
       main: null, reflect: null, mips: [], ups: [],
     };
@@ -173,12 +174,23 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     for (const e of s.enemies) for (const pose of ['idle', 'windup'] as const) for (const st of [false, true]) yield creatureKey(e.kind, pose, st);
   }
 
+  /** Painted once for each part of the descent. True when it had to be done now. */
+  function ensureSurround(g: Gpu, s: GameState): boolean {
+    if (around === s.floor.stratum) return false;
+    around = s.floor.stratum;
+    const c = paintSurround(s.floor.stratum);
+    uploadCanvas(gl, g.texSurround, c, false, true);
+    c.width = c.height = 0;
+    return true;
+  }
+  let around = '';
+
   /** False while something this floor needs is still being painted. */
   function ensureSheet(g: Gpu, s: GameState): boolean {
     const scale = sheetScale(quality, layout.tile, css.dpr);
     g.sheet ??= new Sheet(gl, scale);
     if (!staged) {
-      if (!g.sheet.work(wanted(s), STAGE_MS)) return false;
+      if (ensureSurround(g, s) || !g.sheet.work(wanted(s), STAGE_MS)) return false;
       staged = true;
       return true;
     }
@@ -1008,6 +1020,9 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.uniform1i(b.u('uAlbedo'), 2);
     gl.uniform1i(b.u('uMaterial'), 3);
     gl.uniform1i(b.u('uReflect'), 6);
+    bindTex(7, g.texSurround);
+    gl.uniform1i(b.u('uSurround'), 7);
+    gl.uniform1f(b.u('uGlow'), scene.player.flame);
     gl.uniform2f(b.u('uTexel'), 1.2 / (s.floor.width * boardPx), 1.2 / (s.floor.height * boardPx));
     gl.uniform4f(b.u('uScreen'), g.main!.w, g.main!.h, 1 / g.main!.w, 1 / g.main!.h);
     gl.uniform1f(b.u('uPredict'), predictMix);
@@ -1100,7 +1115,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     scene.boardDirty = true;
     scene.maskDirty = true;
     staged = false;
-    shown = '';
+    shown = around = '';
     clearFrames();
   };
   canvas.addEventListener('webglcontextlost', onLost);
@@ -1175,7 +1190,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         freeTargets(g);
         freeTarget(gl, g.shadowRt);
         for (const p of [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final]) gl.deleteProgram(p.id);
-        for (const t of [g.texAlbedo, g.texMaterial, g.texMask, g.texGrid]) gl.deleteTexture(t);
+        for (const t of [g.texAlbedo, g.texMaterial, g.texMask, g.texGrid, g.texSurround]) gl.deleteTexture(t);
         g.sheet?.dispose();
         g.next?.dispose();
         for (const b of Object.values(g.layers) as QuadBatch[]) b.dispose();

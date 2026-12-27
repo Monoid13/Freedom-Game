@@ -1,3 +1,5 @@
+import { SURROUND } from './art/surround';
+
 export const MAX_LIGHTS = 12;
 export const MAX_BODIES = 32;
 export const SHADOW_RES = 512;
@@ -151,7 +153,9 @@ void main(){ vW = aCorner*(uBoard+40.)-20.; gl_Position = toClip(vW); }`;
 
 export const BOARD_FS = `
 in vec2 vW; out vec4 o;
-uniform sampler2D uAlbedo, uMaterial, uMask, uReflect; uniform vec2 uBoard, uTexel; uniform vec4 uScreen;
+uniform sampler2D uAlbedo, uMaterial, uMask, uReflect, uSurround; uniform float uGlow;
+const vec2 SUR = vec2(${SURROUND.w}., ${SURROUND.h}.);
+ uniform vec2 uBoard, uTexel; uniform vec4 uScreen;
 uniform float uTime, uHdr, uPredict, uContrast, uWater, uReveal, uDust, uTide; uniform vec3 uPit, uFog, uRim;
 ${NOISE}${LIGHT}${MASK}
 float contour(float v, float width){ float w = max(fwidth(v), 1e-4)*width; return (1. - smoothstep(w*.4, w, abs(v-.5)))*step(1e-3, fwidth(v)); }
@@ -164,7 +168,18 @@ void main(){
 #define BGN fbm
 #endif
   vec3 bg = uFog*uFog*(.05+.2*vnoise(vW*.5+vec2(uTime*.03, uTime*.017)))*exp(-max(outside,0.)*.16);
-  if (outside > 0.) { o = vec4(bg*uHdr, 1.); return; }
+  if (outside > 0.) {
+    float far = max(-vW.y, vW.y-uBoard.y);
+    if (far > 0. && far < SUR.y) {
+      vec2 q = vec2((vW.x-uBoard.x*.5)/SUR.x+.5, vW.y < 0. ? .5-far/SUR.y*.5 : .5+far/SUR.y*.5);
+      vec3 a = texture(uSurround, q).rgb;
+      // It takes its light from the board: the lantern below the windows, and little of that.
+      float near = exp(-far*.34), hem = smoothstep(0., .35, far)*smoothstep(SUR.y, SUR.y*.55, far)*smoothstep(.5, .4, abs(q.x-.5));
+      vec2 d = vW-uFill.xy; float warm = uFill.z*exp(-dot(d,d)*.035);
+      bg += a*a*(uFog*(.36+.7*near) + uAmbient*.5 + vec3(.34,.17,.07)*warm*uGlow)*hem*uReveal;
+    }
+    o = vec4(bg*uHdr, 1.); return;
+  }
   vec4 m = texture(uMaterial, uv); float cls = m.b;
   vec2 tile = floor(vW);
   bool isTop = cls > .75, isFace = !isTop && cls > .38, isPit = !isFace && !isTop && cls > .12, isFloor = cls < .12;
@@ -425,11 +440,11 @@ void main(){
   else if (m == 23) { // a flame that is not there yet
     float h = (1.-p.y)*.5; float w = .62*sqrt(max(h,0.)+.02)*pow(max(1.-h,0.), .72)*1.55; float d = abs(p.x)-w;
     a = aa(abs(d)-.09)*step(.02,h)*step(.35, fract(h*4.5-uTime*.4)); }
-  else if (m == 25) { // corners and teeth of a strike, over whatever stands on it. a: 1 = held
+  else if (m == 25) { // frame, corners and teeth of a strike, over whatever stands on it. a: 1 = held
     vec2 q = abs(p); float ap = max(q.x,q.y), lo = min(q.x,q.y);
     float corner = max(ap-.97, max(.80-ap, .60-lo));
     float tooth = max(ap-.97, (.97-ap)*.62 + lo - .15);
-    float s = vArg.z > .5 ? max(corner, .68-lo) : min(corner, tooth);
+    float s = vArg.z > .5 ? max(corner, .68-lo) : min(min(corner, tooth), max(ap-.97, .89-ap));
     a = max(aa(s), aa(s-.05)*.85); c = mix(ink, c*(vArg.z > .5 ? 1. : .85+.25*sin(uTime*5.5)), aa(s)); }
   a *= A;
   o = vec4(c*a*uHdr, a*(1.-add));

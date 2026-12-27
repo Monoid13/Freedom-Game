@@ -89,10 +89,12 @@ export function room(stratum: Stratum, lantern: LanternId, w: number, h: number)
 const PLAYER = 0;
 /** Out of 255: half of what a fully uncovered figure swings. */
 const SHOWS = 90;
+let uploads = 0;
 let probe: { seed: number; v: number } | null = null;
 const upload = WebGL2RenderingContext.prototype.bufferData as unknown as (...a: unknown[]) => void;
 WebGL2RenderingContext.prototype.bufferData = function (this: WebGL2RenderingContext, ...a: unknown[]): void {
   const [, data, , , n] = a;
+  uploads++;
   if (probe && data instanceof Float32Array && typeof n === 'number' && data.length % SPRITE_STRIDE === 0) {
     for (let o = 0; o < n; o += SPRITE_STRIDE) if (Math.abs(data[o + 30]! - probe.seed) < 1e-4) { data[o + 16] = data[o + 17] = data[o + 18] = probe.v; data[o + 19] = 1; data[o + 21] = 0; }
   }
@@ -157,7 +159,12 @@ if (page === 'atlas') {
     return (performance.now() - t0) / frames;
   };
   let clock = 0;
-  const settle = (state: GameState): void => { s = state; r.reset(s); for (let i = 0; i < 4; i++) r.frame(clock += 100); };
+  const settle = (state: GameState): void => {
+    s = state;
+    r.reset(s);
+    // Frames that only paint sprites draw nothing and do not count.
+    for (let shown = 0; shown < 4;) { const n = uploads; r.frame(clock += 100); if (uploads > n) shown++; }
+  };
   const pixels = (): Uint8Array => {
     const gl = canvas.getContext('webgl2')!;
     const px = new Uint8Array(canvas.width * canvas.height * 4);
@@ -191,7 +198,7 @@ if (page === 'atlas') {
     for (let i = 0; i < whole.length; i++) { if (whole[i]! > SHOWS) n++; if (seen[i]! > SHOWS) k++; }
     return n ? k / n : -1;
   };
-  Object.assign(lab, { room, settle, visible, r, bench, act, step, legalActions, previewAction, computeLight, setState(x: GameState) { s = x; r.reset(s); } });
+  Object.assign(lab, { room, settle, visible, pixels, r, bench, act, step, legalActions, previewAction, computeLight, setState(x: GameState) { s = x; r.reset(s); } });
   Object.defineProperty(lab, 's', { get: () => s });
   addEventListener('keydown', (e) => {
     const d = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[e.key];

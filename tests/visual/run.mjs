@@ -78,6 +78,50 @@ const tests = {
     const bad = rows.filter((r) => r.v < LEAST);
     assert(bad.length === 0, `${bad.length} cases under ${percent(LEAST)}`);
   },
+  /** A struck tile keeps its frame however many things crowd it. */
+  async telegraphs() {
+    const { page, problems } = await bench('still=1', { width: 360, height: 320 });
+    const rows = await page.evaluate(({ small, bosses }) => {
+      const { room, settle, pixels, r } = window;
+      const foe = (id, kind, x, y, tiles) => ({ id, kind, x, y, hp: 3, maxHp: 3, dir: 1, data: {}, windup: tiles ? { tiles, damage: 1 } : null });
+      const hot = (s) => {
+        settle(s);
+        const px = pixels();
+        const t = r.tileToScreen({ x: 4, y: 3 });
+        const out = [];
+        // Only the band along the border: the middle may be stood on.
+        for (let v = 0; v < t.size; v++) for (let u = 0; u < t.size; u++) {
+          if (Math.min(u, v, t.size - 1 - u, t.size - 1 - v) > t.size * 0.18) continue;
+          const i = ((innerHeight - 1 - Math.floor(t.y + v)) * innerWidth + Math.floor(t.x + u)) * 4;
+          out.push(px[i] > 120 && px[i] - Math.max(px[i + 1], px[i + 2]) > 60);
+        }
+        return out;
+      };
+      const board = (dress) => { const s = room('cloister', 'hooded', 9, 8); s.player.y = 6; s.enemies.push(foe(1, 'cantor', 7, 1, [{ x: 4, y: 3 }])); dress?.(s); return s; };
+      // The marks repeated over everything are the promise; the painted floor below them is a bonus.
+      const crowd = (on, south, side, held) => board((s) => {
+        if (on === 'player') { s.player.x = 4; s.player.y = 3; } else if (on) s.enemies.push(foe(2, on, 4, 3));
+        if (south === 'brazier') { s.floor.tiles[4 * 9 + 4] = 'brazier'; s.floor.braziers.push({ id: 5, x: 4, y: 4, lit: true }); } else if (south) s.enemies.push(foe(3, south, 4, 4));
+        if (side) s.enemies.push(foe(4, side, 3, 3), foe(5, side, 5, 3));
+        if (!on) s.floor.pickups.push({ id: 9, kind: 'oil', x: 4, y: 3, amount: 5 });
+        if (held) { s.enemies.push(foe(6, 'cantor', 7, 6, [{ x: 4, y: 3 }])); s.floor.lights.push({ id: 8, x: 7, y: 6, kind: 'candle', radius: 1, ttl: null }); }
+      });
+      const bare = hot(board());
+      const total = bare.filter(Boolean).length;
+      const out = [];
+      for (const on of ['player', null, ...small]) for (const south of [null, 'brazier', 'brute', ...bosses]) for (const side of [null, 'husk', 'lurcher', 'brute', 'saintB']) {
+        const h = hot(crowd(on, south, side, side === 'husk'));
+        out.push({ name: `${on ?? 'pickup'} on it, ${south ?? 'nothing'} in front, ${side ?? 'nobody'} beside`, v: h.filter((x, i) => x && bare[i]).length / total });
+      }
+      return out;
+    }, { small: SMALL, bosses: BOSSES });
+    await page.close();
+    rows.sort((a, b) => a.v - b.v);
+    for (const r of rows.slice(0, 6)) console.log(`    ${percent(r.v).padStart(4)}  ${r.name}`);
+    console.log(`    ${rows.length} boards, mean ${percent(rows.reduce((n, r) => n + r.v, 0) / rows.length)}`);
+    assert(problems.length === 0, problems.join('\n'));
+    assert(rows[0].v >= 0.6, 'a struck tile loses too much of its frame');
+  },
 };
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1' } });
