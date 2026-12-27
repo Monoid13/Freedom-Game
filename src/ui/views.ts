@@ -133,7 +133,7 @@ export function lanternView(o: { profile: Profile; start: (lantern: LanternId, v
     grid,
     h('div', { class: 'run-options' },
       h('div', { class: 'vigil' }, h('span', { class: 'label' }, 'Vigil'), h('div', { class: 'stepper' }, down, vName, up),
-        vList, h('p', { class: 'hint' }, max < 8 ? `Win at vigil ${max} to open vigil ${max + 1}.` : 'Every vigil is open.')),
+        vList, h('p', { class: 'hint' }, max < 8 ? `Each vigil adds a rule against you. Win at vigil ${max} to open vigil ${max + 1}.` : 'Every vigil is open.')),
       h('div', { class: 'seed' }, h('label', { class: 'label', for: 'seed' }, 'Seed'), seed, h('p', { class: 'hint' }, 'The same seed and lantern give the same descent.'))),
     h('div', { class: 'row' }, button('Descend', () => o.start(chosen, vigil, seed.value), 'primary'), button('Back', o.back)),
   ]);

@@ -3,7 +3,7 @@ import { LANTERNS, previewAction, step, threatenedTiles, TOOLS } from '../core/i
 import type { Action, Dir, GameState, Vec } from '../core/index';
 import type { Overlay } from '../render/index';
 import { readingCard, type Card, type Saying } from '../ui/hud';
-import { DELTA, distance, enemyAt, forecast, nameOf, plural, readEnemy, readTile, same, tileAt } from './telling';
+import { DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, readEnemy, readTile, same, tileAt } from './telling';
 import { pathTiles, planWalk, type WalkPlan } from './walk';
 
 export const WAIT: Action = { type: 'wait' };
@@ -77,6 +77,19 @@ export function meaning(s: GameState, v: Vec, turning: boolean): Meaning {
 
 /** What happens if the player does nothing: shown while nothing is pointed at. */
 export const ifYouWait = (s: GameState): Saying => ({ ...forecast(s, WAIT), title: 'If you wait' });
+
+const list = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
+
+/** For whoever plays without pointing: what the key straight ahead does when it is more than a step, and which steps hurt. */
+export function aroundYou(s: GameState): string | null {
+  const steps = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: forecast(s, { type: 'move', dir }) })).filter((x) => x.f.ok);
+  const front = steps.find((x) => x.dir === s.player.dir)?.f;
+  const out: string[] = [];
+  if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${front.title.charAt(0).toLowerCase()}${front.title.slice(1)}.`);
+  const harm = steps.filter((x) => x.f.preview.damage > 0).map((x) => DIRS[x.dir]);
+  if (harm.length) out.push(harm.length === steps.length ? 'Every way you can go hurts.' : `Going ${list(harm)} hurts.`);
+  return out.join(' ') || null;
+}
 
 export function describe(s: GameState, v: Vec): Card {
   const e = enemyAt(s, v);

@@ -7,7 +7,7 @@ import { BOSS_LINES, SHADE, STRATA } from '../ui/story';
 import { tally } from './deeds';
 import { nextHint } from './hints';
 import type { Intent } from './input';
-import { actionFor, describe, ifYouWait, meaning, moveAim, toolAction, towards, WAIT, type Aim } from './point';
+import { actionFor, aroundYou, describe, ifYouWait, meaning, moveAim, toolAction, towards, WAIT, type Aim } from './point';
 import type { Session } from './session';
 import type { Stage } from './stage';
 import { ahead, bearing, distance, enemyAt, forecast, narrate, nameOf, readTile, same, tileAt } from './telling';
@@ -443,7 +443,7 @@ export class Play {
     }
     hud.card(null, false);
     if (this.turning) hud.forecast({ title: 'Turn which way?', phrases: [] }, 'Press a direction, or choose a tile. Turning takes a turn.');
-    else hud.forecast(ifYouWait(s), null);
+    else hud.forecast(ifYouWait(s), aroundYou(s));
     stage.overlay(null);
   }
 }

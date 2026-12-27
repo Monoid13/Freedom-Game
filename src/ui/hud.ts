@@ -268,9 +268,11 @@ export function createHud(command: (c: HudCommand) => void): Hud {
         tutor.dataset.key = station.title;
         fill(tutor, h('p', { class: 'flavour' }, station.epigraph), h('p', { class: 'goal' }, station.goal));
       }
-      if (lesson && tutor.dataset.key !== lesson.title) {
-        tutor.dataset.key = lesson.title;
-        fill(tutor, h('p', {}, lesson.text), h('p', { class: 'goal' }, lesson.goal),
+      // Once a lesson's point is made, say how to leave the room.
+      const next = !lesson ? '' : s.floor.stairsOpen ? 'The stair is open. Walk onto it.' : [2, 3].includes(s.floor.index) && !s.enemies.length || s.floor.index === 4 && s.enemies.length < 2 ? 'Now light the brazier to open the stair.' : lesson.goal;
+      if (lesson && tutor.dataset.key !== lesson.title + next) {
+        tutor.dataset.key = lesson.title + next;
+        fill(tutor, h('p', {}, lesson.text), h('p', { class: 'goal' }, next),
           LESSON_KEYS[s.floor.index - 1]?.touch ? [h('p', { class: 'how for-keys' }, LESSON_KEYS[s.floor.index - 1]!.keys((id) => keyFor(choice, id).label)), h('p', { class: 'how for-touch' }, LESSON_KEYS[s.floor.index - 1]!.touch)] : null);
       }
       board.setAttribute('aria-label', `${s.floor.name}. ${plural(s.enemies.length, 'creature')}. Press ${keyFor(choice, 'look').label} to look around with the arrow keys.`);

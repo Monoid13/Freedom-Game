@@ -20,6 +20,7 @@ export const HINTS: readonly Hint[] = [
   { id: 'snuffer', icon: 'snuffer', when: meets('snuffer'), text: 'A Snuffer puts out braziers and does not care for you. Your lantern holds it. A brazier does not.' },
   { id: 'wraith', icon: 'wraith', when: meets('wraith'), text: 'A Wraith walks through walls. Only light stops it, so do not trust your back to stone.' },
   { id: 'shrine', icon: 'ash', when: (s) => s.floor.tiles.includes('shrine') && s.player.ash >= 4, text: 'There is a shrine on this floor. Walk into it to trade ash for hearts, oil or a relic.' },
+  { id: 'stair', icon: 'stair', when: (s) => s.floor.stairsOpen && s.floor.index === 1, text: 'Every brazier burns, so the stair is open. Walk onto it to go down. Whatever is left up here can stay.' },
   { id: 'pit', icon: 'procession', when: (s) => s.floor.tiles.includes('pit'), text: 'Stone that you shove slides until something stops it. Send it into a pit and it is gone, for double ash.' },
 ];
 

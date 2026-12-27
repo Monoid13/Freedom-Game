@@ -29,6 +29,8 @@ export const nameOf = (kind: EnemyKind | string): string => {
   if (PROPER.has(kind)) return name;
   return kind === 'saintA' || kind === 'saintB' ? `the ${name}` : `the ${name.toLowerCase()}`;
 };
+/** "a husk", "an eclipse". */
+export const newcomer = (kind: EnemyKind): string => { const n = ENEMIES[kind].name.toLowerCase(); return `${/^[aeiou]/.test(n) ? 'an' : 'a'} ${n}`; };
 export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
@@ -86,14 +88,16 @@ export function forecast(state: GameState, action: Action): Forecast {
     phrases.push({ tone, ids, text: `${names} ${count === 1 ? one : many}.` });
   };
   // Not simply damage against hearts: a relic may catch the last blow.
-  const fatal = preview.damage > 0 && (step(state, action).state.phase === 'dead' || (state.tutorial && preview.damage >= state.player.hp));
+  const outcome = step(state, action);
+  const fatal = preview.damage > 0 && (outcome.state.phase === 'dead' || (state.tutorial && preview.damage >= state.player.hp));
   if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? (state.tutorial ? 'You fall, and the lesson starts again.' : state.station !== null ? 'You fall.' : 'You die.') : `You lose ${plural(preview.damage, 'heart')}.` });
+  if (outcome.events.some((e) => e.type === 'shove' && e.result === 'blocked')) phrases.push({ tone: 'calm', ids: [], text: 'It does not budge, and the turn is spent.' });
   say('good', preview.kills, 'is killed', 'are killed');
   const alive = (id: number): boolean => !preview.kills.includes(id);
   say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be freed', 'will be freed');
   say('held', preview.frozen.filter((id) => alive(id) && !now.frozen.includes(id)), 'will be frozen', 'will be frozen');
   if (preview.threatened.some((t) => same(t, landing(state, action, preview)))) {
-    phrases.push({ tone: 'bad', ids: [], text: 'You will be standing on a marked tile.' });
+    phrases.push({ tone: 'bad', ids: [], text: 'A blow is then raised against your tile. It falls a turn later.' });
   }
   const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
   say('free', still, 'is free to act', 'are free to act');
@@ -212,7 +216,7 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
       case 'lampOut': out.push('The oil is gone. The lantern dies.'); break;
       case 'brazier': out.push(ev.lit ? 'The brazier catches.' : 'A brazier goes out.'); break;
       case 'stairsOpen': out.push('Stone grinds. The stair is open.'); break;
-      case 'enemySpawn': out.push(`${cap(nameOf(ev.kind))} crawls out of the dark.`); break;
+      case 'enemySpawn': out.push(`${cap(newcomer(ev.kind))} crawls out of the dark.`); break;
       case 'pickup': out.push({ oil: 'You refill the lamp.', heart: 'You take the votive heart.', ash: 'You gather the ash.', tool: 'You take the tool.' }[ev.kind]); break;
       case 'lightExpired': out.push('A light burns out.'); break;
       case 'enemySpecial': if (ev.name === 'shade') out.push('Something gets up in the dark where the keeper fell, and follows you.'); break;
