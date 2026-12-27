@@ -162,12 +162,17 @@ export class Scene {
     return s.player.shutterOpen && s.player.oil > 0 ? 1 : 0;
   }
 
+  /** With the bearer dead the lantern is out, whatever the last turn's rules said, and the stones wake. */
+  private seen(s: GameState): GameState {
+    return s.phase === 'dead' ? { ...s, player: { ...s.player, shutterOpen: false } } : s;
+  }
+
   /** Make every target equal to the state. hard also skips the easing. */
   private sync(hard: boolean): void {
     const s = this.state!;
     const p = this.player;
     this.lightTargets(hard);
-    const who = creatureStates(s);
+    const who = creatureStates(this.seen(s));
     for (const e of s.enemies) {
       let a = this.actors.get(e.id);
       if (!a) this.actors.set(e.id, a = this.makeActor(e));
@@ -243,7 +248,7 @@ export class Scene {
   private lightTargets(hard: boolean): void {
     const s = this.state!;
     const { width: w, height: h, tiles } = s.floor;
-    const map = computeLight(s);
+    const map = computeLight(this.seen(s));
     const to = this.maskTo;
     let reach = 0;
     for (let y = 0; y < h; y++) {
@@ -478,7 +483,7 @@ export class Scene {
         this.jolt(0.9);
         if (!late) this.hitStop(50);
         this.flash = 1;
-        this.flashColor = [0.5, 0.03, 0.02];
+        this.flashColor = [0.2, 0.012, 0.008];
         fx.emit(p.toX + 0.5, p.toY + 0.45, { count: 20, life: 0.6, size: 0.06, speed: 2.6, lift: 1.6, gravity: 6, color: [1.3, 0.16, 0.08], z: 0.3 });
         break;
       case 'playerHeal':

@@ -17,7 +17,7 @@ export interface Layout {
 export const HEADROOM = 0.3;
 /** The outer wall ring may run off a small screen by this much of a tile per side. */
 const BLEED = 0.42;
-const MAX_TILE = 112;
+const MAX_TILE = 128;
 const MIN_TILE = 27;
 
 export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };

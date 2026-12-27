@@ -14,7 +14,7 @@ export const FX_STRIDE = 12;
 export const FX = {
   dot: 0, flame: 1, strike: 2, held: 3, ring: 4, pip: 5, pipEmpty: 6, chip: 7, slash: 8, bracket: 9, step: 10,
   eyeOpen: 11, eyeShut: 12, skull: 13, tileGlow: 14, shadow: 15, leaf: 16, gloom: 17, warn: 18, pool: 19, streak: 20,
-  target: 21, plinth: 22, want: 23,
+  target: 21, plinth: 22, want: 23, smoke: 24,
 } as const;
 
 const NOISE = `
@@ -155,7 +155,7 @@ float contour(float v, float width){ float w = max(fwidth(v), 1e-4)*width; retur
 void main(){
   vec2 uv = vW/uBoard;
   float outside = max(max(-vW.x, vW.x-uBoard.x), max(-vW.y, vW.y-uBoard.y));
-  vec3 bg = uFog*uFog*(.12+.3*fbm(vW*.5+vec2(uTime*.03, uTime*.017)))*smoothstep(-1., 5., outside)*exp(-max(outside-3.,0.)*.12);
+  vec3 bg = uFog*uFog*(.05+.2*fbm(vW*.5+vec2(uTime*.03, uTime*.017)))*exp(-max(outside,0.)*.16);
   if (outside > 0.) { o = vec4(bg*uHdr, 1.); return; }
   vec4 m = texture(uMaterial, uv); float cls = m.b;
   vec2 tile = floor(vW);
@@ -211,7 +211,7 @@ void main(){
   float dr = distance(vW, uFill.xy) + fbm(vW*1.7)*2.2;
   float front = uReveal*26.; float seen = smoothstep(front, front-2.4, dr);
   col = col*seen + vec3(1.,.55,.2)*smoothstep(1.2,0.,abs(dr-front+1.))*.2*(1.-uReveal);
-  float rimFade = smoothstep(-.15, .55, min(min(vW.x, uBoard.x-vW.x), min(vW.y, uBoard.y-vW.y)));
+  float rimFade = smoothstep(-.1, .8, min(min(vW.x, uBoard.x-vW.x), min(vW.y, uBoard.y-vW.y)));
   col = mix(bg, col, rimFade);
   o = vec4(col*uHdr, 1.);
 }`;
@@ -315,6 +315,7 @@ void main(){
   float r = length(p);
   vec3 ink = vec3(.05,.02,.03);
   if (m == 0) { a = pow(max(0.,1.-r), 1.8); add = 1.; }
+  else if (m == 24) { a = pow(max(0.,1.-r), 1.4)*(.55+.45*vnoise(p*2.2+vArg.y*3.)); }
   else if (m == 1) { // flame. a: seed, b: ground line for reflections
     float h = (1.-p.y)*.5; float s = vArg.z;
     float sway = (vnoise(vec2(uTime*2.3+s*9., h*2.-uTime*1.9))-.5)*h*1.1;
@@ -416,13 +417,13 @@ uniform vec3 uShadowTint, uLightTint, uFlash; uniform vec4 uRect;
 ${NOISE}
 void main(){
   vec3 c = texture(uTex, vUv).rgb/uHdr + texture(uBloom, vUv).rgb/uHdr*uBloomAmt;
-  c += uFlash;
+  c += uFlash*smoothstep(.22, .72, length((vUv-.5)*vec2(1.1,1.)));
   // Filmic shoulder that leaves the dark half of the range alone.
   c = max(c, vec3(0.)); c = c*(1.+c*.08)/(1.+c*.62);
   c = sqrt(c);
   float l = dot(c, vec3(.3,.55,.15));
   c = c*uLightTint + uShadowTint*(1.-l);
-  c = mix(c, c*c*(3.-2.*c), .38);
+  c = min(c, vec3(1.)); c = mix(c, c*c*(3.-2.*c), .38);
   l = dot(c, vec3(.3,.55,.15)); c = mix(vec3(l), c, 1.16);
   vec2 q = (vUv-.5)*vec2(1.08,1.02); c *= 1. - uVignette*smoothstep(.28,.86,length(q));
   c += (hash(gl_FragCoord.xy + fract(uTime*7.)*311.)-.5)*uGrain;
