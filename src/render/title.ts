@@ -347,7 +347,8 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       last = timeMs;
       if (disposed || !gpu || gl.isContextLost()) return;
       if (gpu.jobs.length) {
-        const until = performance.now() + JOB_MS;
+        // Where frames come slowly anyway, more is done in each, but never enough to make a long task.
+        const until = performance.now() + Math.max(JOB_MS, Math.min(4 * JOB_MS, dt * 250));
         do gpu.jobs.pop()!(); while (gpu.jobs.length && performance.now() < until);
         return;
       }
