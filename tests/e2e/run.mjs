@@ -37,7 +37,8 @@ const load = () => {
 const LAUNCH = {
   chromium: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
   // Without a graphics card Firefox refuses WebGL unless it is told that software will do.
-  firefox: { firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false } },
+  // Without a display Firefox has no GL at all, so CI starts it on a virtual one: HEADED=1 xvfb-run -a npm run e2e.
+  firefox: { headless: !process.env.HEADED, firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false } },
   webkit: {},
 };
 async function launch() {
