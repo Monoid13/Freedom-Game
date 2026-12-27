@@ -1,0 +1,44 @@
+import type { EnemyKind, LanternId } from './types.ts';
+
+/** Every balance number in one place. tools/balance.ts is the judge of these. */
+export const LAST_FLOOR = 12;
+export const BRAZIER_RADIUS = 2;
+/** An eclipse swallows light within dx² + dy² <= 4. */
+export const ECLIPSE_REACH_SQ = 4;
+export const START_HP = 5;
+export const START_OIL = 60;
+export const DESCEND_OIL = 8;
+export const KILL_OIL = 4;
+export const FLASK_OIL = 15;
+export const DECLINE_ASH = 2;
+export const MAX_TOOLS = 3;
+export const GATHER_FIRST = 42;
+export const GATHER_NEXT = 11;
+export const GATHER_MIN = 3;
+/** From this visit on, each Gathering also takes a heart. */
+export const GATHER_BITE = 7;
+export const BOSS_HEAL = 2;
+
+export const HP: Record<EnemyKind, number> = {
+  husk: 1, lurcher: 1, moth: 1, cantor: 1, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
+  sexton: 5, saintA: 4, saintB: 4, drownedSun: 9,
+};
+export const ASH: Record<EnemyKind, number> = {
+  husk: 1, lurcher: 1, moth: 1, cantor: 2, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
+  sexton: 6, saintA: 4, saintB: 4, drownedSun: 0,
+};
+/** Spawn budget cost, first floor it appears on, and weight. */
+export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: number }[] = [
+  { kind: 'husk', cost: 1, from: 1, weight: 6 },
+  { kind: 'lurcher', cost: 1.5, from: 2, weight: 3 },
+  { kind: 'moth', cost: 1, from: 3, weight: 2 },
+  { kind: 'cantor', cost: 2, from: 3, weight: 2 },
+  { kind: 'brute', cost: 2.5, from: 5, weight: 2 },
+  { kind: 'snuffer', cost: 1, from: 6, weight: 1.5 },
+  { kind: 'eclipse', cost: 2, from: 7, weight: 1.5 },
+  { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
+];
+/** Index = depth. Boss floors build their own cast. */
+export const BUDGET = [0, 3, 4.5, 6, 0, 7, 8.5, 10, 0, 11, 12, 13, 0];
+export const BRAZIERS = [0, 2, 2, 3, 3, 3, 3, 3, 4, 3, 3, 4, 4];
+export const LANTERN_OIL: Record<LanternId, number> = { hooded: 60, bullseye: 60, votive: 60, janus: 60 };
