@@ -574,8 +574,8 @@ for (const view of VIEWPORTS) {
   });
 }
 
-test('later floors and bosses at every layout', async () => {
-  for (const view of VIEWPORTS.slice(0, 3)) {
+test('later floors and bosses at every size', async () => {
+  for (const view of VIEWPORTS) {
     const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await descend(t, 'e2e deep');
     for (const floor of [4, 5, 8, 9, 12]) {
@@ -629,8 +629,8 @@ test('a whole descent, from the first floor to the ending', async () => {
   await t.done();
 });
 
-test('lessons at every layout', async () => {
-  for (const view of VIEWPORTS.slice(0, 3)) {
+test('lessons at every size', async () => {
+  for (const view of VIEWPORTS) {
     const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await t.click('Lessons');
     await t.on('play');
