@@ -48,6 +48,9 @@ float shadowTerm(int row, vec2 d, float dist, float bias){
   float w0 = clamp(9./max(dist,.6), 2., 10.);
   float o = min(occAt(row, x), min(occAt(row, x-w0), occAt(row, x+w0)));
   if (o > dist - bias) return 1.;
+#ifdef LOW
+  return .5*(smoothstep(-.05,.05,occAt(row,x-1.)-dist+bias)+smoothstep(-.05,.05,occAt(row,x+1.)-dist+bias));
+#endif
   float w = clamp(${((SHADOW_RES / (Math.PI * 2)) * 0.16).toFixed(4)}*(dist-o)/(max(o,.3)*dist), .8, 11.);
   float s = 0.;
   float n = float(uTaps);
@@ -155,7 +158,12 @@ float contour(float v, float width){ float w = max(fwidth(v), 1e-4)*width; retur
 void main(){
   vec2 uv = vW/uBoard;
   float outside = max(max(-vW.x, vW.x-uBoard.x), max(-vW.y, vW.y-uBoard.y));
-  vec3 bg = uFog*uFog*(.05+.2*fbm(vW*.5+vec2(uTime*.03, uTime*.017)))*exp(-max(outside,0.)*.16);
+#ifdef LOW
+#define BGN vnoise
+#else
+#define BGN fbm
+#endif
+  vec3 bg = uFog*uFog*(.05+.2*vnoise(vW*.5+vec2(uTime*.03, uTime*.017)))*exp(-max(outside,0.)*.16);
   if (outside > 0.) { o = vec4(bg*uHdr, 1.); return; }
   vec4 m = texture(uMaterial, uv); float cls = m.b;
   vec2 tile = floor(vW);
@@ -164,9 +172,13 @@ void main(){
   vec2 uv2 = uv;
   if (isFloor && wet > .5) uv2 += (vec2(vnoise(vW*7.+uTime*.6), vnoise(vW*7.-uTime*.5))-.5)*.006*(wet-.5);
   vec3 alb = texture(uAlbedo, uv2).rgb;
+#ifdef LOW
+  vec3 n = vec3(0.,0.,1.); const float lx = 0.;
+#else
   float lx = dot(texture(uAlbedo, uv+vec2(uTexel.x,0.)).rgb - texture(uAlbedo, uv-vec2(uTexel.x,0.)).rgb, vec3(.33));
   float ly = dot(texture(uAlbedo, uv+vec2(0.,uTexel.y)).rgb - texture(uAlbedo, uv-vec2(0.,uTexel.y)).rgb, vec3(.33));
   vec3 n = normalize(vec3(-lx*1.7, -ly*1.7, 1.));
+#endif
   vec2 gp = vW; float bias = .06;
   if (isFace) { gp = vec2(vW.x, tile.y+1.12); n = normalize(vec3(-lx*2., .75, .7)); }
   if (isTop) bias = 1.6;
@@ -178,7 +190,7 @@ void main(){
   vec3 col = alb*alb*li;
   col += alb*alb*m.r*(isFace ? 2.6 : 5.)*(.8+.2*sin(uTime*1.3+vW.x*2.1+vW.y));
   if (isPit) {
-    float mist = fbm(vW*1.5+vec2(uTime*.07, -uTime*.05))*fbm(vW*3.1-uTime*.04);
+    float mist = BGN(vW*1.5+vec2(uTime*.07, -uTime*.05))*BGN(vW*3.1-uTime*.04);
     col = col*.5 + uPit*uPit*mist*2.6;
   }
   if (isFloor && wet > .02) {
@@ -190,8 +202,14 @@ void main(){
     col += (uRim*.02 + scatter*.10)*ca*smoothstep(.4, 1., wet);
   }
   // Dust hanging in the beam.
-  float dust = fbm(vW*1.3+vec2(uTime*.10, -uTime*.06))*.7 + fbm(vW*3.4-vec2(uTime*.05, uTime*.08))*.5;
-  col += scatter*dust*uDust*(isTop ? .25 : 1.);
+#ifdef LOW
+  col += scatter*vnoise(vW*1.7+vec2(uTime*.10, -uTime*.06))*uDust;
+#else
+  if (dot(scatter, vec3(1.)) > .004) {
+    float dust = fbm(vW*1.3+vec2(uTime*.10, -uTime*.06))*.7 + fbm(vW*3.4-vec2(uTime*.05, uTime*.08))*.5;
+    col += scatter*dust*uDust;
+  }
+#endif
   // Engraved edge of the light, exactly where the rules put it.
   if (isFloor || isPit) {
     float line = contour(edge.r, mix(2.6, 4.6, uContrast));
@@ -208,9 +226,11 @@ void main(){
   }
   if (!isTop && mask.a > .01) col *= 1. - mask.a*.55;
   // Floor entry: the board condenses out of the dark, outwards from the player.
-  float dr = distance(vW, uFill.xy) + fbm(vW*1.7)*2.2;
-  float front = uReveal*26.; float seen = smoothstep(front, front-2.4, dr);
-  col = col*seen + vec3(1.,.55,.2)*smoothstep(1.2,0.,abs(dr-front+1.))*.2*(1.-uReveal);
+  if (uReveal < 1.) {
+    float dr = distance(vW, uFill.xy) + vnoise(vW*2.)*2.2;
+    float front = uReveal*26.; float seen = smoothstep(front, front-2.4, dr);
+    col = col*seen + vec3(1.,.55,.2)*smoothstep(1.2,0.,abs(dr-front+1.))*.2*(1.-uReveal);
+  }
   float rimFade = smoothstep(-.1, .8, min(min(vW.x, uBoard.x-vW.x), min(vW.y, uBoard.y-vW.y)));
   col = mix(bg, col, rimFade);
   o = vec4(col*uHdr, 1.);
@@ -248,7 +268,9 @@ uniform sampler2D uSprites, uGlow, uMask; uniform vec2 uBoard; uniform float uTi
 ${NOISE}${LIGHT}
 void main(){
   float up = -vLocal.y/ max(.6, vMisc.x);
-  float nz = fbm(vLocal*5.+vMisc.z);
+  // Only figures in the middle of a change pay for noise.
+  bool changing = (vForm.x > .001 && vForm.x < .999) || vGate.z > .001;
+  float nz = changing ? fbm(vLocal*5.+vMisc.z) : .5;
   // Stone climbs from the feet along a ragged front.
   float f = vForm.x*1.5 - .25; float st = smoothstep(f+.05, f-.05, up*.8+nz*.35-.1);
   st = vForm.x <= .001 ? 0. : vForm.x >= .999 ? 1. : st;

@@ -33,7 +33,11 @@ interface Item { y: number; type: ItemType; ref: unknown; key: string; x: number
 const RED: RGB = [0.92, 0.12, 0.05];
 const HELD: RGB = [0.62, 0.68, 0.78];
 const RIM_FLESH: RGB = [0.4, 0.04, 0.025];
-const BLOOM_LEVELS = { high: 5, low: 3 } as const;
+const BLOOM_LEVELS = { high: 5, low: 2 } as const;
+/** The cheap path draws the lit scene at this share of CSS resolution; marks stay at full sharpness. */
+const LOW_SCALE = 0.62;
+/** But never so few pixels a tile that figures stop being readable. */
+const LOW_TILE = 38;
 
 export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions = {}): Renderer {
   const gl: GL = getContext(canvas);
@@ -70,6 +74,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   /* ---------- resources ---------- */
 
+  const defines = (): string => (quality === 'low' ? '#define LOW 1\n' : '');
+
   function build(): Gpu {
     const hdr = pickHdr(gl);
     const sprites = new QuadBatch(gl, SPRITE_STRIDE, SPRITE_LAYOUT, 160);
@@ -82,9 +88,10 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
+    const def = defines();
     const small: TargetFormat = { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, hdr: false };
     return {
-      shadow: program(gl, SHADOW_VS, SHADOW_FS), board: program(gl, BOARD_VS, BOARD_FS), sprite: program(gl, SPRITE_VS, SPRITE_FS),
+      shadow: program(gl, SHADOW_VS, SHADOW_FS), board: program(gl, BOARD_VS, def + BOARD_FS), sprite: program(gl, SPRITE_VS, def + SPRITE_FS),
       fx: program(gl, FX_VS, FX_FS), down: program(gl, POST_VS, DOWN_FS), up: program(gl, POST_VS, UP_FS), final: program(gl, POST_VS, FINAL_FS),
       sprites, effects, tri, triBuf,
       texAlbedo: texture(gl, gl.LINEAR_MIPMAP_LINEAR), texMaterial: texture(gl, gl.LINEAR), texMask: texture(gl, gl.LINEAR),
@@ -113,7 +120,9 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   function ensureTargets(g: Gpu): void {
     if (!sizeDirty) return;
     sizeDirty = false;
-    const scale = quality === 'low' ? Math.min(1, 1 / Math.max(1, css.dpr * 0.8)) : 1;
+    // Above 1.5 the lit scene gains nothing visible from more pixels, only heat.
+    const scale = quality === 'low' ? Math.min(1, Math.max(LOW_SCALE / Math.max(1, css.dpr), LOW_TILE / (layout.tile * css.dpr))) : Math.min(1, 1.5 / css.dpr);
+    const cut = quality === 'low' ? 4 : 2;
     const w = Math.max(1, Math.round(css.w * css.dpr));
     const h = Math.max(1, Math.round(css.h * css.dpr));
     if (canvas.width !== w) canvas.width = w;
@@ -124,8 +133,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     let mw = g.main.w;
     let mh = g.main.h;
     for (let i = 0; i < BLOOM_LEVELS[quality] && Math.min(mw, mh) > 8; i++) {
-      mw = Math.ceil(mw / 2);
-      mh = Math.ceil(mh / 2);
+      mw = Math.ceil(mw / cut);
+      mh = Math.ceil(mh / cut);
       g.mips.push(target(gl, mw, mh, g.hdr));
       g.ups.push(target(gl, mw, mh, g.hdr));
     }
@@ -898,6 +907,12 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       if (o.highContrast !== undefined) contrast = o.highContrast;
       if (o.quality !== undefined && o.quality !== quality) {
         quality = o.quality;
+        if (gpu && !gl.isContextLost()) {
+          gl.deleteProgram(gpu.board.id);
+          gl.deleteProgram(gpu.sprite.id);
+          gpu.board = program(gl, BOARD_VS, defines() + BOARD_FS);
+          gpu.sprite = program(gl, SPRITE_VS, defines() + SPRITE_FS);
+        }
         sizeDirty = true;
         scene.boardDirty = true;
         atlas = null;

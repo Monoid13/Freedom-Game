@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import type { GameEvent } from '../../src/core/index';
+import { computeLayout, pickTile, tileRect } from '../../src/render/layout';
+import { TURN_MS, endOf, schedule } from '../../src/render/timeline';
+import { outBack, thrust, turn } from '../../src/render/easing';
+
+const none = { top: 0, right: 0, bottom: 0, left: 0 };
+const v = (x: number, y: number) => ({ x, y });
+
+describe('layout', () => {
+  it.each([[1920, 1080, 1], [390, 844, 3], [844, 390, 3], [1366, 768, 1.25]])('keeps every walkable tile on screen at %ix%i', (w, h, dpr) => {
+    const insets = { top: 40, right: 10, bottom: 50, left: 10 };
+    const l = computeLayout(w, h, dpr, insets, 13, 9, v(6, 4));
+    expect(l.scrolls).toBe(false);
+    for (const t of [v(1, 1), v(11, 7)]) {
+      const r = tileRect(l, t);
+      expect(r.x).toBeGreaterThanOrEqual(insets.left - 0.5);
+      expect(r.y).toBeGreaterThanOrEqual(insets.top - 0.5);
+      expect(r.x + r.size).toBeLessThanOrEqual(w - insets.right + 0.5);
+      expect(r.y + r.size).toBeLessThanOrEqual(h - insets.bottom + 0.5);
+    }
+  });
+
+  it('maps a tile centre back to the same tile', () => {
+    const l = computeLayout(1000, 700, 2, none, 11, 9, v(5, 4));
+    for (let y = 0; y < 9; y++) for (let x = 0; x < 11; x++) {
+      const r = tileRect(l, v(x, y));
+      expect(pickTile(l, r.x + r.size / 2, r.y + r.size / 2)).toEqual({ x, y });
+    }
+    expect(pickTile(l, -50, 10)).toBeNull();
+    expect(pickTile(l, 5000, 10)).toBeNull();
+  });
+
+  it('uses whole device pixels per tile', () => {
+    const l = computeLayout(1003, 777, 1.5, none, 13, 9, v(5, 4));
+    expect(l.tile * 1.5).toBeCloseTo(Math.round(l.tile * 1.5), 6);
+  });
+
+  it('follows the focus when the board cannot fit, and stops at the edges', () => {
+    const at = (x: number) => computeLayout(200, 200, 2, none, 13, 9, v(x, 4.5));
+    expect(at(6).scrolls).toBe(true);
+    const mid = tileRect(at(6), v(6, 4));
+    expect(Math.abs(mid.x - 100)).toBeLessThan(2);
+    const left = at(0.5);
+    const right = at(12.5);
+    expect(tileRect(left, v(1, 1)).x).toBeLessThan(left.tile);
+    expect(tileRect(right, v(11, 1)).x + right.tile).toBeGreaterThan(200 - right.tile);
+  });
+});
+
+describe('timeline', () => {
+  const crowd: GameEvent[] = [
+    { type: 'playerMove', from: v(1, 1), to: v(2, 1) },
+    { type: 'enemyFreed', id: 1 },
+    ...Array.from({ length: 14 }, (_, i): GameEvent[] => [
+      { type: 'enemyMove', id: i, from: v(i, 1), to: v(i, 2) },
+      { type: 'enemyMove', id: i, from: v(i, 2), to: v(i, 3) },
+      { type: 'enemyWindup', id: i, tiles: [v(i, 4)] },
+    ]).flat(),
+    { type: 'enemyStrike', id: 99, tiles: [v(2, 1)], hit: true },
+    { type: 'playerHurt', amount: 1, hp: 2, by: 'husk' },
+  ];
+
+  it('never lasts longer than a turn is allowed to', () => {
+    expect(endOf(schedule(crowd))).toBeLessThanOrEqual(TURN_MS);
+    expect(schedule([])).toEqual([]);
+  });
+
+  it('keeps every event exactly once and sorts by time', () => {
+    const cues = schedule(crowd);
+    expect(new Set(cues.map((c) => c.ev)).size).toBe(crowd.length);
+    for (let i = 1; i < cues.length; i++) expect(cues[i]!.at).toBeGreaterThanOrEqual(cues[i - 1]!.at);
+    for (const c of cues) expect(c.dur).toBeGreaterThan(0);
+  });
+
+  it('lets a two-step mover finish one step before the next', () => {
+    const [a, b] = schedule(crowd).filter((c) => c.ev.type === 'enemyMove' && c.ev.id === 3);
+    expect(b!.at).toBeGreaterThanOrEqual(a!.at + a!.dur);
+  });
+
+  it('lands consequences after the blow that caused them', () => {
+    const cues = schedule([
+      { type: 'strike', target: 4, at: v(1, 0) }, { type: 'enemyHurt', id: 4, hp: 0, at: v(1, 0) },
+      { type: 'enemyDeath', id: 4, kind: 'husk', at: v(1, 0), cause: 'strike' },
+      { type: 'enemyStrike', id: 5, tiles: [v(1, 1)], hit: true }, { type: 'playerHurt', amount: 1, hp: 1, by: 'husk' },
+    ]);
+    expect(cues.map((c) => c.ev.type)).toEqual(['strike', 'enemyHurt', 'enemyDeath', 'enemyStrike', 'playerHurt']);
+    expect(cues[1]!.at).toBeGreaterThan(cues[0]!.at);
+    expect(cues[4]!.at).toBeGreaterThan(cues[3]!.at);
+  });
+});
+
+describe('easing', () => {
+  it('turns the short way round', () => {
+    expect(turn(Math.PI, -Math.PI / 2)).toBeCloseTo(Math.PI / 2);
+    expect(turn(0, (3 * Math.PI) / 2)).toBeCloseTo(-Math.PI / 2);
+  });
+  it('starts and ends lunges at rest', () => {
+    expect(thrust(0)).toBe(0);
+    expect(thrust(1)).toBe(0);
+    expect(thrust(0.48)).toBeCloseTo(1);
+    expect(thrust(0.2)).toBeLessThan(0);
+    expect(outBack(1)).toBeCloseTo(1);
+    expect(outBack(0)).toBeCloseTo(0);
+  });
+});
