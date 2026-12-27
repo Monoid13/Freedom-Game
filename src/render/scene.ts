@@ -8,7 +8,7 @@ import { hash2 } from './noise';
 import { PALETTES } from './palette';
 import { Particles } from './particles';
 import { FX } from './shaders';
-import { BOSS, type Cue, endOf, schedule } from './timeline';
+import { BOSS, type Cue, endOf, schedule, slideMs, tilesBetween } from './timeline';
 
 /** Where feet stand inside a tile. */
 export const FOOT = 0.8;
@@ -23,6 +23,8 @@ export interface Actor {
   x: number; y: number;
   fromX: number; fromY: number; toX: number; toY: number;
   moveAt: number; moveDur: number; hop: number;
+  /** Thrown across the floor: keeps its speed until it hits. 2 = something breaks when it arrives. */
+  slide: 0 | 1 | 2;
   stone: number; stoneTo: number;
   held: boolean;
   lit: number; litTo: number;
@@ -239,7 +241,7 @@ export class Scene {
 
   private makeActor(e: Enemy): Actor {
     return {
-      id: e.id, kind: e.kind, x: e.x, y: e.y, fromX: e.x, fromY: e.y, toX: e.x, toY: e.y, moveAt: NEVER, moveDur: 1, hop: 0,
+      id: e.id, kind: e.kind, x: e.x, y: e.y, fromX: e.x, fromY: e.y, toX: e.x, toY: e.y, moveAt: NEVER, moveDur: 1, hop: 0, slide: 0,
       stone: 0, stoneTo: 0, held: false, lit: 0, litTo: 0, wind: e.windup !== null, windAt: NEVER, windTiles: e.windup?.tiles ?? [],
       flip: e.dir === 3 ? -1 : e.dir === 1 ? 1 : hash2(e.id, 3) < 0.5 ? -1 : 1,
       lungeAt: NEVER, lungeX: 0, lungeY: 0, hitAt: NEVER, spawnAt: this.now, sinkAt: NEVER, hp: e.hp, maxHp: e.maxHp,
@@ -265,6 +267,7 @@ export class Scene {
     a.moveAt = this.now;
     a.moveDur = dur;
     a.hop = hop;
+    a.slide = 0;
   }
 
   private faceTo(dir: number): void {
@@ -499,9 +502,14 @@ export class Scene {
         const a = this.actors.get(ev.target);
         const [x, y] = mid(ev.from);
         const ang = Math.atan2(dy, dx);
-        if (ev.result === 'moved' || ev.result === 'pit') {
-          if (a) this.glide(a, ev.to.x, ev.to.y, 120, 0);
-          if (a) a.flip = a.flip || 1;
+        const tiles = tilesBetween(ev.from, ev.to);
+        if (tiles) {
+          if (a) {
+            const { flip } = a;
+            this.glide(a, ev.to.x, ev.to.y, slideMs(tiles), 0);
+            a.flip = flip;
+            a.slide = ev.result === 'collide' ? 2 : 1;
+          }
           fx.emit(x, y + 0.3, { count: 12, life: 0.7, size: 0.16, speed: 1.1, angle: ang + Math.PI, spread: 1.8, lift: 0.5, color: [0.2, 0.18, 0.16], alpha: 0.55, grow: 0.22 });
           this.chips(x, y + 0.2, 5, ang + Math.PI, 1.6, 1.6);
         } else {
@@ -742,6 +750,16 @@ export class Scene {
         this.ring(x, y - 0.5, 1, 420, [1.3, 0.62, 0.2]);
         break;
       }
+      case 'shade': {
+        // A dying keeper's shade crosses to the bearer.
+        const p = this.player;
+        for (let i = 0; i <= 12; i++) {
+          const q = i / 12;
+          this.fx.emit(lerp(x, p.toX + 0.5, q), lerp(y, p.toY + 0.5, q) - 0.3 - Math.sin(q * Math.PI) * 0.7, { count: 4, life: 0.5 + q * 1.1, size: 0.075, speed: 0.2, lift: 0.4, color: [0.7, 0.5, 1.5], jitter: 0.14 });
+        }
+        this.ring(p.toX + 0.5, p.toY + 0.5, 1.2, 900, [0.7, 0.5, 1.5]);
+        return;
+      }
       case 'crumble': this.chips(x, y, 22, 0, 6.283, 1.6); return;
       case 'tideTurning':
         for (let i = 0; i < 3; i++) this.ring(x, y - 0.6, 1.4 + i, 500 + i * 240, isInverted(this.state!) ? [1.4, 0.8, 0.3] : [0.4, 1.2, 1.1]);
@@ -759,6 +777,25 @@ export class Scene {
         this.ring(x, y - 0.4, 1.6, 600, [1.2, 0.55, 0.3]);
     }
     if (a && ev.name !== 'sink') a.hitAt = this.now - 60;
+  }
+
+  /** Sparks and grit behind a sliding creature, and the blow when it stops. */
+  private grindAlong(a: Actor, m: number): void {
+    const x = a.x + 0.5;
+    const y = a.y + 0.78;
+    const back = Math.atan2(a.fromY - a.toY, a.fromX - a.toX);
+    if (m < 1) {
+      this.fx.emit(x, y, { mode: FX.chip, count: 2, life: 0.4, size: 0.04, speed: 1.8, angle: back, spread: 1.2, lift: 1.5, gravity: 8, color: STONE_CHIP, jitter: 0.15 });
+      this.fx.emit(x, y, { count: 1, life: 0.7, size: 0.15, speed: 0.5, angle: back, spread: 1, lift: 0.3, color: [0.2, 0.18, 0.16], alpha: 0.5, jitter: 0.2, grow: 0.25 });
+      if (a.stone > 0.5) this.fx.emit(x, y, { count: 1, life: 0.3, size: 0.045, speed: 2.2, angle: back, spread: 0.9, lift: 0.8, gravity: 5, color: EMBER, jitter: 0.1 });
+      return;
+    }
+    const far = Math.abs(a.toX - a.fromX) + Math.abs(a.toY - a.fromY);
+    const hard = a.slide === 2 ? 1 : 0.45;
+    a.slide = 0;
+    this.chips(x - Math.cos(back) * 0.4, y - 0.3 - Math.sin(back) * 0.4, 8 + hard * 12, back, 2.4);
+    this.jolt((0.3 + Math.min(5, far) * 0.08) * hard + 0.1);
+    if (hard === 1) this.ring(x - Math.cos(back) * 0.4, y - 0.3 - Math.sin(back) * 0.4, 0.9, 280, [0.9, 0.7, 0.45]);
   }
 
   private lungePlayer(dx: number, dy: number): void {
@@ -799,8 +836,10 @@ export class Scene {
     p.flame += ((p.deadAt > NEVER ? 0 : p.open ? 1 : 0) - p.flame) * approach(p.deadAt > NEVER ? 4 : 18, dt);
     for (const a of this.actors.values()) {
       const m = a.moveDur > 0 ? clamp01((this.now - a.moveAt) / a.moveDur) : 1;
-      a.x = lerp(a.fromX, a.toX, inOut(m));
-      a.y = lerp(a.fromY, a.toY, inOut(m));
+      const at = a.slide ? m : inOut(m);
+      a.x = lerp(a.fromX, a.toX, at);
+      a.y = lerp(a.fromY, a.toY, at);
+      if (a.slide) this.grindAlong(a, m);
       const step = dt * 4.6;
       a.stone = a.stoneTo > a.stone ? Math.min(1, a.stone + step) : Math.max(0, a.stone - step * 1.2);
       a.lit += (a.litTo - a.lit) * approach(16, dt);

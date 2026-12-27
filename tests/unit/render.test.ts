@@ -55,6 +55,18 @@ describe('layout', () => {
 });
 
 describe('timeline', () => {
+  it('lets a long slide finish before its crash, inside the turn', () => {
+    for (let n = 1; n <= 11; n++) {
+      const cues = schedule([
+        { type: 'shove', target: 1, from: v(1, 1), to: v(1 + n, 1), result: 'collide' }, { type: 'enemyHurt', id: 1, hp: 0, at: v(1 + n, 1) },
+        { type: 'enemyMove', id: 2, from: v(3, 3), to: v(3, 4) }, { type: 'enemyWindup', id: 2, tiles: [v(3, 5)] },
+      ]);
+      expect(cues[1]!.at).toBeGreaterThanOrEqual(cues[0]!.at + cues[0]!.dur - 50);
+      expect(cues.find((c) => c.ev.type === 'enemyHurt')!.at).toBe(cues[0]!.at + cues[0]!.dur);
+      expect(endOf(cues)).toBeLessThanOrEqual(TURN_MS);
+    }
+  });
+
   const crowd: GameEvent[] = [
     { type: 'playerMove', from: v(1, 1), to: v(2, 1) },
     { type: 'enemyFreed', id: 1 },
