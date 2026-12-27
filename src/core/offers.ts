@@ -32,7 +32,7 @@ function toolOrder(s: GameState, label: string): string[] {
 }
 
 export function boonOffers(s: GameState): Offer[] {
-  const f = s.floor, r = stream(s.seed, 'boon', f.index), wantsHeal = chance(r, 0.4);
+  const f = s.floor, r = stream(s.seed, 'boon', f.index), wantsHeal = chance(r, 0.3);
   const count = Math.max(1, 3 + (has(s, 'crow_tithe') ? 1 : 0) + (f.omen === 'restless' ? 1 : 0) - (s.vigil >= 6 ? 1 : 0));
   const relics = relicOrder(s, 'boonRelics', f.boss), tools = toolOrder(s, 'boonTools'), out: Offer[] = [];
   const hurt = s.player.hp < s.player.maxHp;

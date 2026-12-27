@@ -369,7 +369,7 @@ describe('bosses', () => {
   });
   test('the Sun turns the rule over at two thirds: light frees, darkness holds', () => {
     const s = scene('#########\n#.......#\n#..D@...#\n#.......#\n#########', { boss: true, dir: E, index: 12 }), sun = who(s, 'drownedSun')!;
-    sun.hp = 9;
+    sun.hp = 10;
     const r = play(s, move(W));
     expect(isInverted(r.s)).toBe(true);
     expect(creatureStates(r.s)[sun.id]).toEqual({ stone: false, held: false });

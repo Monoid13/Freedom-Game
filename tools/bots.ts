@@ -6,7 +6,7 @@ export type BotName = 'naive' | 'lookahead';
 const BOSSES = new Set(['sexton', 'saintA', 'saintB', 'drownedSun']);
 
 /** Walking distance to the next thing worth touching: a brazier to light, or the open stair. */
-class Compass {
+export class Compass {
   /** How often each tile of this floor has been stood on, so that a bot tires of a place. */
   visits = new Map<number, number>();
   /** How much progress outweighs safety. Set once per decision, so that waiting never looks like progress. */
@@ -76,7 +76,7 @@ function playActions(s: GameState, r: Rng, root: boolean): Action[] {
   return basic;
 }
 
-function lookahead(s: GameState, compass: Compass, r: Rng, o: SearchOptions): Action {
+export function lookahead(s: GameState, compass: Compass, r: Rng, o: SearchOptions): Action {
   compass.hurry = 1 + Math.min(4, Math.max(0, s.floor.turn - 20) / 15);
   interface Node { s: GameState; first: Action; v: number }
   let beam: Node[] = [{ s, first: { type: 'wait' }, v: 0 }], best: Node | null = null;
@@ -136,21 +136,21 @@ export interface RunLog {
   relics: string[]; tools: string[]; stalled: boolean; stats: GameState['stats']; actions: Record<string, number>;
 }
 
-export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, maxTurns = 4000): RunLog {
+export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, watch?: (before: GameState, a: Action, after: GameState) => void, maxTurns = 4000): RunLog {
   const r = stream(seed, 'bot', bot), compass = new Compass();
   let s = newRun({ seed, lantern, vigil }).state, steps = 0;
-  const floors: RunLog['floors'] = [], tools = new Set<string>(), actions: Record<string, number> = {}, t0 = performance.now();
+  const floors: RunLog['floors'] = [], tools = new Set<string>(), relics = new Set<string>(), actions: Record<string, number> = {}, t0 = performance.now();
   let closed = 0, hurtBy: Record<string, number> = {}, visited = -1;
   while (s.phase !== 'dead' && s.phase !== 'won' && s.stats.turns < maxTurns && steps < 3 * maxTurns) {
     let a: Action;
     if (s.phase !== 'play') a = pickOffer(s, r);
     else {
-      const shop = s.floor.shrineStock.length && visited !== s.floor.index && s.floor.stairsOpen && s.player.ash >= 4 && s.floor.turn < 40 ? walkToShrine(s) : null;
+      const shop = s.floor.shrineStock.length && visited !== s.floor.index && s.floor.stairsOpen && s.player.ash >= 8 && s.floor.turn < 40 ? walkToShrine(s) : null;
       if (shop) a = shop;
       else a = bot === 'naive' ? naive(s, compass, r) : lookahead(s, compass, r, search);
     }
     const res = step(s, a);
-    (globalThis as { WATCH?: (s: GameState, a: Action, r: typeof res) => void }).WATCH?.(s, a, res);
+    watch?.(s, a, res.state);
     if (!res.ok) throw new Error(`bot made an illegal move: ${JSON.stringify([a, res.events])}`);
     if (s.phase === 'play') { actions[a.type] = (actions[a.type] ?? 0) + 1; if (!res.state.player.shutterOpen) closed++; }
     for (const e of res.events) if (e.type === 'playerHurt') hurtBy[e.by] = (hurtBy[e.by] ?? 0) + e.amount;
@@ -165,11 +165,12 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
     }
     s = res.state;
     for (const t of s.player.tools) tools.add(t.id);
+    for (const id of s.player.relics) relics.add(id);
     steps++;
   }
   return {
     bot, lantern, seed, won: s.phase === 'won', floor: s.floor.index, killedBy: s.stats.killedBy, turns: s.stats.turns, ms: performance.now() - t0, steps,
-    floors, relics: s.player.relics, tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions,
+    floors, relics: [...relics], tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions,
   };
 }
 
