@@ -20,7 +20,8 @@ interface Job {
   at(x: number, y: number): Tile | undefined;
 }
 
-export function paintBoard(floor: Floor, tilePx: number): BoardArt {
+/** Paints in small steps: ask for the next until it is done. The last step returns the finished pictures. */
+export function* paintBoard(floor: Floor, tilePx: number): Generator<undefined, BoardArt, undefined> {
   const { width: w, height: h } = floor;
   const a = makeCanvas(w * tilePx, h * tilePx);
   const m = makeCanvas(w * tilePx, h * tilePx);
@@ -31,25 +32,36 @@ export function paintBoard(floor: Floor, tilePx: number): BoardArt {
     a: a.ctx, m: m.ctx, s: tilePx, p, st: floor.stratum, room: roomOf(floor), seed: floor.index * 977 + w * 31 + h,
     at: (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? undefined : floor.tiles[y * w + x]),
   };
-  const each = (fn: (x: number, y: number, t: Tile) => void): void => {
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) fn(x, y, job.at(x, y)!);
-  };
-  each((x, y, t) => { if (t !== 'wall' && t !== 'pit') paintFloor(job, x, y); });
-  if (job.room.inlay !== 'none') {
-    const walk = new Path2D();
-    each((x, y, t) => { if (t !== 'wall' && t !== 'pit') walk.rect(x * 100, y * 100, 100, 100); });
-    a.ctx.save();
-    a.ctx.setTransform(tilePx / 100, 0, 0, tilePx / 100, 0, 0);
-    a.ctx.clip(walk);
-    inlay(a.ctx, job.room, w, h);
-    a.ctx.restore();
+  const { room } = job;
+  const wet = p.water > 0;
+  const open = (t: Tile | undefined): boolean => t !== 'wall' && t !== 'pit';
+  // Later passes paint over earlier ones, so each goes over the whole board, a row a step.
+  const passes: ((x: number, y: number, t: Tile) => void)[] = [
+    (x, y, t) => { if (open(t)) paintFloor(job, x, y); },
+    (x, y, t) => { if (open(t)) decorate(job, x, y, t); },
+    (x, y, t) => { if (t === 'pit') paintPit(job, x, y); else if (t !== 'wall') occlusion(job, x, y); },
+    (x, y, t) => { if (t === 'wall') paintWall(job, x, y); },
+    (x, y, t) => { if (t !== 'wall') wallDressing(job, x, y); },
+  ];
+  for (const [i, pass] of passes.entries()) {
+    if (i === 1) {
+      if (room.inlay !== 'none') {
+        const walk = new Path2D();
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (open(job.at(x, y))) walk.rect(x * 100, y * 100, 100, 100);
+        a.ctx.save();
+        a.ctx.setTransform(tilePx / 100, 0, 0, tilePx / 100, 0, 0);
+        a.ctx.clip(walk);
+        inlay(a.ctx, room, w, h);
+        a.ctx.restore();
+        yield;
+      }
+      if (wet) { paintWater(job, w, h); yield; }
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) pass(x, y, job.at(x, y)!);
+      yield;
+    }
   }
-  if (p.water) paintWater(job, w, h);
-  each((x, y, t) => { if (t !== 'wall' && t !== 'pit') decorate(job, x, y, t); });
-  each((x, y, t) => { if (t === 'pit') paintPit(job, x, y); });
-  each((x, y, t) => { if (t !== 'wall' && t !== 'pit') occlusion(job, x, y); });
-  each((x, y, t) => { if (t === 'wall') paintWall(job, x, y); });
-  each((x, y, t) => { if (t !== 'wall') wallDressing(job, x, y); });
   return { albedo: a.canvas, material: m.canvas };
 }
 

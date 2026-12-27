@@ -3,15 +3,16 @@ import type { EnemyKind } from '../core/index';
 import { paintCreature } from './art/atlas';
 import { DEPTHS, HERO, HORIZON, SPAN, WINDOW, paintArcade, paintHero, paintNave, paintRose } from './art/title';
 import { clamp01, inOut } from './easing';
-import { type GL, type Program, QuadBatch, type Target, type TargetFormat, freeTarget, getContext, pickHdr, program, target, texture, uploadCanvas } from './gl';
+import { type GL, type Program, QuadBatch, getContext, program, texture, uploadCanvas } from './gl';
 import { NO_INSETS, computeLayout } from './layout';
 import { Particles } from './particles';
+import { Post } from './post';
 import { sheetScale } from './renderer';
-import { DOWN_FS, FINAL_FS, FX, FX_FS, FX_LAYOUT, FX_STRIDE, FX_VS, POST_VS, UP_FS } from './shaders';
+import { FX, FX_FS, FX_LAYOUT, FX_STRIDE, FX_VS } from './shaders';
 import { paintAhead } from './sheet';
 import type { Quality, TitleScene } from './types';
 
-const LAYER_VS = `
+export const LAYER_VS = `
 layout(location=0) in vec2 aCorner; uniform vec4 uRect; uniform vec4 uView; out vec2 vUv, vP;
 void main(){ vUv = aCorner; vP = uRect.xy + aCorner*uRect.zw; gl_Position = vec4(vP*uView.xy + uView.zw, 0., 1.); }`;
 
@@ -113,15 +114,14 @@ const ANCHOR = 0.62;
 
 interface Fig { a: WebGLTexture | null; b: WebGLTexture | null; e: WebGLTexture | null; w: number; foot: number }
 interface Gpu {
-  layer: Program; down: Program; up: Program; final: Program; fx: Program;
+  layer: Program; fx: Program; post: Post;
   tri: WebGLVertexArrayObject; buf: WebGLBuffer; batch: QuadBatch;
   arcades: WebGLTexture[]; nave: WebGLTexture | null; rose: WebGLTexture | null; hero: Fig | null; figs: Fig[];
   /** Painting still to be done, last first. */
   jobs: (() => void)[];
-  hdr: TargetFormat; main: Target | null; mips: Target[]; ups: Target[];
 }
 
-export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: boolean; quality?: Quality } = {}): TitleScene {
+export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: boolean; quality?: Quality; from?: number } = {}): TitleScene {
   const gl: GL = getContext(canvas);
   const low = opts.quality === 'low';
   const calm = opts.reducedMotion ? 0.2 : 1;
@@ -131,7 +131,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
   let css = { w: 1, h: 1, dpr: 1 };
   let dirty = true;
   let last = -1;
-  let time = 0;
+  let time = opts.from ?? 0;
   let disposed = false;
   const view = new Float32Array(4);
 
@@ -155,11 +155,9 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
     const g: Gpu = {
-      layer: program(gl, LAYER_VS, LAYER_FS), down: program(gl, POST_VS, DOWN_FS), up: program(gl, POST_VS, UP_FS),
-      final: program(gl, POST_VS, FINAL_FS), fx: program(gl, FX_VS, FX_FS), tri, buf,
+      layer: program(gl, LAYER_VS, LAYER_FS), fx: program(gl, FX_VS, FX_FS), post: new Post(gl, low), tri, buf,
       batch: new QuadBatch(gl, FX_STRIDE, FX_LAYOUT, 400),
       arcades: [], nave: null, rose: null, hero: null, figs: [], jobs: [],
-      hdr: pickHdr(gl), main: null, mips: [], ups: [],
     };
     // Painting and uploading are separate jobs: both are slow for large pictures.
     const picture = (paint: () => HTMLCanvasElement, done: (t: WebGLTexture) => void): (() => void)[] => {
@@ -190,7 +188,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       }),
       () => targets(g),
     );
-    for (const p of [g.layer, g.down, g.up, g.final, g.fx]) p.finish();
+    for (const p of [g.layer, g.fx, ...g.post.programs]) p.finish();
     g.jobs.reverse();
     return g;
   }
@@ -201,24 +199,9 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     const k = low ? 0.7 : Math.min(1, 1.5 / css.dpr);
     canvas.width = Math.max(1, Math.round(css.w * css.dpr));
     canvas.height = Math.max(1, Math.round(css.h * css.dpr));
-    for (const t of [g.main, ...g.mips, ...g.ups]) freeTarget(gl, t);
-    g.mips = [];
-    g.ups = [];
-    g.main = target(gl, canvas.width * k, canvas.height * k, g.hdr);
-    let { w, h } = g.main;
-    for (let i = 0; i < (low ? 3 : 5) && Math.min(w, h) > 8; i++) {
-      w = Math.ceil(w / 2);
-      h = Math.ceil(h / 2);
-      g.mips.push(target(gl, w, h, g.hdr));
-      g.ups.push(target(gl, w, h, g.hdr));
-    }
+    g.post.resize(canvas.width * k, canvas.height * k);
   }
 
-  const bind = (unit: number, t: WebGLTexture | null): void => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
-  const into = (t: Target | null): void => {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null);
-    gl.viewport(0, 0, t ? t.w : canvas.width, t ? t.h : canvas.height);
-  };
   const quad = (g: Gpu): void => { gl.bindVertexArray(g.tri); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.bindVertexArray(null); };
 
   function fx(g: Gpu, mode: number, x: number, y: number, hw: number, hh: number, r: number, gr: number, b: number, a: number, p0: number): void {
@@ -228,6 +211,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
   }
 
   function draw(g: Gpu, dt: number): void {
+    const { post } = g;
     const aspect = css.w / css.h;
     const wide = clamp01((aspect - 0.7) / 0.7);
     // Landscape moves the whole nave into the right 60% and leaves the left to the menu. In portrait the menu covers
@@ -256,12 +240,12 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       view[3] = 1 + 2 * ANCHOR * (zoom - 1);
       gl.uniform4fv(p.u('uView'), view);
     };
-    into(g.main);
+    post.into(post.main);
     gl.disable(gl.BLEND);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     const L = g.layer;
-    const hdr = g.hdr.hdr ? 1 : 0.45;
+    const hdr = post.scale;
     gl.useProgram(L.id);
     gl.uniform1i(L.u('uA'), 0);
     gl.uniform1i(L.u('uB'), 1);
@@ -275,7 +259,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       gl.uniform1f(L.u('uDepth'), d);
       gl.uniform4f(L.u('uRect'), -SPAN.x, SPAN.y, SPAN.w, SPAN.h);
       setView(L, d);
-      bind(0, tex);
+      post.bind(0, tex);
       quad(g);
     };
     plane(1, g.nave, 3);
@@ -285,7 +269,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     gl.uniform1i(L.u('uKind'), 2);
     gl.uniform4f(L.u('uRect'), WINDOW.x - R, WINDOW.y - R, R * 2, R * 2);
     setView(L, 4.4);
-    bind(0, g.rose);
+    post.bind(0, g.rose);
     quad(g);
     const figure = (f: Fig, x: number, d: number, scale: number, flip: boolean, st: number, eye: number, breath: number): void => {
       gl.uniform1i(L.u('uKind'), 3);
@@ -297,9 +281,9 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       const h = w * breath;
       gl.uniform4f(L.u('uRect'), x - w / 2, HORIZON + FLOOR / d - f.foot * scale * breath, w, h);
       setView(L, d);
-      bind(0, f.a);
-      bind(1, f.b);
-      bind(2, f.e);
+      post.bind(0, f.a);
+      post.bind(1, f.b);
+      post.bind(2, f.e);
       quad(g);
     };
     let next = 0;
@@ -344,47 +328,10 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     if (Math.random() < dt * 5 * calm) motes.emit(lx, ly - hs * 0.05, { count: 1, life: 2.2, size: 0.0035, speed: 0.02, lift: 0.07, gravity: -0.02, drag: 0.2, color: [1.6, 0.62, 0.18] });
     if (Math.random() < dt * 9 * calm) motes.emit((Math.random() - 0.5) * (aspect / zoom) - pan, Math.random(), { count: 1, life: 6, size: 0.0022, speed: 0.012, drag: 0, color: [0.32, 0.4, 0.62], alpha: 0.8 });
 
-    let src = g.main!;
-    gl.useProgram(g.down.id);
-    gl.uniform1i(g.down.u('uTex'), 0);
-    gl.uniform1f(g.down.u('uHdr'), hdr);
-    g.mips.forEach((m, i) => {
-      into(m);
-      bind(0, src.tex);
-      gl.uniform2f(g.down.u('uStep'), 1 / src.w, 1 / src.h);
-      gl.uniform1f(g.down.u('uKnee'), i ? 0 : 0.7);
-      quad(g);
-      src = m;
-    });
-    gl.useProgram(g.up.id);
-    gl.uniform1i(g.up.u('uTex'), 0);
-    gl.uniform1i(g.up.u('uBase'), 1);
-    gl.uniform1f(g.up.u('uMix'), 0.9);
-    for (let i = g.mips.length - 2; i >= 0; i--) {
-      into(g.ups[i]!);
-      bind(0, src.tex);
-      bind(1, g.mips[i]!.tex);
-      gl.uniform2f(g.up.u('uStep'), 1 / src.w, 1 / src.h);
-      quad(g);
-      src = g.ups[i]!;
-    }
-    into(null);
-    const f = g.final;
-    gl.useProgram(f.id);
-    bind(0, g.main!.tex);
-    bind(1, src.tex);
-    gl.uniform1i(f.u('uTex'), 0);
-    gl.uniform1i(f.u('uBloom'), 1);
-    gl.uniform1f(f.u('uHdr'), hdr);
-    gl.uniform1f(f.u('uBloomAmt'), 0.4);
-    gl.uniform1f(f.u('uTime'), opts.reducedMotion ? 0 : time);
-    gl.uniform1f(f.u('uGrain'), 0.035);
-    gl.uniform1f(f.u('uVignette'), 0.5);
-    gl.uniform1f(f.u('uFade'), inOut(clamp01(time / 1.2)));
-    gl.uniform3f(f.u('uFlash'), 0, 0, 0);
-    gl.uniform3f(f.u('uShadowTint'), 0.012, 0.012, 0.036);
-    gl.uniform3f(f.u('uLightTint'), 1.03, 1, 0.95);
-    quad(g);
+    post.finish({
+      bloom: 0.4, knee: 0.7, grain: 0.035, vignette: 0.5, fade: inOut(clamp01(time / 1.2)), time: opts.reducedMotion ? 0 : time,
+      shadow: [0.012, 0.012, 0.036], light: [1.03, 1, 0.95],
+    }, () => quad(g));
   }
   const order = STATUES.map((_, i) => i).sort((a, b) => STATUES[b]!.d - STATUES[a]!.d);
 
@@ -421,8 +368,8 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       if (!gpu) return;
       const g = gpu;
       gpu = null;
-      for (const t of [g.main, ...g.mips, ...g.ups]) freeTarget(gl, t);
-      for (const p of [g.layer, g.down, g.up, g.final, g.fx]) gl.deleteProgram(p.id);
+      g.post.dispose();
+      for (const p of [g.layer, g.fx]) gl.deleteProgram(p.id);
       for (const t of [...g.arcades, g.nave, g.rose, ...[g.hero, ...g.figs].flatMap((q) => (q ? [q.a, q.b, q.e] : []))]) gl.deleteTexture(t);
       g.batch.dispose();
       gl.deleteVertexArray(g.tri);

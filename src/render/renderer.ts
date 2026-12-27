@@ -41,6 +41,8 @@ interface Layers { flat: QuadBatch; under: QuadBatch; figures: QuadBatch; over: 
 type ItemType = 'actor' | 'ghost' | 'player' | 'brazier' | 'prop' | 'pickup' | 'light';
 interface Item { y: number; type: ItemType; ref: unknown; key: string; x: number; seed: number }
 
+/** How long the light of the last brazier takes to run through the room. */
+const WAVE_MS = 1250;
 const RED: RGB = [0.92, 0.12, 0.05];
 const HELD: RGB = [0.62, 0.68, 0.78];
 const RIM_FLESH: RGB = [0.4, 0.04, 0.025];
@@ -225,10 +227,18 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (scene.boardDirty) {
       scene.boardDirty = false;
       const px = Math.min(quality === 'low' ? 56 : 112, Math.max(48, Math.ceil(layout.tile * css.dpr)));
-      canvasArt = paintBoard(f, px);
+      painting = paintBoard(f, px);
       const same = shown === boardKey(s);
       canvasPx = px;
       return same;
+    }
+    if (painting) {
+      const until = performance.now() + STAGE_MS;
+      do {
+        const { done, value } = painting.next();
+        if (done) { canvasArt = value; painting = null; }
+      } while (painting && performance.now() < until);
+      return shown === boardKey(s);
     }
     if (!canvasArt) return true;
     shown = boardKey(s);
@@ -246,6 +256,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     scene.maskDirty = true;
     return true;
   }
+  let painting: ReturnType<typeof paintBoard> | null = null;
   let canvasArt: BoardArt | null = null;
   let canvasPx = 64;
   /** The floor whose picture is on the GPU. */
@@ -1034,6 +1045,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     bindTex(7, g.texSurround);
     gl.uniform1i(b.u('uSurround'), 7);
     gl.uniform1f(b.u('uGlow'), scene.player.flame);
+    const age = scene.wave ? (scene.now - scene.wave.at) / WAVE_MS : 1;
+    gl.uniform4f(b.u('uWave'), scene.wave?.x ?? 0, scene.wave?.y ?? 0, Math.min(1, age), age < 1 ? (scene.reducedMotion ? 0.35 : 1) : 0);
     gl.uniform2f(b.u('uTexel'), 1.2 / (s.floor.width * boardPx), 1.2 / (s.floor.height * boardPx));
     gl.uniform4f(b.u('uScreen'), g.main!.w, g.main!.h, 1 / g.main!.w, 1 / g.main!.h);
     gl.uniform1f(b.u('uPredict'), predictMix);
