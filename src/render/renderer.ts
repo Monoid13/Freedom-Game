@@ -620,6 +620,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           const q = boss ? clamp01((t - 0.28) / 0.66) : t;
           sp.flat = BURIED;
           sp.lift = -2.4 * q * q;
+          if (boss) { sp.rr += 0.9 * (1 - q); sp.rg += 0.5 * (1 - q); sp.rb += 0.18 * (1 - q); }
           sp.lean = 0.05 * Math.sin(time * 34) * (1 - q);
           sp.glow = Math.max(0, 1 - t * 2.4) * (0.6 + 0.6 * Math.sin(time * 21));
           if (t < 0.1 && boss) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = (0.1 - t) * 6; }
@@ -926,7 +927,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     for (const r of scene.rings) {
       const t = clamp01((scene.now - r.at) / r.dur);
       const e = outCubic(t) * r.r;
-      fx(FX.ring, r.x, r.y, e, e * 0.86, r.color, (1 - t) * 0.75, 0.05 + 0.1 * (1 - t), 0.6);
+      fx(FX.ring, r.x, r.y, e, e * 0.86, r.color, (1 - t) * 0.75, (0.05 + 0.1 * (1 - t)) / Math.max(1, e * 0.7), 0.6);
     }
     const sl = clamp01((scene.now - scene.slashAt) / 170);
     if (sl > 0 && sl < 1) fx(FX.slash, scene.slash.x, scene.slash.y, 0.72, 0.72, SLASH, 1, sl, 0, scene.slash.a);

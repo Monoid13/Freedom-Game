@@ -112,8 +112,8 @@ export const TRIM: Record<SoundId, number> = {
   step: 6, splash: 10, turn: 14, open: 14, close: 6, slash: 16, cut: 8, grind: 8, bump: 6, crash: 6, fall: 5, dissolve: 7, crumble:
   6, scuttle: 19, heavy: 2, flutter: 12, windup: 11, swing: 6, chant: 5, freeze: 15, wake: 21, spawn: 6, hurt: 5, heal: 6, oil: 2,
   lowOil: 14, lampOut: 6, ash: 10, ignite: 6, snuff: 7, stairs: 6, pickup: 8, treasure: 6, tool: 12, flare: 10, fade: 13, gather: 6,
-  relic: 10, toll: 3, raise: 6, wrath: 3, tideHigh: 4, tideLow: 3, omen: 5, sextonRise: 0, saintsDescend: 0, sunRise: 0, sextonDeath: 0, saintDeath: 0,
-  sunDeath: 0, mourn: 0, turning: 0, death: 3, victory: 2, chime: 6, enter: 4,
+  relic: 10, toll: 3, raise: 6, wrath: 3, tideHigh: 4, tideLow: 3, omen: 5, sextonRise: 2, saintsDescend: 3, sunRise: 0, sextonDeath: 4, saintDeath: 4,
+  sunDeath: 0, mourn: 3, turning: 7, death: 3, victory: 2, chime: 6, enter: 4,
   deny: 8, ui_deny: 8, ui_hover: 11, ui_click: 9, ui_back: 10, ui_open: 8, ui_boon: 5,
 };
 

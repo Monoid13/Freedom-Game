@@ -196,7 +196,7 @@ void main(){
   if (isFloor && wet > .02) {
     vec2 rip = vec2(vnoise(vW*5.+vec2(0.,uTime*.7)), vnoise(vW*5.+vec2(9.,-uTime*.6)))-.5;
     vec3 refl = texture(uReflect, gl_FragCoord.xy*uScreen.zw + rip*.012*vec2(1.,1.6)).rgb;
-    col = mix(col, col*.72 + refl*.62, wet*.85);
+    col = mix(col, col*.72 + refl*.45, wet*.85);
     // Slow caustic net on the standing water.
     float ca = 1.-abs(vnoise(vW*3.2+uTime*.22)+vnoise(vW*4.1-uTime*.19)-1.); ca = pow(ca, 9.);
     col += (uRim*.02 + scatter*.10)*ca*smoothstep(.4, 1., wet);
