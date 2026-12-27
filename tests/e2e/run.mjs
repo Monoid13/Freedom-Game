@@ -600,6 +600,36 @@ test('a fatal move needs a second press, unless the player turned that off', 16,
   await t.done();
 });
 
+test('a keeper that falls in the dark: the shade is told after the death, even if the player acts', 8, async () => {
+  const t = await visit(SMALL);
+  await t.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); p.settings.motion = 'full'; localStorage['vesperstone.profile'] = JSON.stringify(p); });
+  await reload(t);
+  await descend(t, 'e2e shade');
+  await edit(t, "s.phase = 'boon'; s.floor.index = 3; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }]; s.player.relics = [];");
+  await reload(t);
+  await resume(t, 'boon');
+  await t.press('Enter');
+  await t.page.waitForFunction(() => window.__vesper.state.floor.index === 4);
+  await t.on('play');
+  await edit(t, `const p = s.player, D = [[0,-1],[1,0],[0,1],[-1,0]];
+    const spot = D.map(([x, y]) => ({ x: p.x + x, y: p.y + y })).find((v) => s.floor.tiles[v.y * s.floor.width + v.x] === 'floor');
+    const boss = s.enemies.find((e) => e.kind === 'sexton'); boss.x = spot.x; boss.y = spot.y; boss.hp = 1; s.enemies = [boss]; p.shutterOpen = false;`);
+  await reload(t);
+  await resume(t);
+  const s = await t.state();
+  const boss = s.enemies[0];
+  const dir = [[0, -1], [1, 0], [0, 1], [-1, 0]].findIndex(([x, y]) => s.player.x + x === boss.x && s.player.y + y === boss.y);
+  equal(step(s, { type: 'move', dir }).state.shades, 1, 'the simulation gives a shade for this');
+  const shown = () => t.page.locator('.banner', { hasText: 'A shade follows you' }).isVisible();
+  await t.press(DIR_KEYS[dir]);
+  await t.page.waitForFunction(() => window.__vesper.state.shades === 1);
+  assert(!(await shown()), 'the death is not covered');
+  await t.settled();
+  await t.press('Space');
+  await t.page.locator('.banner', { hasText: 'A shade follows you' }).waitFor();
+  await t.done();
+});
+
 test('tools: aim with keys, use, cancel', 20, async () => {
   const t = await visit(DESK);
   await descend(t, 'e2e tools');

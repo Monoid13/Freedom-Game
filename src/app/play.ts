@@ -17,6 +17,8 @@ import { interrupted, planWalk, safeStep } from './walk';
 const LAST_LOOK = { won: 2100, dead: 700 } as const;
 
 const HINT_ACTIONS = 6;
+/** A keeper's death, as the renderer plays it. */
+const DEATH_MS = 2400;
 
 /** What the board needs from the app around it. */
 export interface PlayHost {
@@ -49,6 +51,8 @@ export class Play {
   private lookUntil = 0;
   /** Actions left before the hint on screen goes away by itself. */
   private hintLeft = 0;
+  /** When to say that a shade follows: after the keeper's death has been seen. Acting meanwhile does not lose it. */
+  private shadeAt: number | null = null;
 
   constructor(private session: Session, private hud: Hud, private stage: Stage, private audio: GameAudio, private host: PlayHost) {}
 
@@ -65,6 +69,7 @@ export class Play {
     this.lookAt = null;
     this.turning = false;
     this.pendingPhase = false;
+    this.shadeAt = null;
     this.hover = null;
     this.hud.hideBanner();
     this.hud.card(null, false);
@@ -175,8 +180,9 @@ export class Play {
     this.refresh();
     if (session.run && state.phase === 'play') this.hint(newFloor); else this.dropHint();
     if (state.player.tools.length !== before.player.tools.length || state.player.relics.length !== before.player.relics.length || newFloor) this.stage.layout();
+    if (newFloor || state.phase !== 'play') this.shadeAt = null;
     if (newFloor && state.phase === 'play') this.floorBanner();
-    else if (state.shades > before.shades && state.phase === 'play') hud.banner(SHADE.title, SHADE.text, `${state.shades} of 3`);
+    else if (state.shades > before.shades && state.phase === 'play') this.shadeAt = performance.now() + (this.stage.reduced ? 0 : DEATH_MS);
     return true;
   }
 
@@ -194,6 +200,10 @@ export class Play {
 
   /** Called after every drawn frame: things that wait for the animation to end. */
   tick(now: number): void {
+    if (this.shadeAt !== null && now >= this.shadeAt && this.host.playing()) {
+      this.shadeAt = null;
+      this.hud.banner(SHADE.title, SHADE.text, `${this.state.shades} of 3`);
+    }
     if (this.stage.busy) return;
     if (this.pendingPhase) { if (now >= this.lookUntil) this.leaveBoard(); return; }
     if (this.queued) { const a = this.queued; this.queued = null; this.perform(a); } else if (this.walk) this.stride();

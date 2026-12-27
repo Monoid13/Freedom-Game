@@ -337,7 +337,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .banner { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); width: min(86vw, 32rem); text-align: center; pointer-events: none; padding: 1.8rem 2rem; background: radial-gradient(closest-side, rgb(0 0 0 / 0.88), rgb(0 0 0 / 0.6) 60%, transparent); }
 .banner h2 { font-size: 2.3rem; }
 .banner .epigraph { font-style: italic; margin-top: 0.5rem; }
-.banner.show { animation: banner 4.6s both; }
+.banner.show { animation: banner 3.4s both; }
 @keyframes banner { 0% { opacity: 0; } 9% { opacity: 1; } 82% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 .flash { animation: flash 0.5s; }
 @keyframes flash { 0%, 40% { background: rgb(226 103 79 / 0.6); } }
@@ -439,7 +439,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='short'] .row { margin-top: 0.7rem; }
 
 .still *, .still *::before, .still *::after { animation-duration: 0.01ms !important; transition: none !important; }
-.still .banner.show { animation: still 4.6s steps(1) both !important; animation-duration: 4.6s !important; }
+.still .banner.show { animation: still 3.4s steps(1) both !important; animation-duration: 3.4s !important; }
 @keyframes still { from { visibility: visible; } to { visibility: hidden; } }
 @media (forced-colors: active) {
   .btn, .act, .offer-card, .lantern { border-color: ButtonText; }
@@ -513,3 +513,9 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .hud:has(.redo:not([hidden])) .hearts { display: none; }
 [data-layout='wide'] .tip { left: calc(1.4rem + var(--safe-l)); bottom: 1.2rem; transform: none; width: 13.8rem; grid-template-columns: 1fr; gap: 0.3rem; }
 .redo .act { gap: 0.3rem; font-size: 0.92rem; }
+/* in landscape it stays at the upper edge, over the wall, so that the first look at the floor is free */
+:is([data-layout='wide'], [data-layout='short']) .banner { top: calc(var(--safe-t) + 0.3rem); padding: 0.6rem 2rem 0.9rem; }
+[data-layout='wide'] .banner h2 { font-size: 1.8rem; }
+[data-layout='short'] .banner { padding: 0.2rem 1.2rem 0.5rem; }
+[data-layout='short'] .banner h2 { font-size: 1.3rem; }
+[data-layout='short'] .banner .epigraph { margin-top: 0.1rem; font-size: 0.9rem; }
