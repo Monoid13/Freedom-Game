@@ -20,8 +20,8 @@ function canStand(f: Floor, kind: EnemyKind, x: number, y: number): boolean {
  */
 function stepToward(c: Ctx, e: Enemy, goals: Vec[], shunLight = false): boolean {
   const { s } = c, f = s.floor, n = f.tiles.length, w = f.width;
-  // Creatures know which lights do not move, and balk at the rim before they walk in and turn to stone.
-  const fixed = e.kind === 'moth' || isInverted(s) ? 0 : e.kind === 'snuffer' ? GLOW | FLARE : GLOW | FLARE | HEARTH;
+  // Keepers fear no fire: they walk into its light and put it out. Others know which lights do not move, and balk at the rim before they walk in and turn to stone.
+  const fixed = e.kind === 'moth' || isBoss(e.kind) || isInverted(s) ? 0 : e.kind === 'snuffer' ? GLOW | FLARE : GLOW | FLARE | HEARTH;
   if (cost.length !== n) { cost = new Int16Array(n); dist = new Int16Array(n); queue = new Int16Array(n * 64); queued = new Uint8Array(n); }
   for (let i = 0; i < n; i++) {
     cost[i] = canStand(f, e.kind, i % w, (i / w) | 0) ? 1 + (c.bits[i]! & fixed ? 12 : shunLight && c.bits[i] ? 5 : 0) : 0;
@@ -63,9 +63,9 @@ function stepToward(c: Ctx, e: Enemy, goals: Vec[], shunLight = false): boolean 
   e.dir = best as Dir;
   if (same(to, s.player) || enemyAt(s, to.x, to.y) || f.marks.some((m) => m.kind === 'salt' && same(m, to))) return false;
   if (c.bits[to.y * w + to.x]! & fixed) {
-    // Nothing waits for ever: hunger wins after a few turns, except in those who know better.
+    // Nothing waits for ever: hunger wins after a few turns.
     e.data.balk = (e.data.balk ?? 0) + 1;
-    if (isBoss(e.kind) || e.data.balk <= BALK) return false;
+    if (e.data.balk <= BALK) return false;
   }
   e.data.balk = 0;
   moveEnemy(c, e, to);
@@ -126,11 +126,12 @@ function melee(c: Ctx, e: Enemy, damage = 1): boolean {
 
 const special = (c: Ctx, e: Enemy, name: string, v: Vec = e): void => { c.ev.push({ type: 'enemySpecial', id: e.id, name, at: at(v) }); };
 
-export function raise(c: Ctx, kind: EnemyKind, v: Vec): void {
+export function raise(c: Ctx, kind: EnemyKind, v: Vec): Enemy {
   const { s } = c, e = makeEnemy(s.nextId++, kind, v.x, v.y, s.player);
   e.data.hollow = 1;
   s.enemies.push(e);
   c.ev.push({ type: 'enemySpawn', id: e.id, kind, at: at(v) });
+  return e;
 }
 
 const darkGraves = (c: Ctx): Vec[] => c.s.floor.marks.filter((m) => m.kind === 'grave' && !c.bits[m.y * c.s.floor.width + m.x]

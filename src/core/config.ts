@@ -50,5 +50,7 @@ export const CAST = 8;
 export const CROWD = 9;
 /** The Gathering calls no more while this many creatures stand on the floor. */
 export const GATHER_CROWD = 12;
+/** Nor while this many of those it called still stand. */
+export const CALLED = 5;
 export const BRAZIERS = [0, 2, 2, 3, 3, 3, 3, 3, 4, 3, 3, 4, 4];
 export const LANTERN_OIL: Record<LanternId, number> = { hooded: 60, bullseye: 60, votive: 70, janus: 60 };

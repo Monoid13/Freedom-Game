@@ -47,7 +47,7 @@ export function evaluate(s: GameState, compass: Compass): number {
   v += f.index * 15000;
   if (s.phase === 'boon' || s.phase === 'path') return v + 9000;
   const hurry = compass.hurry, stale = compass.visits.get(p.y * f.width + p.x) ?? 0;
-  v -= Math.min(30, stale * stale) * 1.5;
+  v -= Math.min(30, stale * stale) * 1.5 * (f.gatherings > 5 ? 2 : 1);
   const here = f.braziers.filter((b) => b.lit).length, states = creatureStates(s);
   if (f.boss) {
     for (const e of s.enemies) if (BOSSES.has(e.kind)) v -= e.hp * 70 + Math.min(9, near(e, p)) * 3 * hurry;
@@ -83,7 +83,8 @@ function playActions(s: GameState, r: Rng, root: boolean): Action[] {
 }
 
 export function lookahead(s: GameState, compass: Compass, r: Rng, o: SearchOptions): Action {
-  compass.hurry = 1 + Math.min(4, Math.max(0, s.floor.turn - 20) / 15);
+  // Anyone can hear the bell come faster. Past the sixth it is better to be hit than to be late.
+  compass.hurry = 1 + Math.min(4, Math.max(0, s.floor.turn - 20) / 15) + Math.max(0, s.floor.gatherings - 5) * 1.5;
   interface Node { s: GameState; first: Action; v: number }
   let beam: Node[] = [{ s, first: { type: 'wait' }, v: 0 }], best: Node | null = null;
   for (let depth = 0; depth < o.depth; depth++) {
@@ -141,6 +142,8 @@ export interface RunLog {
   bot: BotName; lantern: LanternId; seed: string; won: boolean; floor: number; killedBy: string | null; turns: number; ms: number; steps: number;
   floors: { index: number; turns: number; hp: number; oil: number; ash: number; closed: number; gatherings: number; omen: string | null; cast: number; crowd: number; hurtBy: Record<string, number> }[];
   relics: string[]; tools: string[]; stalled: boolean; stats: GameState['stats']; actions: Record<string, number>; causes: Record<string, number>; shades: number;
+  /** What ended a lost run: hearts the bell took, a creature the bell called, or one that belonged to the floor. */
+  end: 'bell' | 'called' | 'creature' | null;
 }
 
 export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, watch?: (before: GameState, a: Action, after: GameState) => void, maxTurns = 4000, gift = ''): RunLog {
@@ -149,6 +152,7 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
   if (gift) s.player.relics.push(gift);
   const floors: RunLog['floors'] = [], tools = new Set<string>(), relics = new Set<string>(), actions: Record<string, number> = {}, t0 = performance.now();
   const causes: Record<string, number> = {};
+  let end: RunLog['end'] = null;
   let cast = s.enemies.length, crowd = cast, closed = 0, hurtBy: Record<string, number> = {}, visited = -1;
   while (s.phase !== 'dead' && s.phase !== 'won' && s.stats.turns < maxTurns && steps < 3 * maxTurns) {
     let a: Action;
@@ -165,6 +169,10 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
     for (const e of res.events) {
       if (e.type === 'playerHurt') hurtBy[e.by] = (hurtBy[e.by] ?? 0) + e.amount;
       if (e.type === 'enemyDeath') causes[e.cause] = (causes[e.cause] ?? 0) + 1;
+    }
+    if (res.state.phase === 'dead') {
+      const by = res.state.stats.killedBy, p = res.state.player;
+      end = by === 'other' ? 'bell' : s.enemies.some((e) => e.kind === by && e.data.called && e.windup?.tiles.some((t) => t.x === p.x && t.y === p.y)) ? 'called' : 'creature';
     }
     if (res.state.phase === 'shrine') visited = s.floor.index;
     const left = res.state.phase === 'boon' && s.phase === 'play';
@@ -184,7 +192,7 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
   }
   return {
     bot, lantern, seed, won: s.phase === 'won', floor: s.floor.index, killedBy: s.stats.killedBy, turns: s.stats.turns, ms: performance.now() - t0, steps,
-    floors, relics: [...relics], tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions, causes, shades: s.shades,
+    floors, relics: [...relics], tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions, causes, shades: s.shades, end,
   };
 }
 

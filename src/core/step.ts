@@ -1,4 +1,4 @@
-import type { Action, EnemyKind, GameEvent, Offer, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
+import type { Action, GameEvent, Offer, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
@@ -318,6 +318,7 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (!has(s, 'blind_saint') && (!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
+  for (const e of s.enemies) if (e.data.loose) e.data.loose = 0;
   f.turn++;
   s.stats.turns++;
 
@@ -325,11 +326,11 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
   if (sun?.data.tideIn) {
     sun.data.tideIn--;
     if (sun.data.tideIn === 1) c.ev.push({ type: 'enemySpecial', id: sun.id, name: 'tideTurning', at: at(sun) });
-    if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 6; }
+    if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 3 * sun.hp > sun.maxHp ? 8 : 5; }
   }
   if (!s.tutorial && !s.goal && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40)) {
-    // A dark lantern calls them twice as fast.
-    f.gatherIn -= p.shutterOpen && p.oil > 0 || p.lantern === 'votive' ? 1 : 2;
+    // A closed lantern calls them twice as fast.
+    f.gatherIn -= p.shutterOpen || p.lantern === 'votive' ? 1 : 2;
     if (f.gatherIn <= 0) gather(c);
   }
 }
@@ -363,10 +364,13 @@ function gather(c: Ctx): void {
   c.ev.push({ type: 'gathering' });
   c.bits = lightBits(s);
   const spots = gatherSpots(s, c.bits).slice(0, 4);
-  if (spots.length && s.enemies.length < K.GATHER_CROWD) {
+  if (f.boss) {
+    // Where a keeper stands the bell calls nobody. It wakes the keeper.
+    for (const e of s.enemies) if (isBoss(e.kind)) { e.data.loose = 1; c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) }); }
+  } else if (spots.length && s.enemies.length < K.GATHER_CROWD && s.enemies.filter((e) => e.data.called).length < K.CALLED) {
     const roll = hash(`${s.rng}/${count}`);
     s.rng = roll;
-    raise(c, count === 4 && !f.boss ? 'eclipse' : count > 5 && count % 3 === 0 ? { cloister: 'lurcher', cistern: 'brute', undersun: 'wraith' }[f.stratum] as EnemyKind : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!);
+    raise(c, count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!).data.called = 1;
   }
   if (count >= K.GATHER_BITE) hurtPlayer(c, 1, 'other', true);
   f.gatherIn = Math.max(K.GATHER_MIN, K.GATHER_NEXT - count);

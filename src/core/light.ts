@@ -105,7 +105,12 @@ export function lanternReach(s: GameState): number {
 export function lightBits(s: GameState, echo?: Uint8Array | null): Uint8Array {
   const f = s.floor, p = s.player, out = new Uint8Array(f.tiles.length);
   fillOccluders(f, s.enemies);
-  if (p.shutterOpen && p.oil > 0) {
+  if (p.shutterOpen && p.oil <= 0) {
+    // The wick still glows: an empty lantern lights the one tile you face, so the dark is never a dead end.
+    out[p.y * f.width + p.x]! |= LANTERN;
+    const ember = (p.y + DY[p.dir]) * f.width + p.x + DX[p.dir];
+    if (f.tiles[ember] !== 'wall' && f.tiles[ember] !== 'pillar') out[ember]! |= LANTERN;
+  } else if (p.shutterOpen) {
     const reach = lanternReach(s), has = (id: string): boolean => p.relics.includes(id);
     const veil = has('thin_veil') ? WALL | PILLAR : 7, gap = has('far_lens');
     out[p.y * f.width + p.x]! |= LANTERN;
@@ -142,6 +147,8 @@ export const isInverted = (s: GameState): boolean => s.floor.boss && s.enemies.s
 
 /** Stone: the blade does nothing and the creature can be shoved. */
 export function isStoneIn(s: GameState, bits: Uint8Array, e: Enemy): boolean {
+  // A keeper the bell has just woken is flesh for one turn, whatever falls on it.
+  if (e.data.loose) return false;
   const here = bits[e.y * s.floor.width + e.x]!;
   // Hearth fire does not hold a snuffer.
   const lit = (e.kind === 'snuffer' ? here & ~HEARTH : here) !== 0;

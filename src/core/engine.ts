@@ -168,11 +168,11 @@ function sink(c: Ctx, e: Enemy): void {
   c.ev.push({ type: 'enemySpecial', id: e.id, name: 'sink', at: from }, { type: 'enemyMove', id: e.id, from, to: at(e) });
 }
 
-/** The Sun's thirds: low tide, high tide, then a tide that keeps turning. */
+/** The Sun's thirds: low tide, then a tide that turns every 8 turns, then every 5. No tide lasts, so nobody can sit one out. */
 function turnTide(c: Ctx, e: Enemy, dealt: number): void {
   const third = e.maxHp / 3, before = e.hp + dealt;
-  if (before > 2 * third && e.hp <= 2 * third) flipTide(c, e);
-  if (before > third && e.hp <= third) { flipTide(c, e); e.data.tideIn = 6; }
+  if (before > 2 * third && e.hp <= 2 * third) { flipTide(c, e); e.data.tideIn = 8; }
+  if (before > third && e.hp <= third) { flipTide(c, e); e.data.tideIn = 5; }
 }
 
 export function flipTide(c: Ctx, e: Enemy): void {
