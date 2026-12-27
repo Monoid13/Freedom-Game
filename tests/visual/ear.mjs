@@ -107,7 +107,7 @@ if ('joins'.includes(only)) {
         const p = m.piece(s0, 0, l0);
         if (s0 === s1) { p.run(12, 0); p.setIntensity(l1, 12); p.run(26, 12); return; }
         p.run(12.6, 0);
-        p.end(12, s1 === 'boss' ? 0.7 : 1.8);
+        p.end(12, s1 === 'boss' ? 0.9 : 3);
         m.piece(s1, 12.1, l1).run(26, 12.1);
       });
       const rms = (t, d) => { let e = 0; for (let i = Math.floor(t * 44100); i < (t + d) * 44100; i++) e += pcm[i] ** 2; return window.db(e / (d * 44100)); };
