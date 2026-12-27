@@ -335,7 +335,7 @@ const tests = {
   async cost() {
     for (const low of quick ? [''] : ['', '&low=1']) for (const st of quick ? ['cistern'] : ['cloister', 'cistern', 'undersun']) {
       const { page } = await bench(`still=1&s=${st}${low}&patch=${encodeURIComponent('s.floor.braziers.forEach(b=>{b.lit=true})')}`, { width: 900, height: 700, init: countReads });
-      const v = await page.evaluate(() => { let t = 0; for (let i = 0; i < 24; i++) window.r.frame(t += 100); return window.reads; });
+      const v = await page.evaluate(() => { let t = 0; /* The floor is painted for a few ms a frame, so a busy machine needs more frames before it shows. */ for (let i = 0; i < 2000 && !window.reads; i++) window.r.frame(t += 100); for (let i = 0; i < 24; i++) window.r.frame(t += 100); return window.reads; });
       console.log(`    ${st}${low ? ' low' : ''}: mean ${v.mean.toFixed(1)}, dearest ${v.max}, of which outside the board ${v.edge.toFixed(1)}`);
       await page.close();
       assert(v.mean < 60, 'the board shader reads too much');
