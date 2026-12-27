@@ -87,3 +87,18 @@ Runs are from `npm run balance` at vigil 0 unless noted. "Lookahead" searches 5 
 | 2026-12-27 | Worker C | Stations cost one heart and have exact pars | Unlimited undo, no fatal-move question, nothing written to ledger or saved descent | A puzzle invites trying; caution belongs to the descent |
 | 2026-12-27 | Worker C | A scripted beginner met pits, the bell, shrines and six kinds of creature without a word | One short hint at the first meeting, once ever, gone after 6 actions, can be turned off | Help at the moment it matters, never twice |
 | 2026-12-27 | Worker C | Swapping keys can leave a command without one | Rebinding trades keys between commands; arrows, Enter and Escape are fixed | Nobody can lock themselves out |
+
+## Round 3 — Worker B: rooms, endings, first paint and sound by measurement
+
+| Date | Agent | Data | Decision | Reasoning |
+| --- | --- | --- | --- | --- |
+| 2026-12-27 | Worker B | Contact sheets of bot runs played with real keys: floors of one stratum looked alike | 26 named rooms with their own paving, inlay, walls, litter and air; a unit test demands two different traits within a stratum | Twelve floors must not look like three |
+| 2026-12-27 | Worker B | The stair opening and the turns before the Gathering passed almost unnoticed | A wave of warm light on the last brazier, edges that darken in the last three turns, a double beat at one heart | The board announces what the panel only counts |
+| 2026-12-27 | Worker B | Both endings were text on black. In a phone run the panel covered the lamplighter | Two painted scenes, dawn and dusk, with their own music; in portrait the picture stays in the upper 38% | The last choice deserves a place that shows it |
+| 2026-12-27 | Worker B | Board painting took 60 to 74 ms in one frame on a busy machine | It is painted a row at a time; the longest frame script is now 22 to 30 ms on the first floor | No long task when a floor begins |
+| 2026-12-27 | Worker B | Trace at 1366x768 with software GL: up to 33 ms of script in a task, but up to 61 ms of processor time with the browser's own commit, and 22 to 23 s until the title scene is ready | Left as it is; to be measured on a real GPU | Most of the wait is the software GPU, which says little about players' machines |
+| 2026-12-27 | Worker B | Offline sound: one rhythm came back 7 to 12 times in two minutes, and 6 to 25% of tune notes clashed with the chord | Pieces have sections, textures and more tunes; now 3 to 7 times, and 0 to 6% (17% in boss music, passing notes only) | Long runs should not wear the music out |
+| 2026-12-27 | Worker B | Ten effects stood less than 6 dB above the music somewhere | Effects retuned, undersun bells raised above the choir; the least is now 6.3 dB (gather, in boss music) | A warning has to be heard |
+| 2026-12-27 | Worker B | Firefox warned of texture memory used before it was written. A probe that keeps count of it found the same uses in Chromium | Every render target and sprite sheet is cleared when made; the probe stays in the visual checks | Slow lazy clearing and a dirty console |
+| 2026-12-27 | Worker B | Songs and rays drew strike marks on walls and pillars: 540 red pixels on a wall tile, now 0 | Marks only on floor, pit, stairs, or where a creature is | A mark must mean that somebody can be hit |
+| 2026-12-27 | Worker B | `run.mjs --quick` took 53 s at load 7 to 12, the full run 397 s | A fixed sample for every change, the full run at the end of a piece of work | Checks that take minutes are not run |
