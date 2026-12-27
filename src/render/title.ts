@@ -9,7 +9,7 @@ import { Pace, SLOWEST, fadeIn } from './pace';
 import { Particles } from './particles';
 import { Post } from './post';
 import { sheetScale } from './renderer';
-import { FX, FX_FS, FX_LAYOUT, FX_STRIDE, FX_VS } from './shaders';
+import { FX, FX_SOFT_FS, FX_LAYOUT, FX_STRIDE, FX_VS } from './shaders';
 import { paintAhead } from './sheet';
 import type { Quality, TitleScene } from './types';
 
@@ -165,7 +165,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
     const g: Gpu = {
-      layer: program(gl, LAYER_VS, LAYER_FS), fx: program(gl, FX_VS, FX_FS), post: new Post(gl, low), tri, buf,
+      layer: program(gl, LAYER_VS, LAYER_FS), fx: program(gl, FX_VS, FX_SOFT_FS), post: new Post(gl, low), tri, buf,
       batch: new QuadBatch(gl, FX_STRIDE, FX_LAYOUT, 400),
       arcades: [], nave: null, rose: null, hero: null, figs: [], jobs: [],
     };
@@ -309,9 +309,10 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       gl.drawArrays(gl.TRIANGLES, 0, mesh.n);
       gl.bindVertexArray(null);
     };
-    plane(1, g.nave, 3);
+    // On from the start, though the nave is solid: some drivers compile a shader anew for each way of blending.
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    plane(1, g.nave, 3);
     const R = WINDOW.r * 1.15;
     gl.uniform1i(L.u('uKind'), 2);
     gl.uniform4f(L.u('uRect'), WINDOW.x - R, WINDOW.y - R, R * 2, R * 2);

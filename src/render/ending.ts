@@ -8,7 +8,7 @@ import { type GL, type Program, QuadBatch, getContext, program, texture, uploadC
 import { Pace, SLOWEST, fadeIn } from './pace';
 import { Particles } from './particles';
 import { Post } from './post';
-import { FX_FS, FX_LAYOUT, FX_STRIDE, FX_VS } from './shaders';
+import { FX_SOFT_FS, FX_LAYOUT, FX_STRIDE, FX_VS } from './shaders';
 import type { Quality, TitleScene } from './types';
 
 export type EndingKind = 'dawn' | 'dusk';
@@ -146,7 +146,7 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
     const g: Gpu = {
-      layer: program(gl, VS, FS), fx: program(gl, FX_VS, FX_FS), post: new Post(gl, low), tri, buf, batch: new QuadBatch(gl, FX_STRIDE, FX_LAYOUT, 160),
+      layer: program(gl, VS, FS), fx: program(gl, FX_VS, FX_SOFT_FS), post: new Post(gl, low), tri, buf, batch: new QuadBatch(gl, FX_STRIDE, FX_LAYOUT, 160),
       far: null, windows: null, tower: null, meadow: null, steps: null, figs: new Map(), jobs: [], made: [],
     };
     const upload = (c: HTMLCanvasElement): WebGLTexture => {
@@ -211,7 +211,9 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
     const night = dusk ? (calm ? inOut(clamp01((time - 2) / 16)) : 1) : 0;
     const setView = (p: Program, depth: number): void => { gl.uniform4f(p.u('uView'), sx, -2 * zoom, (pan + drift * depth) * sx, 1 + (zoom > 1 ? 1.24 * (zoom - 1) : 0)); };
     post.into(post.main);
-    gl.disable(gl.BLEND);
+    // On from the start, though the sky is solid: some drivers compile a shader anew for each way of blending.
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(L.id);
     const u1 = (n: string, v: number): void => gl.uniform1f(L.u(n), v);
     gl.uniform1i(L.u('uA'), 0);
@@ -240,8 +242,6 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
     rect(-2.2, -0.6, 4.4, 1.6);
     setView(L, 0.1);
     quad();
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     plane(g.far, 1, dusk ? 0.42 : 0.4, 0.35);
     if (dusk) { u1('uGlow', night); plane(g.windows, 5, 0, 0.35); u1('uGlow', 0); }
     u1('uRim', 0.8);
