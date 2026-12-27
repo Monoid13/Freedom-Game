@@ -81,7 +81,9 @@ async function visit(view, options = {}) {
     on: (name) => page.waitForFunction((n) => window.__vesper?.screen === n && window.__vesper.settled, name),
     press: (key) => page.keyboard.press(key),
     async click(name) {
-      const el = page.getByRole('button', { name }).first();
+      // Playwright does not know about inert, so look only at what is on top.
+      const layer = (await page.evaluate(() => window.__vesper.screen === 'play')) ? '.hud' : '.layers > :last-child';
+      const el = page.locator(layer).getByRole('button', { name }).first();
       if (view.touch) await el.tap(); else await el.click();
     },
     async point(v) {
@@ -524,7 +526,8 @@ for (const view of VIEWPORTS) {
     await t.expectAction({ type: 'choose', index: 0 }, () => t.press('Enter'));
     await t.on('play');
     equal((await t.state()).floor.index, 2, 'one floor down');
-    await t.press('Shift+ArrowLeft');
+    await t.press('f');
+    await t.press('f');
     await t.shot('floor-2');
 
     const stock = `[{ id: 'heal', type: 'heal', cost: 5 }, { id: 'oil', type: 'oil', cost: 4 }, { id: 'salt', type: 'tool', cost: 7 }, { id: 'pike', type: 'relic', cost: 12 }, { id: 'maxhp', type: 'maxhp', cost: 14 }]`;

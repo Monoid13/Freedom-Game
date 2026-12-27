@@ -227,7 +227,7 @@ export function codexView(profile: Profile, back: () => void): HTMLElement {
   const locked = lockedIds(profile);
   const entry = (name: string, ic: string, text: string, kicker = '', extra = ''): HTMLElement =>
     h('li', {}, icon(ic, 'big'), h('div', {}, h('h3', {}, name), kicker ? h('p', { class: 'kicker' }, kicker) : null, h('p', {}, text), extra ? h('p', { class: 'flavour' }, extra) : null));
-  const hidden = (text: string): HTMLElement => h('li', { class: 'unknown' }, icon('lock', 'big'), h('div', {}, h('h3', {}, 'Not yet met'), h('p', {}, text)));
+  const hidden = (text: string, title = 'Not yet found'): HTMLElement => h('li', { class: 'unknown' }, icon('lock', 'big'), h('div', {}, h('h3', {}, title), h('p', {}, text)));
   const reason = (id: string): string => {
     const d = DEEDS.find((x) => x.opens?.includes(id));
     return d && locked.includes(id) ? `Joins the pool when you do this: ${d.how}` : 'It may be offered to you on the way down.';
@@ -237,7 +237,7 @@ export function codexView(profile: Profile, back: () => void): HTMLElement {
     ['Rules', () => h('dl', { class: 'rules' }, RULES.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))],
     ['Creatures', () => h('ul', { class: 'entries' }, kinds.map((k) => {
       const e = ENEMIES[k];
-      if (!profile.seenEnemies.includes(k)) return hidden('Something further down.');
+      if (!profile.seenEnemies.includes(k)) return hidden('Something further down.', 'Not yet met');
       const kills = profile.killsByKind[k] ?? 0;
       const traits = [`${e.hp} health`, e.shovable ? '' : 'cannot be shoved', e.opaque ? '' : 'casts no shadow', kills ? `${kills} killed` : ''].filter(Boolean).join(', ');
       return entry(e.name, k, e.blurb, cap(traits));
