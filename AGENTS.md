@@ -14,9 +14,9 @@ The lead updates this section whenever responsibilities change.
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
 | Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Integration, playable preview builds, round planning |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 2, closing: final balance numbers, fewer creatures on late floors |
-| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-audio` | Round 3: look and feel in the integrated game, endings, icons and key art, first paint, music analysis |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-interface` | Round 3: automatic quality, release build, late-floor clarity, accessibility and robustness |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 3: creatures instead of the clock as the danger, expert pressure, new rooms, better Stations |
+| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-audio` | Pull request 3 review findings, then round 4: first paint, combat feel, new creatures |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-interface` | Round 3 fixes (swipe, offline, shrine, focus), then round 4: other browsers, replays, Station help, text edit |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.
@@ -26,6 +26,11 @@ The lead updates this section whenever responsibilities change.
 - Commit and push completed changes regularly.
 - Create, review, test, and merge pull requests.
 - Every change reaches `main` through a pull request, never by a direct push or merge. When a worker finishes, the lead pushes the branch, opens the pull request, reviews the diff, waits for CI to pass, and merges it.
+- Fix all pull request problems before merging: failing or flaky checks, merge conflicts, and every review comment, including those from automated reviewers.
+  - Fix the cause. Never hide a problem with a retry, a longer timeout, or a weaker test.
+  - Check each review comment against the code, then fix it, or record why it does not apply. Resolve its thread only after that.
+  - A problem found after merging is fixed in a new pull request before the next round's work lands.
+  - Push only finished work to a branch with an open pull request. Backups go to `chore/backup-*` branches.
 - Only the lead may merge pull requests or merge into `main`. Workers never merge their own or each other's work into `main`.
 - Branch naming convention: `<type>/<scope>-<short-desc>`.
 - Never merge untested or broken code.
