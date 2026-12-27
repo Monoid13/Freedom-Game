@@ -146,7 +146,7 @@ function intent(state: GameState, e: Enemy): string {
 }
 
 const TILE_TEXT: Record<string, { name: string; text: string }> = {
-  floor: { name: 'Flagstones', text: 'Open floor.' },
+  floor: { name: 'Flagstones', text: 'Open floor. Stone slides across it.' },
   wall: { name: 'Wall', text: 'Stops you, them and the light.' },
   pillar: { name: 'Pillar', text: 'Stops you, them and the light. Good for hiding a creature you want to kill.' },
   glass: { name: 'Glass', text: 'Nothing walks through it. Light does.' },
@@ -208,6 +208,7 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
       case 'enemySpawn': out.push(`${cap(nameOf(ev.kind))} crawls out of the dark.`); break;
       case 'pickup': out.push({ oil: 'You refill the lamp.', heart: 'You take the votive heart.', ash: 'You gather the ash.', tool: 'You take the tool.' }[ev.kind]); break;
       case 'lightExpired': out.push('A light burns out.'); break;
+      case 'enemySpecial': if (ev.name === 'shade') out.push('Something gets up in the dark where the keeper fell, and follows you.'); break;
       case 'shutter': out.push(ev.open ? 'You open the shutter.' : 'You close the shutter.'); break;
       default: break;
     }

@@ -10,6 +10,7 @@ export const STRATA: Record<Stratum, { name: string; epigraph: string }> = {
 export interface Inscription { id: string; stratum: Stratum; text: string; where: string; from?: number }
 
 export const INSCRIPTIONS: readonly Inscription[] = [
+  { id: 'c0', stratum: 'cloister', from: 3, text: 'If the sexton must be put down, do it with your lamp shut and no fire near. What dies in the light stays where it is. What dies in the dark can follow you out.', where: 'Chalk, on the stair above the garden' },
   { id: 'c1', stratum: 'cloister', text: 'Fill the lamp at four. Trim it at five. Light it at six. At seven, do not look up.', where: 'Rule of the lamplighters, painted by the stair' },
   { id: 'c2', stratum: 'cloister', text: 'To the masons, for moving one figure from the nave to the yard: nine pence. To the masons, next morning, for the same figure: nine pence.', where: 'Account book, nailed to a door' },
   { id: 'c3', stratum: 'cloister', text: 'Brother Anselm asked whom the statues commemorate. Nobody liked to tell him that we did not carve them.', where: 'Chapter minutes, the last page' },
@@ -26,7 +27,7 @@ export const INSCRIPTIONS: readonly Inscription[] = [
   { id: 'u2', stratum: 'undersun', text: 'The first evening it did not set, people danced. By the fourth they had nailed blankets over the windows.', where: 'Parish record' },
   { id: 'u3', stratum: 'undersun', text: 'They came out from under things: beds, eaves, cupped hands. We had left the night nowhere else to be.', where: 'Parish record, unsigned' },
   { id: 'u4', stratum: 'undersun', text: 'It is not angry. It is tired, the way a child is tired, and it is the size of a county.', where: 'Gouged into bone' },
-  { id: 'u5', stratum: 'undersun', from: 11, text: 'Nothing can set while it is being watched. If you go to it with the lamp lit you will win what we won: a very long afternoon. If you can bear it, let the last blow fall in the dark.', where: 'Engraved on a link of the chain' },
+  { id: 'u5', stratum: 'undersun', from: 11, text: 'Nothing can set while it is being watched. Come with the lamp lit and you will win what we won: a very long afternoon. Come with the sexton and both sisters walking behind you, and let the last blow fall in the dark.', where: 'Engraved on a link of the chain' },
 ];
 
 /** The next inscription to show: unread ones first, and the one that points at the other ending when it matters. */
@@ -39,8 +40,11 @@ export function nextInscription(stratum: Stratum, floor: number, shown: readonly
   return pool.length ? pool[pick % pool.length]! : null;
 }
 
+/** Shown when a keeper falls in darkness. */
+export const SHADE = { title: 'A shade follows you', text: 'It fell in the dark, and there was nothing to hold it there.' } as const;
+
 export const BOSS_LINES: Partial<Record<EnemyKind, { arrive: string; fall: string }>> = {
-  sexton: { arrive: 'He has dug a place for everyone in the parish. He would like to finish.', fall: 'The spade stands up by itself for a moment.' },
+  sexton: { arrive: 'He has dug a place for everyone in the parish, and he sends them up one at a time. He will not lift the spade himself until something hurts him.', fall: 'The spade stands up by itself for a moment.' },
   saintA: { arrive: 'One of them is looking at you. Worry about the other.', fall: 'Neither of them is looking now. They have never been so alike.' },
   drownedSun: { arrive: 'It fills the crypt from wall to wall. It has been kept awake for three hundred years.', fall: '' },
 };
@@ -73,13 +77,13 @@ export const ENDINGS = {
       'Everything you turned your back on is standing where the light found it. There are a great many statues. People come out to lean on them and talk about the weather.',
       'You fill the lamp at four. You trim it at five. At seven you look up, and it has not moved.',
     ],
-    note: 'The chain in the Undersun speaks of another way to end this.',
+    note: 'There is another way to end this. The first hint is chalked on the stair above the Sexton\u2019s garden.',
   },
   dusk: {
     title: 'Evening',
     text: [
       'There is no light left to see it by. Nobody is watching. After three hundred years, the sun sets.',
-      'Things pass you on the stair, going up, keeping politely to the wall. They have a long way to travel, back to the undersides of beds and eaves.',
+      'Things pass you on the stair, going up, keeping politely to the wall. The sexton is among them, and two sisters who are not speaking. They have a long way to travel, back to the undersides of beds and eaves.',
       'You sit on the tower steps with a cold lamp. It gets properly dark. Nobody had told you about the stars. Some hours later, without anyone\u2019s help, it gets light.',
     ],
     note: '',
@@ -92,11 +96,11 @@ export const RULES: readonly [string, string][] = [
   ['Your lantern', 'It shines the way you face, and you face the way you move. Turning in place and working the shutter each take a turn. Open, it burns 1 oil a turn. Shut, it burns none.'],
   ['Shadows', 'Walls, pillars and most stone creatures stop light. Whatever stands behind them is free.'],
   ['A turn', 'You act. The light falls anew. Every creature it does not hold then acts, all by that same light.'],
-  ['Attacks', 'A creature marks the tiles it will strike, and strikes them a turn later. Light holds a raised attack; it does not cancel it. If you yourself stand in darkness, a creature beside you strikes without warning.'],
-  ['Shoving', 'Into a pit: gone. Into another creature: both are hurt, stone or not. Into a wall: nothing.'],
+  ['Attacks', 'A creature marks the tiles it will strike, and strikes them a turn later. Light holds a raised attack; it does not cancel it. Shoving the creature away does.'],
+  ['Shoving', 'Shoved stone slides until something stops it. A pit: it is gone, and pays double ash. Another creature: both are hurt, stone or not. A wall: it only stops.'],
   ['Braziers', 'Light them all to open the stair. Their light never goes out by itself, and nothing in it can be killed by your blade.'],
-  ['The Gathering', 'The bell counts down. When it runs out something new crawls from the dark, and it comes sooner each time.'],
-  ['Ash and oil', 'Kills give both. Shrines take ash. Oil also comes with each descent and from flasks.'],
+  ['The Gathering', 'The bell counts down. When it runs out something new crawls from the dark, and it comes sooner each time. While your lantern is dark the bell counts twice as fast.'],
+  ['Ash and oil', 'Kills give both. Shrines take ash. Oil also comes with each descent and from flasks. After a boon you may buy another with ash.'],
 ];
 
 /** How to do what each lesson asks, for keys and mouse, and for touch. Index = lesson - 1. */

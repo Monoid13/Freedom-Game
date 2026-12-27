@@ -150,11 +150,14 @@ export function createHud(command: (c: HudCommand) => void): Hud {
         fires.classList.toggle('done', s.floor.stairsOpen);
       }
       bell.hidden = s.tutorial;
-      setText(bellNum, String(s.floor.gatherIn));
-      bell.setAttribute('aria-label', `The Gathering in ${plural(s.floor.gatherIn, 'turn')}`);
-      bell.title = 'The Gathering: turns until something new crawls out of the dark';
+      // In the dark the bell counts double. Say so where the number is.
+      const hurried = !p.shutterOpen || p.oil <= 0;
+      setText(bellNum, `${s.floor.gatherIn}${hurried ? ' \u00d72' : ''}`);
+      bell.classList.toggle('hurried', hurried);
+      bell.setAttribute('aria-label', `The Gathering in ${s.floor.gatherIn}, counting ${hurried ? 'two' : 'one'} a turn`);
+      bell.title = `The Gathering: at zero something new crawls out of the dark.${hurried ? ' Your lantern is dark, so it counts two a turn.' : ''}`;
       bell.classList.toggle('low', s.floor.gatherIn <= 5);
-      setText(lampText, `${LANTERNS[p.lantern].name}, ${p.oil <= 0 ? 'out of oil' : p.shutterOpen ? 'open' : 'shut'}, facing ${DIRS[p.dir]}`);
+      setText(lampText, `${LANTERNS[p.lantern].name}, ${p.oil <= 0 ? 'out of oil' : p.shutterOpen ? 'open' : 'shut'}, facing ${DIRS[p.dir]}.${s.shades ? ` ${plural(s.shades, 'shade')} behind you.` : ''}`);
 
       const bosses = s.enemies.filter((e) => ['sexton', 'saintA', 'saintB', 'drownedSun'].includes(e.kind));
       const high = bosses.length > 0 && isInverted(s);

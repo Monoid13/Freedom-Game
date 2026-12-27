@@ -524,11 +524,15 @@ for (const view of VIEWPORTS) {
     await t.on('play');
 
     const items = `s.player.relics = ['mirror_shard', 'far_lens', 'glass_heart', 'tallow_hands', 'pike', 'second_wick']; s.player.tools = [{ id: 'flare', charges: 2, maxCharges: 2 }, { id: 'hook', charges: 0, maxCharges: 2 }, { id: 'mirror', charges: 1, maxCharges: 2 }];`;
-    await edit(t, `${items} s.phase = 'boon'; s.floor.stairsOpen = true; s.offers = [{ id: 'reapers_arc', type: 'relic', cost: 0 }, { id: 'blind_saint', type: 'relic', cost: 0 }, { id: 'flare', type: 'tool', cost: 0 }];`);
+    await edit(t, `${items} s.phase = 'boon'; s.player.ash = 20; s.floor.stairsOpen = true; s.offers = [{ id: 'reapers_arc', type: 'relic', cost: 0 }, { id: 'blind_saint', type: 'relic', cost: 0 }, { id: 'flare', type: 'tool', cost: 0 }];`);
     await reload(t);
     await resume(t, 'boon');
     await t.shot('boon');
     await t.expectAction({ type: 'choose', index: 1 }, () => (view.touch ? page.locator('.offer-card').nth(1).tap() : page.locator('.offer-card').nth(1).click()));
+    if (await t.screen() === 'boon') { // enough ash for another
+      await t.shot('boon-again');
+      await t.click('Go on');
+    }
     await t.on('path');
     await t.shot('path');
     await t.expectAction({ type: 'choose', index: 0 }, () => t.press('Enter'));
@@ -547,7 +551,7 @@ for (const view of VIEWPORTS) {
     await t.on('shrine');
     await t.expectAction({ type: 'choose', index: -1 }, () => t.click('Leave'));
     await t.on('play');
-    for (const [name, change] of [['ending-dawn', 's.player.shutterOpen = true; s.player.oil = 9;'], ['ending-dusk', 's.player.shutterOpen = false;']]) {
+    for (const [name, change] of [['ending-dawn', "s.ending = 'dawn';"], ['ending-dusk', "s.ending = 'dusk'; s.shades = 3;"]]) {
       await edit(t, `s.phase = 'won'; s.enemies = []; s.floor.index = 12; ${change}`);
       await reload(t);
       await resume(t, 'summary');

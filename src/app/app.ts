@@ -5,7 +5,7 @@ import type { Action, Dir, GameEvent, GameState, LanternId, Offer, Vec } from '.
 import { createRenderer, createTitleScene, type Renderer, type TitleScene } from '../render/index';
 import { moveFocus } from '../ui/dom';
 import { createHud, readingCard, type Card, type Hud, type HudCommand } from '../ui/hud';
-import { BOSS_LINES, deathLine, INSCRIPTIONS, nextInscription, STRATA, type Inscription } from '../ui/story';
+import { BOSS_LINES, deathLine, INSCRIPTIONS, nextInscription, SHADE, STRATA, type Inscription } from '../ui/story';
 import * as views from '../ui/views';
 import { cleanSeed, dailyLantern, dailySeed, hash, randomSeed, score, utcDay } from './daily';
 import { lockedIds, news, tally, topVigil } from './deeds';
@@ -296,10 +296,9 @@ export class App {
   private recordOf(run: Run, left: boolean): RunRecord {
     const s = run.state;
     const won = s.phase === 'won';
-    const dark = !s.player.shutterOpen || s.player.oil <= 0;
     return {
       at: new Date().toISOString(), kind: run.kind, seed: s.seed, lantern: s.player.lantern, vigil: s.vigil, won, left,
-      ending: won ? (dark ? 'dusk' : 'dawn') : null, floor: s.floor.index, turns: s.stats.turns, kills: s.stats.kills, ash: s.stats.ashEarned,
+      ending: s.ending, floor: s.floor.index, turns: s.stats.turns, kills: s.stats.kills, ash: s.stats.ashEarned,
       score: score(s), killedBy: s.stats.killedBy,
     };
   }
@@ -380,7 +379,7 @@ export class App {
       }
     }
     return views.choiceView({
-      state: s, inscription: carved, decline: s.phase === 'boon' ? 'Gives 2 ash' : '',
+      state: s, inscription: carved, decline: s.phase === 'boon' && !s.offers.some((o) => o.cost) ? 'Gives 2 ash' : '',
       describe: (o) => views.offerText(o, s),
       canTake: (o) => o.cost <= s.player.ash,
       choose: (index) => { if (!this.commit({ type: 'choose', index })) this.audio.ui('deny'); else this.audio.ui('boon'); },
@@ -472,6 +471,7 @@ export class App {
     this.refresh();
     if (state.player.tools.length !== before.player.tools.length || state.player.relics.length !== before.player.relics.length || newFloor) this.layout();
     if (newFloor && state.phase === 'play') this.floorBanner();
+    else if (state.shades > before.shades && state.phase === 'play') this.hud.banner(SHADE.title, SHADE.text, `${state.shades} of 3`);
     return true;
   }
 
@@ -669,7 +669,7 @@ export class App {
     const s = this.run!.state;
     const e = enemyAt(s, v);
     if (e) return readingCard(readEnemy(s, e), e.kind);
-    if (same(v, s.player)) return { title: 'You', kicker: LANTERNS[s.player.lantern].name, icon: s.player.lantern, lines: [LANTERNS[s.player.lantern].text, readTile(s, v).lit ? '' : 'You stand in darkness: a creature beside you strikes without warning.'] };
+    if (same(v, s.player)) return { title: 'You', kicker: LANTERNS[s.player.lantern].name, icon: s.player.lantern, lines: [LANTERNS[s.player.lantern].text, readTile(s, v).lit ? 'You are standing in light.' : 'You are standing in darkness.'] };
     const t = readTile(s, v);
     const marked = threatenedTiles(s).some((x) => same(x, v));
     return { title: t.name, kicker: t.lit ? 'In light' : 'In darkness', lines: [t.text, marked ? 'An attack will fall here.' : ''] };

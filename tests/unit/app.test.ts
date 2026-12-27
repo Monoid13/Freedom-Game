@@ -128,7 +128,7 @@ describe('run save', () => {
     const good = start();
     const bad: unknown[] = [
       null, [], 5, {}, { ...good, phase: 'lunch' }, { ...good, player: { ...good.player, x: 400 } }, { ...good, floor: { ...good.floor, tiles: [] } },
-      { ...good, enemies: [{ id: 1 }] }, { ...good, player: { ...good.player, tools: [{ id: 3 }] } }, { ...good, floor: { ...good.floor, darks: undefined } },
+      { ...good, enemies: [{ id: 1 }] }, { ...good, player: { ...good.player, tools: [{ id: 3 }] } }, { ...good, floor: { ...good.floor, darks: undefined } }, { ...good, shades: undefined },
     ];
     for (const state of bad) {
       expect(validState(state)).toBe(false);
@@ -302,6 +302,7 @@ describe('content', () => {
       expect(shown).not.toContain(i.id);
       shown.push(i.id);
     }
+    expect(shown[2]).toBe('c0');
     expect(shown[10]).toBe('u5');
   });
 });

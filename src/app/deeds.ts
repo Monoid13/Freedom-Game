@@ -28,8 +28,8 @@ export const DEEDS: readonly Deed[] = [
   { id: 'pair', name: 'Two at Once', how: 'Kill two creatures in the same turn.', gives: 'Relics for fighting crowds', opens: ['pike', 'thin_veil', 'swap'], progress: feat('pair') },
   { id: 'untouched', name: 'Untouched', how: 'Leave floor 3 or any deeper floor without losing a heart on it.', gives: 'Relics for the patient', opens: ['dripping_candle', 'paper_shroud', 'lens'], progress: feat('untouched') },
   { id: 'farside', name: 'Bad Company', how: 'Reach floor 9.', gives: 'Cursed relics, which take as well as give', opens: ['glass_heart', 'blind_saint', 'crow_tithe'], progress: (p) => [p.totals.deepest, 9] },
-  { id: 'dawn', name: 'A Long Afternoon', how: 'Reach the end of the descent with your lamp burning.', gives: 'An ending', progress: feat('dawn') },
-  { id: 'dusk', name: 'Evening', how: 'Reach the end another way. The chain in the Undersun says how.', gives: 'The other ending', progress: feat('dusk') },
+  { id: 'dawn', name: 'A Long Afternoon', how: 'Kill the Drowned Sun on floor 12.', gives: 'An ending', progress: feat('dawn') },
+  { id: 'dusk', name: 'Evening', how: 'In one descent, let all three keepers (floors 4, 8 and 12) die while the tile you stand on is dark.', gives: 'The other ending', progress: feat('dusk') },
 ];
 
 export const isDone = (d: Deed, p: Profile): boolean => { const [n, of] = d.progress(p); return n >= of; };
@@ -59,7 +59,7 @@ export function tally(p: Profile, before: GameState, events: readonly GameEvent[
     } else if (e.type === 'brazier' && e.lit) edit().totals.braziers++;
     else if (e.type === 'shove' && e.result !== 'blocked') edit().totals.shoved++;
     else if (e.type === 'floorEnter' && e.index > next.totals.deepest) edit().totals.deepest = e.index;
-    else if (e.type === 'phase' && e.phase === 'boon' && before.floor.index >= 3 && floorDamage === 0) addFeat('untouched');
+    else if (e.type === 'phase' && e.phase === 'boon' && before.phase === 'play' && before.floor.index >= 3 && floorDamage === 0) addFeat('untouched');
   }
   if (deaths >= 2) addFeat('pair');
   return next;

@@ -140,6 +140,7 @@ export function choiceView(o: {
     path: ['Two ways down', 'Each has something wrong with it.'],
     shrine: ['The shrine', `You carry ${p.ash} ash.`],
   }[kind];
+  if (kind === 'boon' && state.offers.some((x) => x.cost)) words.splice(0, 2, 'Another?', 'What you leave behind can still be bought.');
   return sheet(words[0]!, `choice ${kind}`, [
     h('p', { class: 'lead' }, words[1]!),
     h('p', { class: 'status-line' }, h('span', {}, icon('heart'), `${p.hp}/${p.maxHp}`), h('span', {}, icon('oil'), `${p.oil}/${p.maxOil}`), h('span', {}, icon('ash'), String(p.ash))),
@@ -152,7 +153,7 @@ export function choiceView(o: {
         t.flavour ? h('em', {}, t.flavour) : null,
         offer.cost ? h('span', { class: 'cost' }, icon('ash'), `${offer.cost} ash${can ? '' : ', too dear'}`) : null);
     })),
-    kind === 'path' ? null : h('div', { class: 'row' }, button(kind === 'shrine' ? 'Leave' : 'Take nothing', () => o.choose(-1), '', o.decline || undefined)),
+    kind === 'path' ? null : h('div', { class: 'row' }, button(kind === 'shrine' ? 'Leave' : state.offers.some((x) => x.cost) ? 'Go on' : 'Take nothing', () => o.choose(-1), '', o.decline || undefined)),
     o.inscription ? carving(o.inscription) : null,
   ]);
 }
