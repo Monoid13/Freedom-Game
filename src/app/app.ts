@@ -14,6 +14,7 @@ import { Play } from './play';
 import { WAIT } from './point';
 import { listenToPointer } from './pointer';
 import type { RunKind } from './profile';
+import { frames, type Frame } from './replay';
 import { back, base, go, open, top, type Screen, type Stack } from './screens';
 import { Session, type Outcome } from './session';
 import { Stage } from './stage';
@@ -21,7 +22,7 @@ import { openStore } from './storage';
 import { distance } from './telling';
 
 const PHASE_SCREEN = { play: 'play', boon: 'boon', path: 'path', shrine: 'shrine', dead: 'summary', won: 'summary' } as const;
-const IN_RUN: readonly Screen[] = ['play', 'boon', 'path', 'shrine', 'summary'];
+const IN_RUN: readonly Screen[] = ['play', 'boon', 'path', 'shrine', 'summary', 'replay'];
 
 /** A page inside another page may be forbidden to look for gamepads. */
 function gamepads(): readonly (Gamepad | null)[] { try { return navigator.getGamepads?.() ?? []; } catch { return []; } }
@@ -37,6 +38,8 @@ export class App {
   private pad = new PadReader();
   private returnFocus: (HTMLElement | null)[] = [];
   private outcome: Outcome | null = null;
+  /** The last turns being looked at again, and which of them is on the board. */
+  private replay: { frames: Frame[]; at: number } = { frames: [], at: 0 };
   /** Fewest actions the station just solved had taken before. */
   private bestBefore: number | null = null;
   private confirmBox: { title: string; text: string; yes: string; no: string; then: (yes: boolean) => void } | null = null;
@@ -180,6 +183,7 @@ export class App {
       });
       case 'boon': case 'path': case 'shrine': return this.choice();
       case 'summary': return this.outcome && this.summary(this.outcome);
+      case 'replay': return views.replayView({ back: () => this.look(-1), on: () => this.look(1), close: () => this.go('summary') });
       case 'pause': return views.pauseView({ state: this.state!, kind: this.session.run!.kind, keys: this.session.profile.settings.keys, go: (to) => this.fromPause(to) });
       case 'settings': return views.settingsView({
         settings: this.session.profile.settings, durable: this.session.durable, back: () => this.close(), keys: () => this.open('keys'),
@@ -317,8 +321,35 @@ export class App {
       record, state: run.state, deeds, day: run.day, vigilOpened, line: deathLine(record.killedBy, hash(record.seed) + record.turns),
       again: () => { if (run.kind === 'daily') { this.go('title'); this.fromTitle('daily'); } else this.chooseLantern(); },
       title: () => this.go('title'),
+      replay: run.state.phase === 'dead' && run.trail?.actions.length ? () => this.lookBack() : null,
       share: async (text) => { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } },
     });
+  }
+
+  /** Begin a few turns before the end: whoever wants to know more goes back. */
+  private lookBack(): void {
+    const all = frames(this.outcome!.run.trail!);
+    this.replay = { frames: all, at: Math.max(0, all.length - 5) };
+    this.go('replay');
+    this.stage.reset(all[this.replay.at]!.state);
+    this.look(0);
+    this.stage.layout();
+  }
+  /** One turn on or back. Going on is played as it happened; going back is a cut. */
+  private look(by: -1 | 0 | 1): void {
+    const { frames: all } = this.replay;
+    const at = this.replay.at + by;
+    const frame = all[at];
+    if (!frame) { this.audio.ui('deny'); return; }
+    this.replay.at = at;
+    if (by === 1) { this.stage.apply(frame.state, frame.events); this.audio.onEvents(frame.events, frame.state); } else if (by === -1) { this.stage.reset(frame.state); this.audio.ui('hover'); }
+    const left = all.length - 1 - at;
+    this.hud.update(frame.state);
+    this.hud.log(frame.lines);
+    this.hud.forecast(frame.said ?? { title: 'Here it ended', phrases: [] }, frame.said ? 'You did this next.' : null, true);
+    this.stage.overlay(frame.said && { preview: frame.said.preview });
+    const told = left ? `${left} ${left === 1 ? 'turn' : 'turns'} before the end` : 'The end';
+    views.tellReplay(this.layers.lastElementChild!, told, at > 0, left > 0);
   }
 
   private choice(): HTMLElement {
@@ -405,6 +436,7 @@ export class App {
 
   private menuIntent(i: Intent): void {
     const layer = this.layers.lastElementChild;
+    if (this.screen === 'replay' && i.type === 'dir' && i.dir % 2) { this.look(i.dir === 1 ? 1 : -1); return; }
     if (i.type === 'undo' && this.screen === 'fallen') { this.close(); this.play.undo(); return; }
     if (i.type === 'restart' && (this.screen === 'fallen' || this.screen === 'solved')) { this.beginStation(this.state!.station!); return; }
     if (i.type === 'dir' && layer) {
@@ -416,6 +448,7 @@ export class App {
       if (this.screen === 'confirm') this.confirmBox?.then(false);
       else if (this.screen === 'fallen') { this.close(); this.play.undo(); }
       else if (this.screen === 'solved') this.leaveStation();
+      else if (this.screen === 'replay') this.go('summary');
       else if (this.stack.length > 1) this.close();
       else if (this.screen === 'lantern' || this.screen === 'stations' || this.screen === 'summary' || this.screen === 'offer') this.go('title');
       else if (['boon', 'path', 'shrine'].includes(this.screen)) this.open('pause');
@@ -435,7 +468,7 @@ export class App {
   private music(): void {
     const s = this.state;
     let scene: MusicScene = 'title';
-    if (base(this.stack) === 'summary' && this.outcome) scene = this.outcome.record.won ? (this.outcome.record.ending === 'dusk' ? 'dusk' : 'won') : 'dead';
+    if (['summary', 'replay'].includes(base(this.stack)) && this.outcome) scene = this.outcome.record.won ? (this.outcome.record.ending === 'dusk' ? 'dusk' : 'won') : 'dead';
     else if (s && IN_RUN.includes(base(this.stack))) scene = s.floor.boss ? 'boss' : s.floor.stratum;
     let intensity = 0;
     if (s && scene !== 'title' && s.phase === 'play') {

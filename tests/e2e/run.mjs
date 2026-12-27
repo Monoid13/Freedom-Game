@@ -399,7 +399,7 @@ const tests = [];
 /** `cost` is a rough number of seconds, for sharing the work out evenly. */
 const test = (name, cost, run) => tests.push({ name, cost, run });
 /** Every way of playing once, saving, and one whole descent: about a minute and a half of work, shared over the cores. */
-const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal|a whole|keyboard focus|the operating|offline|release)/;
+const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal.*1366|a whole|keyboard focus|the operating|offline|release)/;
 /**
  * What the other engines run: every way of playing, and the layouts at two sizes. Left out: what drives the browser through
  * Chromium's protocol (raw touches, the accessibility tree) or depends on its frame clock and its worker for offline play.
@@ -702,8 +702,8 @@ test('keys: any command can move to another key, and nothing is ever without one
   await t.done();
 });
 
-test('a fatal move needs a second press, unless the player turned that off', 16, async () => {
-  const t = await visit(DESK);
+for (const view of VIEWPORTS.slice(0, 3)) test(`a fatal move needs a second press, and the end can be seen again, at ${view.name}`, 16, async () => {
+  const t = await visit(view);
   await descend(t, 'e2e fatal');
   const doom = `const p = s.player; p.hp = 1; p.relics = [];
     const D = [[0,-1],[1,0],[0,1],[-1,0]];
@@ -721,6 +721,18 @@ test('a fatal move needs a second press, unless the player turned that off', 16,
   await t.press('Space');
   await t.on('summary');
   await t.shot('death');
+  await t.click('See how it ended');
+  await t.on('replay');
+  await t.page.getByRole('status').filter({ hasText: '1 turn before the end' }).waitFor();
+  assert(await t.page.locator('.fc-list', { hasText: 'You die' }).isVisible(), 'the forecast that was given');
+  await t.shot('replay');
+  await t.press('ArrowRight');
+  await t.page.locator('.fc-title', { hasText: 'Here it ended' }).waitFor();
+  await t.press('ArrowRight'); // nothing after the end
+  await t.press('ArrowLeft');
+  await t.page.getByRole('status').filter({ hasText: '1 turn before the end' }).waitFor();
+  await t.press('Escape');
+  await t.on('summary');
   await t.click('Copy result');
   await t.page.getByRole('status').filter({ hasText: /Copied|refused/ }).waitFor();
   assert((await t.page.evaluate(() => localStorage['vesperstone.run'])) === undefined, 'a finished run is gone from storage');

@@ -11,6 +11,7 @@ import { actionFor, aroundYou, describe, ifYouWait, meaning, moveAim, toolAction
 import type { Session } from './session';
 import type { Stage } from './stage';
 import { ahead, bearing, distance, enemyAt, forecast, narrate, nameOf, readTile, same, tileAt } from './telling';
+import { extend } from './replay';
 import { interrupted, planWalk, safeStep } from './walk';
 
 /** How long the last blow of a descent is left on the screen. Any input cuts it short. */
@@ -165,7 +166,7 @@ export class Play {
     if (again) lines.push('The lesson begins again.');
     const log = newFloor && !again ? [] : [...run.log, ...lines].slice(-40);
     session.remember(before);
-    session.run = { ...run, state, floorDamage: newFloor ? 0 : run.floorDamage + lost, log };
+    session.run = { ...run, state, floorDamage: newFloor ? 0 : run.floorDamage + lost, log, trail: session.aside ? null : extend(run.trail, before, action, state) };
     session.persist();
     session.meet(state);
     session.save();

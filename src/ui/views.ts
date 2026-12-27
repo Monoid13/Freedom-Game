@@ -394,7 +394,9 @@ export function recordsView(profile: Profile, day: string, back: () => void): HT
 
 export function summaryView(o: {
   record: RunRecord; state: GameState; line: string; deeds: Deed[]; day: string | null; vigilOpened: number | null;
-  again: () => void; title: () => void; share: (text: string) => Promise<boolean>;
+  again: () => void; title: () => void;
+  /** Null when there is nothing to look back at. */
+  replay: (() => void) | null; share: (text: string) => Promise<boolean>;
 }): HTMLElement {
   const { record: r, state } = o;
   const end = r.ending ? ENDINGS[r.ending] : null;
@@ -414,12 +416,25 @@ export function summaryView(o: {
     h('p', { class: 'fate' }, r.won ? `You reached the end in ${plural(r.turns, 'turn')}.` : r.left ? `You left on floor ${r.floor}.` : `${killer ? `${cap(killer)} killed you` : 'You died'} on floor ${r.floor}, ${state.floor.name}.`),
     h('div', { class: 'tallies' }, stat('stair', r.floor, 'floor'), stat('wait', r.turns, 'turns'), stat('sword', r.kills, 'kills'), stat('brazier', state.stats.braziersLit, 'braziers'), stat('ash', r.ash, 'ash'), stat('omen', r.score, 'score')),
     state.player.relics.length ? h('ul', { class: 'relics', 'aria-label': 'Relics carried' }, state.player.relics.map((id) => h('li', { class: 'relic', title: RELICS[id]?.name ?? id }, icon(hasIcon(id) ? id : 'relic'), h('span', { class: 'sr' }, RELICS[id]?.name ?? id)))) : null,
+    o.replay ? h('div', { class: 'look-back' }, button('See how it ended', o.replay)) : null,
     o.deeds.length || o.vigilOpened !== null ? h('section', { class: 'unlocked' }, h('h2', {}, 'Deeds done'), h('ul', {}, o.deeds.map((d) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, d.name), `: ${d.gives}`))),
       o.vigilOpened !== null ? h('li', {}, icon('check'), h('span', {}, h('strong', {}, `Vigil ${o.vigilOpened}`), ` is open: ${VIGILS[o.vigilOpened]?.name ?? ''}`)) : null)) : null,
     end?.note ? h('p', { class: 'hint' }, end.note) : null,
     h('div', { class: 'row' }, button(r.won ? 'Descend again' : 'Try again', o.again, 'primary'), share, button('Title', o.title)),
     said, box, h('p', { class: 'hint' }, `Seed ${r.seed}`),
   ]);
+}
+
+/** The bar under a replay. The board and the words beside it are the usual ones. */
+export const replayView = (o: { back: () => void; on: () => void; close: () => void }): HTMLElement =>
+  h('section', { class: 'screen replay', role: 'dialog', 'aria-labelledby': 'replay-at' }, h('div', { class: 'replay-bar' },
+    h('h1', { id: 'replay-at', role: 'status' }),
+    h('div', { class: 'replay-steps' }, button('Back', o.back, 'back'), button('Forward', o.on, 'on primary')), button('Close', o.close)));
+export function tellReplay(view: Element, text: string, back: boolean, on: boolean): void {
+  setText(view.querySelector('h1')!, text);
+  // Not disabled: the focus would fall out of the button.
+  view.querySelector('.back')!.setAttribute('aria-disabled', String(!back));
+  view.querySelector('.on')!.setAttribute('aria-disabled', String(!on));
 }
 
 export const creditsView = (back: () => void): HTMLElement => sheet('Credits', 'credits', [

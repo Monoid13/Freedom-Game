@@ -1,5 +1,6 @@
 /** The run in progress: written after every action, checked hard before it is trusted again. */
 import type { GameState } from '../core/index';
+import { leadsTo, type Trail } from './replay';
 import { isDict, isInt, oneOf, parse, strings, type Store } from './storage';
 import { LANTERN_IDS, quarantine, type RunKind } from './profile';
 
@@ -18,6 +19,8 @@ export interface Run {
   inscriptions: string[];
   /** Recent turn log, so a resumed run remembers what just happened. */
   log: string[];
+  /** The last turns, for looking back after the end. */
+  trail: Trail | null;
 }
 
 const TILES = ['floor', 'wall', 'pillar', 'glass', 'pit', 'brazier', 'stairs', 'shrine'];
@@ -52,6 +55,15 @@ export function validState(v: unknown): v is GameState {
   return [stats.turns, stats.kills, stats.braziersLit, stats.damageTaken].every(isInt);
 }
 
+/** Only a trail that leads exactly to the present state is worth anything. */
+function readTrail(v: unknown, end: GameState): Trail | null {
+  try {
+    if (!isDict(v) || !validState(v.state) || !Array.isArray(v.actions) || v.actions.length > 50) return null;
+    const trail = { state: v.state, actions: v.actions as Trail['actions'] };
+    return leadsTo(trail, end) ? trail : null;
+  } catch { return null; }
+}
+
 export const saveRun = (store: Store, run: Run): void => store.set(RUN_KEY, JSON.stringify(run));
 export const clearRun = (store: Store): void => store.remove(RUN_KEY);
 
@@ -73,6 +85,7 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
           floorDamage: isInt(raw.floorDamage) ? raw.floorDamage : 0,
           inscriptions: strings(raw.inscriptions),
           log: Array.isArray(raw.log) ? raw.log.filter((l): l is string => typeof l === 'string').slice(-40) : [],
+          trail: readTrail(raw.trail, raw.state),
         },
       };
     }

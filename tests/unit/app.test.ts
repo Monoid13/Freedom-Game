@@ -4,6 +4,7 @@ import { cleanSeed, dailyLantern, randomSeed, score, shareText, utcDay } from '.
 import { HINTS, nextHint } from '../../src/app/hints';
 import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type KeyChoice } from '../../src/app/input';
 import { defaultProfile, loadProfile, PROFILE_KEY, readProfile, recordRun, saveProfile, type RunRecord } from '../../src/app/profile';
+import { extend, frames, leadsTo, TRAIL_TURNS, type Trail } from '../../src/app/replay';
 import { loadRun, RUN_KEY, RUN_VERSION, saveRun, validState, type Run } from '../../src/app/runsave';
 import { back, canGo, go, open, top, type Screen, type Stack } from '../../src/app/screens';
 import { due, FULL, Governor, interval, ladder } from '../../src/app/pace';
@@ -114,7 +115,7 @@ describe('profile', () => {
 });
 
 describe('run save', () => {
-  const run = (state: GameState): Run => ({ version: RUN_VERSION, kind: 'normal', day: null, state, floorDamage: 1, inscriptions: ['1:c1'], log: ['x'] });
+  const run = (state: GameState): Run => ({ version: RUN_VERSION, kind: 'normal', day: null, state, floorDamage: 1, inscriptions: ['1:c1'], log: ['x'], trail: null });
   const probe = (s: GameState): void => void previewAction(s, { type: 'wait' });
   test('every state of a run is accepted and comes back identical', () => {
     for (const seed of Array.from({ length: 12 }, (_, i) => `s${i}`)) {
@@ -393,6 +394,38 @@ describe('content', () => {
     }
     expect(shown[2]).toBe('c0');
     expect(shown[10]).toBe('u5');
+  });
+});
+
+describe('looking back', () => {
+  test('a trail replays the last turns exactly, survives the save, and stays short', () => {
+    let deaths = 0;
+    for (const seed of Array.from({ length: 30 }, (_, i) => `end${i}`)) {
+      let trail: Trail | null = null;
+      const passed: GameState[] = [];
+      let s = start(seed);
+      for (let i = 0; i < 400 && s.phase !== 'dead'; i++) {
+        const acts = legalActions(s);
+        const a = acts[(i * 7 + s.stats.turns * 3) % acts.length]!;
+        const next = step(s, a).state;
+        trail = extend(trail, s, a, next);
+        s = next;
+        passed.push(s);
+      }
+      expect(trail!.actions.length).toBeLessThanOrEqual(TRAIL_TURNS);
+      expect(leadsTo(trail!, s)).toBe(true);
+      const seen = frames(trail!);
+      expect(seen.map((f) => f.state).slice(1)).toEqual(passed.slice(passed.length - trail!.actions.length));
+      expect(seen.at(-1)).toMatchObject({ said: null });
+      const store = memoryStore();
+      saveRun(store, { version: RUN_VERSION, kind: 'normal', day: null, state: s, floorDamage: 0, inscriptions: [], log: [], trail });
+      expect(loadRun(store, () => undefined).run?.trail).toEqual(trail);
+      // A trail that leads elsewhere is dropped, the descent is kept.
+      saveRun(store, { version: RUN_VERSION, kind: 'normal', day: null, state: { ...s, player: { ...s.player, ash: 77 } }, floorDamage: 0, inscriptions: [], log: [], trail });
+      expect(loadRun(store, () => undefined).run).toMatchObject({ trail: null });
+      if (s.phase === 'dead') { deaths++; expect(seen.at(-2)!.said!.fatal).toBe(true); }
+    }
+    expect(deaths).toBeGreaterThan(5);
   });
 });
 

@@ -71,7 +71,7 @@ export class Session {
     const locked = kind === 'normal' || kind === 'seeded' ? lockedIds(this.profile) : [];
     const { state, events } = newRun({ seed, lantern, vigil, tutorial, locked });
     if (tutorial) this.park();
-    this.run = { version: RUN_VERSION, kind, day, state, floorDamage: 0, inscriptions: [], log: [] };
+    this.run = { version: RUN_VERSION, kind, day, state, floorDamage: 0, inscriptions: [], log: [], trail: null };
     if (kind === 'normal' || kind === 'seeded') { this.lastLantern = lantern; this.lastVigil = vigil; }
     this.save({ tutorialAsked: true });
     this.persist();
@@ -90,7 +90,7 @@ export class Session {
     const { state, events } = newStation(index);
     this.park();
     this.past = [];
-    this.run = { version: RUN_VERSION, kind: 'station', day: null, state, floorDamage: 0, inscriptions: [], log: [] };
+    this.run = { version: RUN_VERSION, kind: 'station', day: null, state, floorDamage: 0, inscriptions: [], log: [], trail: null };
     return events;
   }
 
