@@ -5,12 +5,12 @@ import { PALETTES } from '../palette';
 
 export type PropId =
   | 'brazier' | 'brazierLit' | 'shrine' | 'glass' | 'oil' | 'heart' | 'ash' | 'tool' | 'flare' | 'candle'
-  | 'stairsClosed' | 'stairsOpen' | 'moon' | 'sunDisc'
+  | 'grave' | 'stairsClosed' | 'stairsOpen' | 'moon' | 'sunDisc'
   | `pillar_${Stratum}`;
 
 export const PROPS: readonly PropId[] = [
   'brazier', 'brazierLit', 'shrine', 'glass', 'oil', 'heart', 'ash', 'tool', 'flare', 'candle',
-  'stairsClosed', 'stairsOpen', 'moon', 'sunDisc', 'pillar_cloister', 'pillar_cistern', 'pillar_undersun',
+  'grave', 'stairsClosed', 'stairsOpen', 'moon', 'sunDisc', 'pillar_cloister', 'pillar_cistern', 'pillar_undersun',
 ];
 
 const IRON = '#5f6068';
@@ -130,6 +130,19 @@ function stairs(k: Ink, open: boolean): void {
   }
 }
 
+/** An open grave with its marker fallen askew. Flat, centred on the tile. */
+function grave(k: Ink): void {
+  k.fill('M-40,-24C-44,-6 -44,24 -36,38C-14,46 18,46 37,37C45,20 44,-8 39,-26C16,-33 -18,-33 -40,-24Z', '#6b5a48', { to: '#3d3128', ink: 3, y0: -34, y1: 44, hatch: 6 });
+  k.hollow('M-29,-15L28,-17L30,29L-27,31Z', '#0a0608');
+  k.fill('M-29,-15L28,-17L27,-7L-28,-5Z', '#4a3b30', { ink: 2.2, shade: 0.2, y0: -17, y1: -5 });
+  k.glow('M-18,12Q0,2 18,12Q0,24 -18,12Z', '#5fae4a', 10, 0.32);
+  for (const [x, y, r] of [[-38, 2, 5], [-34, 30, 6], [35, 25, 5], [38, 0, 4], [10, 39, 5], [-12, 40, 4]] as const) k.fill(circle(x, y, r), '#7a6854', { ink: 1.8, y0: y - r, y1: y + r });
+  k.at(3, -18, 0.1, 1, () => {
+    k.fill('M-17,0V-15C-17,-30 17,-30 17,-15V0Z', '#9a948a', { ink: 3, y0: -28, y1: 2 });
+    k.line('M0,-22V-6M-6,-16H6', 2.6);
+  });
+}
+
 function pickup(k: Ink, kind: 'oil' | 'heart' | 'ash' | 'tool'): void {
   if (kind === 'oil') {
     k.fill('M-14,-34C-22,-26 -22,-6 -14,0H14C22,-6 22,-26 14,-34L7,-38V-46H-7V-38Z', '#a86a2a', { ink: 3.2, y0: -46, y1: 0 });
@@ -163,6 +176,7 @@ export function drawProp(k: Ink, id: PropId): void {
     case 'shrine': shrine(k); break;
     case 'glass': glass(k); break;
     case 'oil': case 'heart': case 'ash': case 'tool': pickup(k, id); break;
+    case 'grave': grave(k); break;
     case 'stairsClosed': stairs(k, false); break;
     case 'stairsOpen': stairs(k, true); break;
     case 'flare':

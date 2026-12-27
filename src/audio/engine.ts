@@ -1,6 +1,6 @@
 import type { GameEvent, GameState } from '../core/index';
 import { Piece } from './music';
-import { SOUNDS, type SoundId, collect, wetOf } from './sfx';
+import { SOUNDS, type SoundId, TRIM, collect, wetOf } from './sfx';
 import { type Kit, makeKit, makeReverb } from './synth';
 import type { GameAudio, MusicScene, UiSound, Volumes } from './types';
 
@@ -70,7 +70,7 @@ export class Mixer {
   play(id: SoundId, at: number, pan = 0, count = 1): void {
     const { ctx } = this;
     const out = ctx.createGain();
-    out.gain.value = Math.min(1.35, 1 + (count - 1) * 0.12);
+    out.gain.value = 10 ** (TRIM[id] / 20) * Math.min(1.35, 1 + (count - 1) * 0.12);
     const p = ctx.createStereoPanner();
     p.pan.value = pan;
     out.connect(p).connect(this.sfx);

@@ -152,7 +152,7 @@ void main(){ vW = aCorner*(uBoard+40.)-20.; gl_Position = toClip(vW); }`;
 export const BOARD_FS = `
 in vec2 vW; out vec4 o;
 uniform sampler2D uAlbedo, uMaterial, uMask, uReflect; uniform vec2 uBoard, uTexel; uniform vec4 uScreen;
-uniform float uTime, uHdr, uPredict, uContrast, uWater, uReveal, uDust, uWarmth; uniform vec3 uPit, uFog, uRim;
+uniform float uTime, uHdr, uPredict, uContrast, uWater, uReveal, uDust, uTide; uniform vec3 uPit, uFog, uRim;
 ${NOISE}${LIGHT}${MASK}
 float contour(float v, float width){ float w = max(fwidth(v), 1e-4)*width; return (1. - smoothstep(w*.4, w, abs(v-.5)))*step(1e-3, fwidth(v)); }
 void main(){
@@ -213,7 +213,7 @@ void main(){
   // Engraved edge of the light, exactly where the rules put it.
   if (isFloor || isPit) {
     float line = contour(edge.r, mix(2.6, 4.6, uContrast));
-    vec3 lc = mix(vec3(1.,.72,.36), vec3(1.), uContrast);
+    vec3 lc = mix(mix(vec3(1.,.72,.36), vec3(.4,1.,.9), uTide), vec3(1.), uContrast);
     col = mix(col, lc*mix(.34, 1.1, uContrast), line*mix(.42, .95, uContrast)*uReveal);
     if (uPredict > .01) {
       float gain = smoothstep(.4,.6,edge.b)*(1.-gate.x), lose = gate.x*(1.-smoothstep(.4,.6,edge.b));
