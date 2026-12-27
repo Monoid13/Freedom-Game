@@ -596,11 +596,10 @@ test('a whole descent, from the first floor to the ending', async () => {
   let actions;
   for (const s of seed) {
     actions = [];
-    globalThis.WATCH = (_state, action) => actions.push(action);
-    log = playRun('lookahead', 'hooded', s, 0, { depth: 5, width: 8 });
-    delete globalThis.WATCH;
+    log = playRun('lookahead', 'hooded', s, 0, { depth: 5, width: 8 }, (_before, action) => actions.push(action));
     if (log.won) break;
   }
+  equal(actions.length, log.steps, 'every step of the bot was recorded');
   assert(log.won, 'the bot found no win: the balance has changed, choose other seeds');
   const t = await visit(SMALL, { init: () => {
     localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { deepest: 12, pitKills: 8 } });
