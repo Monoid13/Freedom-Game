@@ -130,7 +130,7 @@ async function visit(view, options = {}) {
       if (!options.drawn) await page.evaluate(async () => {
         window.__draw = true;
         // A still scene is drawn only now and then: wait for frames that were drawn, not for frames.
-        for (let drawn = 0; drawn < 4;) {
+        for (let drawn = 0; drawn < 2;) {
           window.__drawn = false;
           await new Promise((r) => requestAnimationFrame(r));
           if (window.__drawn) drawn++;
