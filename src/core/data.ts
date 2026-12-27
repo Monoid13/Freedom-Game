@@ -5,7 +5,7 @@ const enemy = (kind: EnemyKind, name: string, blurb: string, shovable = true, op
   ({ kind, name, blurb, hp: HP[kind], shovable, opaque });
 
 export const ENEMIES: Record<EnemyKind, EnemyInfo> = {
-  husk: enemy('husk', 'Husk', 'Walks straight at you, but waits at the edge of any light that does not move. Beside you, it winds up, then strikes your tile for 1.'),
+  husk: enemy('husk', 'Husk', 'Walks straight at you, but balks for 3 turns at the edge of any light that does not move. Beside you, it winds up, then strikes your tile for 1.'),
   lurcher: enemy('lurcher', 'Lurcher', 'Moves two tiles at a time and goes around the light. Strikes for 1.'),
   moth: enemy('moth', 'Lamp Moth', 'Moves only in light; in the dark it rests and can be killed. Its touch drains 6 oil, or 1 heart if you have none. Flies over pits and casts no shadow.', true, false),
   cantor: enemy('cantor', 'Cantor', 'Lines up from afar, then sings along the whole line for 1. The first creature or wall in the way stops the song.'),

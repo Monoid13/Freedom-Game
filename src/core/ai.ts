@@ -1,6 +1,7 @@
 import type { Dir, Enemy, EnemyKind, Floor, GameState, Vec } from './types.ts';
 import { ahead, at, dirTo, DIRS, DX, DY, enemyAt, inside, manhattan, same, tileAt, turn } from './grid.ts';
-import { enemyStrike, gainOil, hurtPlayer, moveEnemy, type Ctx } from './engine.ts';
+import { BALK } from './config.ts';
+import { enemyStrike, isBoss, gainOil, hurtPlayer, moveEnemy, type Ctx } from './engine.ts';
 import { makeEnemy, wraithCanEnter } from './gen.ts';
 import { GLOW, FLARE, HEARTH, isHeldIn, isInverted } from './light.ts';
 
@@ -19,7 +20,7 @@ function canStand(f: Floor, kind: EnemyKind, x: number, y: number): boolean {
  */
 function stepToward(c: Ctx, e: Enemy, goals: Vec[], shunLight = false): boolean {
   const { s } = c, f = s.floor, n = f.tiles.length, w = f.width;
-  // Creatures know which lights do not move. They wait at the rim of one rather than walk in and turn to stone.
+  // Creatures know which lights do not move, and balk at the rim before they walk in and turn to stone.
   const fixed = e.kind === 'moth' || isInverted(s) ? 0 : e.kind === 'snuffer' ? GLOW | FLARE : GLOW | FLARE | HEARTH;
   if (cost.length !== n) { cost = new Int16Array(n); dist = new Int16Array(n); queue = new Int16Array(n * 64); queued = new Uint8Array(n); }
   for (let i = 0; i < n; i++) {
@@ -61,7 +62,12 @@ function stepToward(c: Ctx, e: Enemy, goals: Vec[], shunLight = false): boolean 
   const to = ahead(e, best as Dir);
   e.dir = best as Dir;
   if (same(to, s.player) || enemyAt(s, to.x, to.y) || f.marks.some((m) => m.kind === 'salt' && same(m, to))) return false;
-  if (c.bits[to.y * w + to.x]! & fixed) return false;
+  if (c.bits[to.y * w + to.x]! & fixed) {
+    // Nothing waits for ever: hunger wins after a few turns, except in those who know better.
+    e.data.balk = (e.data.balk ?? 0) + 1;
+    if (isBoss(e.kind) || e.data.balk <= BALK) return false;
+  }
+  e.data.balk = 0;
   moveEnemy(c, e, to);
   return true;
 }

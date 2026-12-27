@@ -98,6 +98,15 @@ export function collect(events: readonly GameEvent[], state: GameState): Hit[] {
 /** Wetness: big, distant and sacred things ring; footwork stays dry and close. */
 export const wetOf = (id: SoundId): number => (id.startsWith('ui_') || MINOR.has(id) ? 0.1 : RINGING.has(id) ? 0.6 : 0.24);
 
+/** Trim per sound in dB, set by measuring each one offline against a target peak (hurt -8, blade -16, feet -23 dBFS). */
+export const TRIM: Record<SoundId, number> = {
+  step: 6, splash: 10, turn: 14, open: 14, close: 6, slash: 16, cut: 8, grind: 8, bump: 6, crash: 6, fall: 5, dissolve: 7, crumble:
+  6, scuttle: 19, heavy: 2, flutter: 12, windup: 11, swing: 6, chant: 5, freeze: 15, wake: 21, spawn: 6, hurt: 5, heal: 6, oil: 2,
+  lowOil: 14, lampOut: 6, ash: 10, ignite: 6, snuff: 7, stairs: 6, pickup: 8, treasure: 6, tool: 12, flare: 10, fade: 13, gather: 6,
+  relic: 10, toll: 3, raise: 6, wrath: 3, tideHigh: 4, tideLow: 3, omen: 5, bossDeath: 2, death: 3, victory: 2, chime: 6, enter: 4,
+  deny: 8, ui_deny: 8, ui_hover: 11, ui_click: 9, ui_back: 10, ui_open: 8, ui_boon: 5,
+};
+
 type Play = (k: Kit, o: AudioNode, t: number, count: number) => void;
 
 const chord = (k: Kit, o: AudioNode, t: number, notes: readonly number[], gap: number, gain: number, decay: number): void =>

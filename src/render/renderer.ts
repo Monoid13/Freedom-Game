@@ -142,8 +142,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   function ensureAtlas(g: Gpu): void {
     const want = wantedAtlasScale();
-    // Never shrink while playing: repainting costs more than the texels.
-    if (atlas && (atlasScale === want || (quality !== 'low' && atlasScale > want))) return;
+    // Never shrink while playing: repainting costs a visible hitch, spare texels cost nothing.
+    if (atlas && atlasScale >= want) return;
     atlas = buildAtlas(want);
     atlasScale = want;
     uploadAtlas(g, atlas);
@@ -576,12 +576,11 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const x = m.x + 0.5;
       const y = m.y + 0.5;
       if (m.kind === 'grave') {
-        fx(g, FX.shadow, x, y + 0.04, 0.44, 0.36, BLACK, 0.9);
-        for (let i = 0; i < 9; i++) {
-          const a = (i / 9) * 6.283;
-          fx(g, FX.chip, x + Math.cos(a) * 0.38, y + 0.04 + Math.sin(a) * 0.3, 0.08, 0.055, EARTH, 0.95, 0, 0, a * 2.3);
-        }
-        fx(g, FX.pool, x, y + 0.04, 0.4, 0.32, SICK, 0.10 + 0.04 * Math.sin(time * 1.5 + m.id));
+        freshSprite(x, y);
+        sp.flat = 1;
+        sp.rr = sp.rg = sp.rb = 0;
+        sp.glow = 0.8 + 0.5 * Math.sin(time * 1.5 + m.id);
+        putSprite(g, prop('grave'), prop('grave'));
       } else {
         for (let i = 0; i < 14; i++) {
           const a = hash2(m.id, i) * 6.283;
@@ -602,8 +601,6 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       }
     }
   }
-  const EARTH: RGB = [0.1, 0.07, 0.05];
-  const SICK: RGB = [0.3, 0.8, 0.3];
   const SALT: RGB = [0.75, 0.78, 0.85];
   const RED_HC: RGB = [2.2, 0.35, 0.1];
 
@@ -793,6 +790,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.uniform1f(b.u('uPredict'), predictMix);
     gl.uniform1f(b.u('uWater'), wet ? 1 : pal.water * 0.35);
     gl.uniform1f(b.u('uDust'), 0.11);
+    gl.uniform1f(b.u('uTide'), scene.inverted);
     gl.uniform3fv(b.u('uPit'), pal.pit as unknown as number[]);
     gl.uniform3fv(b.u('uFog'), pal.fog as unknown as number[]);
     gl.uniform3fv(b.u('uRim'), pal.rim as unknown as number[]);
@@ -915,8 +913,6 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         }
         sizeDirty = true;
         scene.boardDirty = true;
-        atlas = null;
-        clearFrames();
       }
       applyDensity();
     },

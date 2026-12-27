@@ -54,7 +54,7 @@ function cells(): Cell[] {
   for (const l of LANTERN_IDS) for (const v of VIEWS) for (const open of [true, false]) {
     out.push({ key: bearerKey(l, v, open), big: false, stone: 0, draw: (k) => BEARERS[l](k, v, open) });
   }
-  for (const id of PROPS) out.push({ key: id, big: false, stone: 0, flat: id.startsWith('stairs'), draw: (k) => drawProp(k, id) });
+  for (const id of PROPS) out.push({ key: id, big: false, stone: 0, flat: id === 'grave' || id.startsWith('stairs'), draw: (k) => drawProp(k, id) });
   return out.sort((a, b) => Number(b.big) - Number(a.big));
 }
 
