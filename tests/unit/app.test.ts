@@ -114,7 +114,7 @@ describe('run save', () => {
   const run = (state: GameState): Run => ({ version: RUN_VERSION, kind: 'normal', day: null, state, floorDamage: 1, inscriptions: ['1:c1'], log: ['x'] });
   const probe = (s: GameState): void => void previewAction(s, { type: 'wait' });
   test('every state of a run is accepted and comes back identical', () => {
-    for (const seed of ['a', 'b', 'c']) {
+    for (const seed of Array.from({ length: 12 }, (_, i) => `s${i}`)) {
       for (const s of states(seed, 150)) {
         const store = memoryStore();
         saveRun(store, run(s));
@@ -228,7 +228,8 @@ describe('input', () => {
 describe('telling', () => {
   test('the forecast is what then happens, in every state of several runs', () => {
     let hurt = 0;
-    for (const seed of ['one', 'two', 'three', 'four']) {
+    let checked = 0;
+    for (const seed of Array.from({ length: 40 }, (_, i) => `f${i}`)) {
       for (const s of states(seed, 200)) {
         if (s.phase !== 'play') continue;
         for (const a of legalActions(s).slice(0, 6)) {
@@ -239,13 +240,15 @@ describe('telling', () => {
           expect(f.fatal).toBe(after.state.phase === 'dead');
           const lost = after.events.reduce((n, e) => n + (e.type === 'playerHurt' ? e.amount : 0), 0);
           expect(f.phrases.some((p) => /You lose|You die/.test(p.text))).toBe(lost > 0);
+          checked++;
           if (lost) hurt++;
           narrate(s, after.events, after.state);
         }
         for (const e of s.enemies) expect(readEnemy(s, e).next).toMatch(/^If you wait: .+\.$/);
       }
     }
-    expect(hurt).toBeGreaterThan(5);
+    expect(hurt).toBeGreaterThan(50);
+    expect(checked).toBeGreaterThan(1500);
   });
   test('every tile can be read', () => {
     const s = start();

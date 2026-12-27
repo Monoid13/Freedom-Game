@@ -161,6 +161,8 @@ textarea { font-size: 0.85rem; margin-top: 0.6rem; resize: none; }
 .settings h2:first-child { margin-top: 0; }
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 17rem) 3rem; align-items: center; gap: 0.8rem; min-height: max(44px, 2.8rem); border-bottom: 1px solid var(--line-2); padding: 0.25rem 0; }
 .setting small { display: block; color: var(--dim); font-size: 0.82rem; }
+.setting.erase { grid-template-columns: minmax(0, 1fr) auto; }
+.setting.erase .btn { margin: 0.4rem 0; }
 .setting output { text-align: right; font-variant-numeric: tabular-nums; }
 .setting .segments { grid-column: 2 / -1; }
 .setting .switch { grid-column: 2 / -1; justify-self: end; }

@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { extname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { build } from 'vite';
+import { playRun } from '../../tools/bots.ts';
 import { legalActions, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
 
 const require = createRequire(import.meta.url);
@@ -587,6 +588,43 @@ test('later floors and bosses at every size', async () => {
     }
     await t.done();
   }
+});
+
+test('a whole descent, from the first floor to the ending', async () => {
+  // The search bot from tools/ plays a run it wins. The page replays it and must show the same states and the right screens.
+  const seed = ['whole0', 'whole1', 'whole3', 'whole4', 'whole6', 'whole7', 'whole8'];
+  let log;
+  let actions;
+  for (const s of seed) {
+    actions = [];
+    globalThis.WATCH = (_state, action) => actions.push(action);
+    log = playRun('lookahead', 'hooded', s, 0, { depth: 5, width: 8 });
+    delete globalThis.WATCH;
+    if (log.won) break;
+  }
+  assert(log.won, 'the bot found no win: the balance has changed, choose other seeds');
+  const t = await visit(SMALL, { init: () => {
+    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { deepest: 12, pitKills: 8 } });
+  } });
+  await descend(t, log.seed);
+  const seen = await t.page.evaluate(async (list) => {
+    const v = window.__vesper;
+    const screens = new Set();
+    for (const [i, a] of list.entries()) {
+      const phase = v.state.phase;
+      if (!v.dispatch(a)) throw new Error(`action ${i} was refused: ${JSON.stringify(a)}`);
+      if (v.state?.phase !== phase) while (!v.settled) await new Promise((r) => requestAnimationFrame(r));
+      screens.add(v.screen);
+    }
+    return [...screens];
+  }, actions);
+  await t.on('summary');
+  for (const s of ['boon', 'path', 'play', 'summary']) assert(seen.includes(s), `the ${s} screen was never shown`);
+  const profile = await t.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']));
+  equal([profile.history[0].won, profile.history[0].turns, profile.history[0].kills, profile.vigilWon], [true, log.turns, log.stats.kills, 0], 'the ledger');
+  assert(/afternoon|evening/i.test(await t.page.locator('.summary h1').innerText()), 'an ending is told');
+  await t.shot('won');
+  await t.done();
 });
 
 test('lessons at every size', async () => {

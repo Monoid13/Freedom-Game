@@ -216,8 +216,9 @@ export function settingsView(o: { settings: Settings; durable: boolean; change: 
     h('h2', {}, 'Play'), toggle('Ask before a fatal move', 'confirmLast', 'When an action is certain to cost your last heart, it needs a second press.'),
     toggle('Show, then act', 'previewFirst', 'The first press shows what will happen. The second press does it.'),
     choice('Direction pad', 'pad', [['auto', 'On touch'], ['show', 'Always'], ['hide', 'Never']]),
+    h('div', { class: 'setting erase' }, h('span', {}, 'Saved progress', h('small', {}, 'Lanterns, deeds, codex and ledger, kept in this browser.')), button('Erase all progress', o.erase, 'danger')),
     o.durable ? null : h('p', { class: 'notice' }, 'This browser is not letting the game save. Progress will be lost when the page closes.'),
-    h('div', { class: 'row' }, button('Done', o.back, 'primary'), button('Erase all progress', o.erase, 'danger')),
+    h('div', { class: 'row' }, button('Done', o.back, 'primary')),
   ], o.back);
 }
 

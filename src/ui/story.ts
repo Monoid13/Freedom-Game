@@ -58,7 +58,7 @@ const DEATHS: Record<string, readonly string[]> = {
   saintA: ['You kept your eyes on her sister.'],
   saintB: ['You kept your eyes on her sister.'],
   drownedSun: ['For a moment it was daytime.', 'It did not notice. It turned over in its sleep.'],
-  other: ['The lamp went out first.'],
+  other: ['You stayed until the dark ran out of patience.', 'The bell had been counting. You had stopped.'],
 };
 export function deathLine(killer: string | null, pick: number): string {
   const lines = DEATHS[killer ?? 'other'] ?? DEATHS.other!;

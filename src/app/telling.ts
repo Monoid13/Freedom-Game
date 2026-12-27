@@ -24,6 +24,7 @@ export const enemyAt = (s: GameState, v: Vec): Enemy | undefined => s.enemies.fi
 const PROPER: ReadonlySet<string> = new Set(['sexton', 'drownedSun']);
 /** "the husk", "The Sexton". */
 export const nameOf = (kind: EnemyKind | string): string => {
+  if (kind === 'other') return 'the Gathering';
   const name = ENEMIES[kind as EnemyKind]?.name ?? kind;
   if (PROPER.has(kind)) return name;
   return kind === 'saintA' || kind === 'saintB' ? `the ${name}` : `the ${name.toLowerCase()}`;
@@ -199,7 +200,7 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
         break;
       case 'enemyWindup': out.push(`${who(ev.id)} raises an attack.`); break;
       case 'enemyStrike': if (!ev.hit) out.push(`${who(ev.id)} strikes and misses.`); break;
-      case 'playerHurt': wounded = true; out.push(`${ev.by === 'pit' || ev.by === 'other' ? 'You are hurt' : `${cap(nameOf(ev.by))} hits you`}: ${plural(ev.amount, 'heart')} lost, ${ev.hp} left.`); break;
+      case 'playerHurt': wounded = true; out.push(`${ev.by === 'other' ? 'You have stayed too long. The dark takes its share' : ev.by === 'pit' ? 'You are hurt' : `${cap(nameOf(ev.by))} hits you`}: ${plural(ev.amount, 'heart')} lost, ${ev.hp} left.`); break;
       case 'playerHeal': out.push(`You recover ${plural(ev.amount, 'heart')}.`); break;
       case 'lampOut': out.push('The oil is gone. The lantern dies.'); break;
       case 'brazier': out.push(ev.lit ? 'The brazier catches.' : 'A brazier goes out.'); break;
