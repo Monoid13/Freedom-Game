@@ -31,6 +31,12 @@ describe('layout', () => {
     expect(pickTile(l, 5000, 10)).toBeNull();
   });
 
+  it('trades outer wall for larger tiles on a phone, but not on a desktop', () => {
+    expect(computeLayout(390, 844, 3, none, 11, 9, v(5, 4)).tile).toBeGreaterThanOrEqual(41);
+    const wide = computeLayout(1366, 768, 1, none, 11, 9, v(5, 4));
+    expect(tileRect(wide, v(0, 8)).y + wide.tile * 0.5).toBeLessThanOrEqual(768);
+  });
+
   it('uses whole device pixels per tile', () => {
     const l = computeLayout(1003, 777, 1.5, none, 13, 9, v(5, 4));
     expect(l.tile * 1.5).toBeCloseTo(Math.round(l.tile * 1.5), 6);
@@ -49,6 +55,18 @@ describe('layout', () => {
 });
 
 describe('timeline', () => {
+  it('lets a long slide finish before its crash, inside the turn', () => {
+    for (let n = 1; n <= 11; n++) {
+      const cues = schedule([
+        { type: 'shove', target: 1, from: v(1, 1), to: v(1 + n, 1), result: 'collide' }, { type: 'enemyHurt', id: 1, hp: 0, at: v(1 + n, 1) },
+        { type: 'enemyMove', id: 2, from: v(3, 3), to: v(3, 4) }, { type: 'enemyWindup', id: 2, tiles: [v(3, 5)] },
+      ]);
+      expect(cues[1]!.at).toBeGreaterThanOrEqual(cues[0]!.at + cues[0]!.dur - 50);
+      expect(cues.find((c) => c.ev.type === 'enemyHurt')!.at).toBe(cues[0]!.at + cues[0]!.dur);
+      expect(endOf(cues)).toBeLessThanOrEqual(TURN_MS);
+    }
+  });
+
   const crowd: GameEvent[] = [
     { type: 'playerMove', from: v(1, 1), to: v(2, 1) },
     { type: 'enemyFreed', id: 1 },

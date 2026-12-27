@@ -1,8 +1,8 @@
-import type { GameEvent, GameState, Vec } from '../core/index';
+import type { GameEvent, GameState } from '../core/index';
 import { ECLIPSE_REACH_SQ, ENEMIES } from '../core/index';
-import { type Atlas, type Frame, bearerKey, buildAtlas, creatureKey, pillarKey } from './art/atlas';
-import { FLAME_AT } from './art/bearers';
-import { paintBoard } from './art/board';
+import { type Frame, bearerKey, creatureKey, pillarKey } from './art/atlas';
+import { FLAME_AT, VIEWS } from './art/bearers';
+import { type BoardArt, paintBoard } from './art/board';
 import { isBoss } from './art/creatures';
 import { clamp01, lerp, outBack, outCubic } from './easing';
 import { type GL, type Program, QuadBatch, type Target, type TargetFormat, freeTarget, getContext, pickHdr, program, target, texture, uploadCanvas } from './gl';
@@ -14,18 +14,28 @@ import {
   BOARD_FS, BOARD_VS, DOWN_FS, FINAL_FS, FX, FX_FS, FX_LAYOUT, FX_STRIDE, FX_VS, MAX_BODIES, MAX_LIGHTS, POST_VS,
   SHADOW_FS, SHADOW_RES, SHADOW_VS, SPRITE_FS, SPRITE_LAYOUT, SPRITE_STRIDE, SPRITE_VS, UP_FS,
 } from './shaders';
+import { Sheet } from './sheet';
+import { paintSurround } from './art/surround';
+import { BOSS } from './timeline';
 import type { Insets, Overlay, Quality, Renderer, RendererOptions } from './types';
 
 /** Everything that lives on the GPU. Rebuilt whole after a context loss. */
 interface Gpu {
   shadow: Program; board: Program; sprite: Program; fx: Program; down: Program; up: Program; final: Program;
-  sprites: QuadBatch; effects: QuadBatch;
+  layers: Layers;
   tri: WebGLVertexArrayObject; triBuf: WebGLBuffer;
-  texAlbedo: WebGLTexture; texMaterial: WebGLTexture; texMask: WebGLTexture; texGrid: WebGLTexture;
-  texSprites: WebGLTexture; texGlow: WebGLTexture;
+  texAlbedo: WebGLTexture; texMaterial: WebGLTexture; texMask: WebGLTexture; texGrid: WebGLTexture; texSurround: WebGLTexture;
+  /** next is a finer sheet being painted while the present one is in use. */
+  sheet: Sheet | null; next: Sheet | null;
   shadowRt: Target; hdr: TargetFormat;
   main: Target | null; reflect: Target | null; mips: Target[]; ups: Target[];
 }
+
+/**
+ * One batch per layer, each drawn with a single call. Figures never interleave with effects: ground shadows go under
+ * every figure, flames and sparks over them, and marks over the finished picture.
+ */
+interface Layers { flat: QuadBatch; under: QuadBatch; figures: QuadBatch; over: QuadBatch; marks: QuadBatch; mirrored: QuadBatch; mirroredFx: QuadBatch }
 
 type ItemType = 'actor' | 'ghost' | 'player' | 'brazier' | 'prop' | 'pickup' | 'light';
 interface Item { y: number; type: ItemType; ref: unknown; key: string; x: number; seed: number }
@@ -38,6 +48,19 @@ const BLOOM_LEVELS = { high: 5, low: 2 } as const;
 const LOW_SCALE = 0.62;
 /** But never so few pixels a tile that figures stop being readable. */
 const LOW_TILE = 38;
+/** Milliseconds of sprite painting per frame while a floor is being prepared, and in quiet moments of play. */
+const STAGE_MS = 10;
+const IDLE_MS = 5;
+
+/** One texel per device pixel at the size creatures are actually shown. */
+export const sheetScale = (quality: Quality, tile: number, dpr: number): number => (quality === 'low' ? 0.5 : tile * dpr > 96 ? 1 : 0.75);
+/** How a sprite treats what it stands in front of. Matches SPRITE_FS. */
+/** Marks the bearer's sprite in the instance data, where creatures carry a seed of 0 to 50. */
+export const BEARER_SEED = -1;
+const FLAT = 1; // a plate on the floor
+const YIELDS = 2; // furniture: thins out over anyone behind it or inside it
+const YIELDS_BIG = 3; // wide creatures: thin out over their neighbours, never over their own tile
+const BURIED = 4; // the same, and cut off at the ground
 
 export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions = {}): Renderer {
   const gl: GL = getContext(canvas);
@@ -46,8 +69,6 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   let shakeScale = opts.screenShake ?? 1;
   let contrast = opts.highContrast ?? false;
   let gpu: Gpu | null = null;
-  let atlas: Atlas | null = null;
-  let atlasScale = 0;
   let overlay: Overlay | null = null;
   let css = { w: 1, h: 1, dpr: 1 };
   let insets: Insets = NO_INSETS;
@@ -78,8 +99,12 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   function build(): Gpu {
     const hdr = pickHdr(gl);
-    const sprites = new QuadBatch(gl, SPRITE_STRIDE, SPRITE_LAYOUT, 160);
-    const effects = new QuadBatch(gl, FX_STRIDE, FX_LAYOUT, 1400);
+    const sprites = (n: number): QuadBatch => new QuadBatch(gl, SPRITE_STRIDE, SPRITE_LAYOUT, n);
+    const effects = (n: number): QuadBatch => new QuadBatch(gl, FX_STRIDE, FX_LAYOUT, n);
+    const layers: Layers = {
+      flat: sprites(40), under: effects(700), figures: sprites(160), over: effects(1000), marks: effects(700),
+      mirrored: sprites(160), mirroredFx: effects(160),
+    };
     const tri = gl.createVertexArray()!;
     const triBuf = gl.createBuffer()!;
     gl.bindVertexArray(tri);
@@ -90,15 +115,17 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.bindVertexArray(null);
     const def = defines();
     const small: TargetFormat = { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, hdr: false };
-    return {
+    const g: Gpu = {
       shadow: program(gl, SHADOW_VS, SHADOW_FS), board: program(gl, BOARD_VS, def + BOARD_FS), sprite: program(gl, SPRITE_VS, def + SPRITE_FS),
       fx: program(gl, FX_VS, FX_FS), down: program(gl, POST_VS, DOWN_FS), up: program(gl, POST_VS, UP_FS), final: program(gl, POST_VS, FINAL_FS),
-      sprites, effects, tri, triBuf,
+      layers, tri, triBuf,
       texAlbedo: texture(gl, gl.LINEAR_MIPMAP_LINEAR), texMaterial: texture(gl, gl.LINEAR), texMask: texture(gl, gl.LINEAR),
-      texGrid: texture(gl, gl.NEAREST), texSprites: texture(gl, gl.LINEAR_MIPMAP_LINEAR), texGlow: texture(gl, gl.LINEAR_MIPMAP_LINEAR),
+      texGrid: texture(gl, gl.NEAREST), texSurround: texture(gl, gl.LINEAR_MIPMAP_LINEAR), sheet: null, next: null,
       shadowRt: target(gl, SHADOW_RES, MAX_LIGHTS, small, gl.NEAREST), hdr,
       main: null, reflect: null, mips: [], ups: [],
     };
+    for (const p of [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final]) p.finish();
+    return g;
   }
 
   function freeTargets(g: Gpu): void {
@@ -109,12 +136,6 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     g.main = g.reflect = null;
     g.mips = [];
     g.ups = [];
-  }
-
-  function wantedAtlasScale(): number {
-    if (quality === 'low') return 0.5;
-    // One texel per device pixel at the size creatures are actually shown.
-    return layout.tile * css.dpr > 96 ? 1 : 0.75;
   }
 
   function ensureTargets(g: Gpu): void {
@@ -140,37 +161,95 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     }
   }
 
-  function ensureAtlas(g: Gpu): void {
-    const want = wantedAtlasScale();
-    // Never shrink while playing: repainting costs a visible hitch, spare texels cost nothing.
-    if (atlas && atlasScale >= want) return;
-    atlas = buildAtlas(want);
-    atlasScale = want;
-    uploadAtlas(g, atlas);
+  /** Every sprite this floor can show in its first moments. */
+  function* wanted(s: GameState): Generator<string> {
+    const f = s.floor;
+    for (const v of VIEWS) for (const open of [true, false]) yield bearerKey(s.player.lantern, v, open);
+    yield 'stairsOpen';
+    yield 'stairsClosed';
+    if (f.braziers.length) { yield 'brazier'; yield 'brazierLit'; }
+    if (f.tiles.includes('pillar')) yield pillarKey(f.stratum);
+    for (const t of ['glass', 'shrine'] as const) if (f.tiles.includes(t)) yield t;
+    if (f.marks.some((m) => m.kind === 'grave')) yield 'grave';
+    for (const p of f.pickups) yield p.kind;
+    for (const l of f.lights) if (l.kind !== 'moon') yield l.kind === 'sun' ? 'sunDisc' : l.kind;
+    for (const e of s.enemies) for (const pose of ['idle', 'windup'] as const) for (const st of [false, true]) yield creatureKey(e.kind, pose, st);
   }
 
-  function uploadAtlas(g: Gpu, a: Atlas): void {
-    uploadCanvas(gl, g.texSprites, a.albedo, true, true);
-    uploadCanvas(gl, g.texGlow, a.emissive, true, true);
+  /** Painted once for each part of the descent, and uploaded a frame later. True when either was done now. */
+  function ensureSurround(g: Gpu, s: GameState): boolean {
+    if (around !== s.floor.stratum) {
+      around = s.floor.stratum;
+      surroundArt = paintSurround(s.floor.stratum);
+      return true;
+    }
+    if (!surroundArt) return false;
+    uploadCanvas(gl, g.texSurround, surroundArt, false, true);
+    surroundArt.width = surroundArt.height = 0;
+    surroundArt = null;
+    return true;
   }
+  let around = '';
+  let surroundArt: HTMLCanvasElement | null = null;
 
-  function ensureBoard(g: Gpu): void {
-    if (!scene.boardDirty || !scene.state) return;
-    scene.boardDirty = false;
-    const f = scene.state.floor;
-    const px = Math.min(quality === 'low' ? 56 : 112, Math.max(48, Math.ceil(layout.tile * css.dpr)));
-    const art = paintBoard(f, px);
-    uploadCanvas(gl, g.texAlbedo, art.albedo, false, true);
-    uploadCanvas(gl, g.texMaterial, art.material, false, false);
+  /** False while something this floor needs is still being painted. */
+  function ensureSheet(g: Gpu, s: GameState): boolean {
+    const scale = sheetScale(quality, layout.tile, css.dpr);
+    g.sheet ??= new Sheet(gl, scale);
+    if (!staged) {
+      if (ensureSurround(g, s) || !g.sheet.work(wanted(s), STAGE_MS)) return false;
+      staged = true;
+      return true;
+    }
+    if (!g.sheet.complete) g.sheet.idle(IDLE_MS);
+    // Never coarser while playing: spare texels cost nothing.
+    else if (g.next || g.sheet.scale < scale) {
+      g.next ??= new Sheet(gl, scale);
+      g.next.idle(IDLE_MS);
+      if (g.next.complete) {
+        g.sheet.dispose();
+        g.sheet = g.next;
+        g.next = null;
+        clearFrames();
+      }
+    }
+    return true;
+  }
+  /** Has the current floor got everything it needs to be shown? */
+  let staged = false;
+
+  /** Paints in one frame and uploads in the next, so that neither makes a long task. False while there is nothing to show. */
+  function ensureBoard(g: Gpu, s: GameState): boolean {
+    const f = s.floor;
+    if (scene.boardDirty) {
+      scene.boardDirty = false;
+      const px = Math.min(quality === 'low' ? 56 : 112, Math.max(48, Math.ceil(layout.tile * css.dpr)));
+      canvasArt = paintBoard(f, px);
+      const same = shown === boardKey(s);
+      canvasPx = px;
+      return same;
+    }
+    if (!canvasArt) return true;
+    shown = boardKey(s);
+    boardPx = canvasPx;
+    uploadCanvas(gl, g.texAlbedo, canvasArt.albedo, false, true);
+    uploadCanvas(gl, g.texMaterial, canvasArt.material, false, false);
+    for (const c of [canvasArt.albedo, canvasArt.material]) c.width = c.height = 0;
+    canvasArt = null;
     const grid = new Uint8Array(f.tiles.length);
     f.tiles.forEach((t, i) => { grid[i] = t === 'wall' ? 255 : t === 'pillar' ? 128 : 0; });
     gl.bindTexture(gl.TEXTURE_2D, g.texGrid);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, f.width, f.height, 0, gl.RED, gl.UNSIGNED_BYTE, grid);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    boardPx = px;
     scene.maskDirty = true;
+    return true;
   }
+  let canvasArt: BoardArt | null = null;
+  let canvasPx = 64;
+  /** The floor whose picture is on the GPU. */
+  let shown = '';
+  const boardKey = (s: GameState): string => `${s.seed}/${s.floor.index}/${s.floor.width}x${s.floor.height}`;
   let boardPx = 64;
 
   function uploadMask(g: Gpu): void {
@@ -253,30 +332,13 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   /* ---------- draw helpers ---------- */
 
-  let bound: 'sprite' | 'fx' | null = null;
+  /** True while the list is being laid out upside down for the water. */
   let mirror = false;
+  /** Seen from everywhere, so that the draw helpers stay short. */
+  let figureLayer!: QuadBatch;
+  let fxLayer!: QuadBatch;
 
-  function useFx(g: Gpu): void {
-    if (bound === 'fx') return;
-    if (bound === 'sprite') g.sprites.flush();
-    bound = 'fx';
-    gl.useProgram(g.fx.id);
-  }
-  function useSprite(g: Gpu): void {
-    if (bound === 'sprite') return;
-    if (bound === 'fx') g.effects.flush();
-    bound = 'sprite';
-    gl.useProgram(g.sprite.id);
-  }
-  function flushAll(g: Gpu): void {
-    if (bound === 'fx') g.effects.flush();
-    else if (bound === 'sprite') g.sprites.flush();
-    bound = null;
-  }
-
-  function fx(g: Gpu, mode: number, x: number, y: number, hw: number, hh: number, c: RGB, a: number, p0 = 0, p1 = 0, rot = 0): void {
-    useFx(g);
-    const b = g.effects;
+  function put(b: QuadBatch, mode: number, x: number, y: number, hw: number, hh: number, c: RGB, a: number, p0: number, p1: number, rot: number): void {
     const o = b.next();
     if (o < 0) return;
     const d = b.data;
@@ -284,6 +346,12 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     d[o + 4] = c[0]; d[o + 5] = c[1]; d[o + 6] = c[2]; d[o + 7] = a;
     d[o + 8] = mode; d[o + 9] = rot; d[o + 10] = p0; d[o + 11] = p1;
   }
+  /** Over the figures. */
+  const fx = (mode: number, x: number, y: number, hw: number, hh: number, c: RGB, a: number, p0 = 0, p1 = 0, rot = 0): void =>
+    put(fxLayer, mode, x, y, hw, hh, c, a, p0, p1, rot);
+  /** On the ground, below every figure. */
+  const under = (mode: number, x: number, y: number, hw: number, hh: number, c: RGB, a: number, p0 = 0, p1 = 0, rot = 0): void =>
+    put(gpu!.layers.under, mode, x, y, hw, hh, c, a, p0, p1, rot);
 
   // Sprite parameters live in one reused record: no garbage per creature per frame.
   const sp = {
@@ -297,10 +365,10 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     return sp;
   }
   function putSprite(g: Gpu, a: Frame, b: Frame): void {
-    useSprite(g);
-    const o = g.sprites.next();
+    const batch = sp.flat === FLAT ? g.layers.flat : figureLayer;
+    const o = batch.next();
     if (o < 0) return;
-    const d = g.sprites.data;
+    const d = batch.data;
     d[o] = sp.x; d[o + 1] = sp.y; d[o + 2] = a.w * sp.scale; d[o + 3] = a.h * sp.scale;
     d[o + 4] = a.u; d[o + 5] = a.v; d[o + 6] = a.du; d[o + 7] = a.dv;
     d[o + 8] = b.u; d[o + 9] = b.v; d[o + 10] = b.du; d[o + 11] = b.dv;
@@ -310,7 +378,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     d[o + 24] = sp.rr; d[o + 25] = sp.rg; d[o + 26] = sp.rb; d[o + 27] = sp.lift;
     d[o + 28] = a.foot * sp.scale; d[o + 29] = sp.flat; d[o + 30] = sp.seed; d[o + 31] = sp.tall;
   }
-  const frame = (key: string): Frame => atlas!.frames.get(key)!;
+  const frame = (key: string): Frame => gpu!.sheet!.frame(key);
   // Keys are joined once, not every frame.
   const keyCache = new Map<string, Frame>();
   const creatureFrames = new Map<string, [Frame, Frame, Frame, Frame]>();
@@ -362,12 +430,100 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     }
   }
 
-  function flame(g: Gpu, x: number, y: number, size: number, c: RGB, power: number, seed: number, ground: number): void {
+  function flame(x: number, y: number, size: number, c: RGB, power: number, seed: number, ground: number): void {
     if (power < 0.03) return;
     const h = size * (0.55 + 0.45 * power);
-    fx(g, FX.pool, x, y - h * 0.4, size * 2.6, size * 2.6, c, 0.3 * power, 0, ground);
-    fx(g, FX.flame, x, y - h * 0.72, size * 0.62, h, c, Math.min(1, power * 1.5), seed, ground);
+    fx(FX.pool, x, y - h * 0.4, size * 2.6, size * 2.6, c, 0.3 * power, 0, ground);
+    fx(FX.flame, x, y - h * 0.72, size * 0.62, h, c, Math.min(1, power * 1.5), seed, ground);
   }
+
+  /** Bends the sprite record to an entrance: the Sexton and the Sun come up through the floor, the saints come down. */
+  function entrance(a: Actor): void {
+    let t = scene.showing(a.id, 'enter');
+    if (t < 0) t = scene.showing(a.id, 'emerge');
+    if (t >= 0 && t < 1) {
+      if (scene.reducedMotion) sp.alpha = t;
+      else if (a.kind === 'sexton' || a.kind === 'drownedSun') {
+        // Three heaves, as if hauled up by hand.
+        const q = clamp01(t / 0.82) * 3;
+        const h = (Math.floor(q) + outCubic(q % 1)) / 3;
+        sp.flat = BURIED;
+        sp.lift -= (1 - Math.min(1, h)) * 2.5;
+        sp.lean += 0.05 * Math.sin(t * 40) * (1 - t);
+        sp.glow *= t < 0.82 ? 0.25 : 1 + 2.5 * (1 - t) / 0.18;
+      } else {
+        const h = clamp01(t / 0.62);
+        sp.lift += 2.6 * (1 - h * h);
+        sp.alpha = clamp01(t * 5);
+        sp.dissolve = 0.5 * (1 - h);
+        sp.glow *= 1 + 2 * (1 - t);
+        if (h >= 1) sp.squash *= 1 - 0.13 * Math.sin(clamp01((t - 0.62) / 0.2) * Math.PI);
+      }
+    }
+    const c = Math.max(scene.showing(a.id, 'change'), scene.showing(a.id, 'mourn'));
+    if (c >= 0 && c < 1) {
+      const swell = Math.sin(c * Math.PI);
+      sp.glow *= 1 + 1.8 * swell;
+      if (!scene.reducedMotion) { sp.scale = 1 + 0.07 * swell; sp.lean += 0.03 * Math.sin(time * 38) * swell; }
+    }
+    if ((a.data.wrath ?? 0) >= 2 && a.stone < 0.5) { sp.rr += 0.55; sp.rg += 0.2; sp.rb += 0.03; }
+  }
+
+  /** Light that belongs to a boss sequence: shafts, spokes and coronas, all additive and above the figures. */
+  function drawShows(): void {
+    for (const w of scene.shows) {
+      const t = (scene.now - w.at) / w.dur;
+      if (t < 0 || t >= 1) continue;
+      const x = w.x + 0.5;
+      const y = w.y + 0.5;
+      const calm = scene.reducedMotion ? 0.35 : 1;
+      const spokes = (n: number, cy: number, len: number, a: number, spin: number): void => {
+        for (let i = 0; i < n; i++) {
+          const ang = (i / n) * Math.PI * 2 + spin;
+          const l = len * (i % 2 ? 0.7 : 1);
+          fx(FX.streak, x + Math.cos(ang) * l * 0.55, cy + Math.sin(ang) * l * 0.55, l * 0.6, 0.09 + 0.05 * len, w.color, a, 0, 0, ang);
+        }
+      };
+      const saint = w.kind === 'saintA' || w.kind === 'saintB';
+      if (w.what === 'enter' && saint) {
+        const a = Math.sin(Math.min(1, t * 1.25) * Math.PI) * 0.5 * calm;
+        fx(FX.streak, x, y - 1.9, 2.9, 0.62, w.color, a, 0, 0, Math.PI / 2);
+        fx(FX.pool, x, y + 0.3, 1.1, 0.6, w.color, a);
+      } else if (w.what === 'enter') {
+        const a = clamp01((t - 0.8) / 0.06) * (1 - t) * 4;
+        if (a > 0) { fx(FX.pool, x, y - 0.5, 2.4, 2.2, w.color, a * 0.5 * calm); if (w.kind === 'drownedSun') spokes(12, y - 0.65, 1.5 + (t - 0.8) * 7, a * 0.6 * calm, time * 0.4); }
+      } else if (w.what === 'change' || w.what === 'mourn') {
+        const k = Math.sin(clamp01(w.what === 'mourn' ? (t - 0.6) / 0.4 : t) * Math.PI);
+        const cy = w.kind === 'drownedSun' ? y - 0.75 : y - 1.2;
+        fx(FX.pool, x, cy, 1.6, 1.5, w.color, 0.4 * k * calm);
+        spokes(w.kind === 'drownedSun' ? 14 : 8, cy, 0.9 + 1.1 * t, 0.5 * k * calm, time * (w.kind === 'drownedSun' ? 0.7 : 0.3));
+      } else if (w.what === 'death') {
+        if (w.kind === 'drownedSun') {
+          const b = BOSS.blast;
+          if (t < b) {
+            // Light finds its way out through more and more cracks.
+            const q = t / b;
+            const n = 3 + Math.floor(q * 11);
+            for (let i = 0; i < n; i++) {
+              const ang = hash2(i, w.id) * 6.283 + time * 0.12 * (i % 2 ? 1 : -1);
+              const l = (0.8 + hash2(w.id, i) * 1.4) * (0.4 + q);
+              fx(FX.streak, x + Math.cos(ang) * l * 0.6, y - 0.62 + Math.sin(ang) * l * 0.6, l * 0.65, 0.12 + 0.1 * q, w.color, (0.35 + 0.5 * q) * calm, 0, 0, ang);
+            }
+            fx(FX.pool, x, y - 0.62, 1 + q * 1.4, 1 + q * 1.4, HOT, q * q * 0.8 * calm);
+          } else {
+            const q = (t - b) / (1 - b);
+            fx(FX.pool, x, y - 0.4, 3.4 + q * 3, 3 + q * 2.6, w.color, (1 - q) * (1 - q) * 0.8 * calm);
+            spokes(16, y - 0.6, 2 + q * 5, (1 - q) * (1 - q) * 0.8 * calm, 0.2);
+          }
+        } else if (saint) {
+          const a = Math.sin(t * Math.PI) * 0.55 * calm;
+          fx(FX.streak, x, y - 1.7, 3.2, 0.4 + 0.5 * t, w.color, a, 0, 0, Math.PI / 2);
+          fx(FX.pool, x, y + 0.2, 1.3, 0.7, w.color, a * 0.8);
+        } else fx(FX.pool, x, y - 0.4, 1.4, 1.4, w.color, 0.35 * (1 - t) * calm);
+      }
+    }
+  }
+  const HOT: RGB = [1.8, 1.4, 0.9];
 
   function drawActor(g: Gpu, a: Actor): void {
     const now = scene.now;
@@ -400,7 +556,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (sink < 1) sp.tall = 1 - sink;
     const blink = Math.sin(time * 0.9 + a.seed * 3) > 0.985 ? 0.15 : 1;
     // Stone that still moves (a moth in the light) keeps its eyes: that is the tell.
-    sp.glow = (a.held && a.stone < 0.5 ? 0.25 : 1) * blink * (a.wind ? 1.35 + 0.35 * Math.sin(time * 7) : 1) + (!a.held && a.stone > 0.5 ? 2 : 0);
+    sp.glow = (a.held && a.stone < 0.5 ? 0.25 : 1) * blink * (a.wind ? 1.35 + 0.35 * Math.sin(time * 7) : 1) + (!a.held && a.stone > 0.5 ? 1 : 0);
     const dark = 1 - a.lit;
     const rim = flesh * (0.55 + dark * 0.75) + (contrast ? 0.35 : 0);
     sp.rr = RIM_FLESH[0] * rim + pal.rim[0] * 0.13 * dark;
@@ -410,13 +566,15 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (hit > 0 && !scene.reducedMotion) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = hit * hit * 0.8; }
     if (!mirror) {
       const r = isBoss(a.kind) ? 0.62 : a.kind === 'brute' ? 0.5 : 0.36;
-      fx(g, FX.shadow, sp.x, y + 0.01, r * (1 - sp.lift * 0.5), r * 0.42, BLACK, 0.62 * born);
-      if (a.stone > 0.02 && !floats) fx(g, FX.plinth, sp.x, y, r * 1.02 * a.stone, r * 0.4 * a.stone, STONE, lerp(0.35, 0.8, a.lit), a.seed);
+      under(FX.shadow, sp.x, y + 0.01, r * (1 - sp.lift * 0.5), r * 0.42, BLACK, 0.62 * born);
+      if (a.stone > 0.02 && !floats) under(FX.plinth, sp.x, y, r * 1.02 * a.stone, r * 0.4 * a.stone, STONE, lerp(0.35, 0.8, a.lit), a.seed);
       if (a.kind === 'eclipse') {
         const gr = Math.sqrt(ECLIPSE_REACH_SQ) + 0.72;
-        fx(g, FX.gloom, a.x + 0.5, a.y + 0.5, gr, gr, VIOLET, 0.9);
+        under(FX.gloom, a.x + 0.5, a.y + 0.5, gr, gr, VIOLET, 0.9);
       }
     }
+    if (a.kind === 'brute' || isBoss(a.kind)) sp.flat = YIELDS_BIG;
+    if (isBoss(a.kind)) entrance(a);
     const fr = framesOf(a.kind);
     const w = a.wind ? 2 : 0;
     putSprite(g, fr[w]!, fr[w + 1]!);
@@ -434,6 +592,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const dead = p.deadAt > 0 || scene.state!.phase === 'dead' ? clamp01((now - p.deadAt) / 1300) : 0;
     const y = p.y + FOOT + 0.01;
     freshSprite(p.x + 0.5 + p.lungeX * lunge, y + p.lungeY * lunge);
+    sp.seed = BEARER_SEED;
     sp.flip = p.flip;
     sp.lift = p.blink ? 0 : Math.sin(m * Math.PI) * 0.09;
     sp.lean = (p.toX - p.fromX) * -0.09 * Math.sin(m * Math.PI);
@@ -446,8 +605,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     sp.rr = 0.5 * keep; sp.rg = 0.24 * keep; sp.rb = 0.07 * keep;
     sp.glow = p.flame;
     if (!mirror) {
-      fx(g, FX.shadow, sp.x, y + 0.01, 0.34, 0.15, BLACK, 0.6);
-      fx(g, FX.ring, p.x + 0.5, p.y + 0.72, 0.45, 0.24, GOLD, (0.45 + 0.12 * Math.sin(time * 2.4)) * keep, 0.09, 0);
+      under(FX.shadow, sp.x, y + 0.01, 0.34, 0.15, BLACK, 0.6);
+      under(FX.ring, p.x + 0.5, p.y + 0.72, 0.45, 0.24, GOLD, (0.45 + 0.12 * Math.sin(time * 2.4)) * keep, 0.09, 0);
     }
     const id = s.player.lantern;
     const f = prop(bearerKey(id, p.view, p.flame > 0.4));
@@ -457,7 +616,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     for (let i = 0; i < spots.length; i++) {
       const q = spots[i]!;
       const fy = sp.y + q[1] * sp.squash - sp.lift;
-      flame(g, sp.x + q[0] * p.flip, fy + (id === 'votive' ? 0.03 : 0.1), id === 'votive' ? 0.095 : id === 'bullseye' ? 0.11 : 0.1, lanternColor, power, i * 3.1 + 1, sp.y);
+      flame(sp.x + q[0] * p.flip, fy + (id === 'votive' ? 0.03 : 0.1), id === 'votive' ? 0.095 : id === 'bullseye' ? 0.11 : 0.1, lanternColor, power, i * 3.1 + 1, sp.y);
     }
   }
   const GOLD: RGB = [1.15, 0.72, 0.3];
@@ -474,7 +633,31 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         sp.seed = gh.seed;
         sp.stone = gh.stone ? 1 : 0;
         sp.gate = gh.lit;
-        if (gh.pit) { sp.scale = 1 - 0.75 * t * t; sp.lift = -0.35 * t * t; sp.alpha = 1 - t * t; sp.lean = 0.5 * t; } else {
+        if (isBoss(gh.kind)) sp.flat = YIELDS_BIG;
+        if (gh.bury) {
+          const boss = gh.dur > 1000;
+          const q = boss ? clamp01((t - 0.28) / 0.66) : t;
+          sp.flat = BURIED;
+          sp.lift = -2.4 * q * q;
+          if (boss) { sp.rr += 0.9 * (1 - q); sp.rg += 0.5 * (1 - q); sp.rb += 0.18 * (1 - q); }
+          sp.lean = 0.05 * Math.sin(time * 34) * (1 - q);
+          sp.glow = Math.max(0, 1 - t * 2.4) * (0.6 + 0.6 * Math.sin(time * 21));
+          if (t < 0.1 && boss) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = (0.1 - t) * 6; }
+        } else if (gh.kind === 'drownedSun') {
+          // It holds together, shaking and brightening, until the blast.
+          const b = BOSS.blast;
+          const q = clamp01(t / b);
+          sp.lean = 0.06 * Math.sin(time * 46) * q;
+          sp.scale = 1 + 0.1 * q * q;
+          sp.glow = 1 + 5 * q * q;
+          sp.tr = 1.6; sp.tg = 1; sp.tb = 0.5; sp.ta = q * q * 0.7;
+          sp.dissolve = t < b ? 0 : 0.05 + clamp01((t - b) / 0.22) * 1.05;
+        } else if (isBoss(gh.kind)) {
+          sp.lift = 1.3 * t * t;
+          sp.glow = 1 + 3 * Math.sin(Math.min(1, t * 1.6) * Math.PI);
+          sp.dissolve = clamp01((t - 0.25) / 0.7) * 1.1;
+          if (t < 0.1) { sp.tr = 0.95; sp.tg = 0.75; sp.tb = 0.5; sp.ta = (0.1 - t) * 6; }
+        } else if (gh.pit) { sp.scale = 1 - 0.75 * t * t; sp.lift = -0.35 * t * t; sp.alpha = 1 - t * t; sp.lean = 0.5 * t; } else {
           sp.dissolve = 0.05 + t * 1.05;
           sp.squash = gh.stone ? 1 - 0.35 * t : 1 + 0.12 * t;
           sp.glow = (1 - t) * 1.6;
@@ -489,27 +672,30 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         const at = scene.brazierAt.get(it.seed);
         const lit = at !== undefined;
         freshSprite(it.x, it.y);
-        if (!mirror) fx(g, FX.shadow, it.x, it.y, 0.4, 0.16, BLACK, 0.6);
-        if (!lit) { sp.rr += pal.rim[0] * 0.09; sp.rg += pal.rim[1] * 0.09; sp.rb += pal.rim[2] * 0.09; }
+        sp.flat = YIELDS;
+        if (!mirror) under(FX.shadow, it.x, it.y, 0.4, 0.16, BLACK, 0.6);
+        sp.rr += pal.rim[0] * 0.09; sp.rg += pal.rim[1] * 0.09; sp.rb += pal.rim[2] * 0.09;
         const f = prop(lit ? 'brazierLit' : 'brazier');
         putSprite(g, f, f);
         if (lit) {
           const age = (scene.now - at) / 420;
-          const k = age >= 1 ? 1 : outBack(clamp01(age));
-          flame(g, it.x - 0.13, it.y - 0.46, 0.17 * k, pal.brazier, k, it.seed + 0.3, it.y);
-          flame(g, it.x + 0.14, it.y - 0.46, 0.16 * k, pal.brazier, k, it.seed + 1.7, it.y);
-          flame(g, it.x, it.y - 0.45, 0.27 * k, pal.brazier, k, it.seed + 2.9, it.y);
+          // A fire burns low in front of a face.
+          const k = (age >= 1 ? 1 : outBack(clamp01(age))) * (1 - 0.3 * scene.crowd(it.x - 0.5, Math.floor(it.y) - 1));
+          flame(it.x - 0.13, it.y - 0.46, 0.17 * k, pal.brazier, k, it.seed + 0.3, it.y);
+          flame(it.x + 0.14, it.y - 0.46, 0.16 * k, pal.brazier, k, it.seed + 1.7, it.y);
+          flame(it.x, it.y - 0.45, 0.27 * k, pal.brazier, k, it.seed + 2.9, it.y);
         } else if (!mirror) {
           // An unlit bowl shows its want: a slow outline where the fire should be.
           const q = 0.5 + 0.5 * Math.sin(time * 1.8 + it.seed);
-          fx(g, FX.want, it.x, it.y - 0.7, 0.19, 0.24, GOLD, 0.4 + 0.3 * q);
+          fx(FX.want, it.x, it.y - 0.7, 0.19, 0.24, GOLD, (0.4 + 0.3 * q) * (1 - 0.7 * scene.crowd(it.x - 0.5, Math.floor(it.y) - 1)));
         }
         break;
       }
       case 'prop': {
         freshSprite(it.x, it.y);
         if (it.key === 'glass') sp.glow = 0.6;
-        if (!mirror) fx(g, FX.shadow, it.x, it.y - 0.02, 0.5, 0.17, BLACK, 0.6);
+        sp.flat = YIELDS;
+        if (!mirror) under(FX.shadow, it.x, it.y - 0.02, 0.5, 0.17, BLACK, 0.6);
         const f = prop(it.key);
         putSprite(g, f, f);
         break;
@@ -519,8 +705,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         const heavy = it.key === 'tool' || it.key === 'ash';
         const c: RGB = it.key === 'heart' ? HEARTC : it.key === 'oil' ? GOLD : it.key === 'ash' ? ASHC : TOOLC;
         if (!mirror) {
-          fx(g, FX.shadow, it.x, it.y, 0.2, 0.08, BLACK, 0.55);
-          fx(g, FX.pool, it.x, it.y - 0.2, 0.55, 0.55, c, 0.13 + 0.04 * bob);
+          under(FX.shadow, it.x, it.y, 0.2, 0.08, BLACK, 0.55);
+          under(FX.pool, it.x, it.y - 0.2, 0.55, 0.55, c, 0.13 + 0.04 * bob);
         }
         freshSprite(it.x, it.y);
         sp.lift = heavy ? 0 : 0.07 + 0.035 * bob;
@@ -533,21 +719,21 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         if (l.kind === 'moon') {
           if (!mirror) {
             const r = l.radius + 0.35;
-            fx(g, FX.pool, it.x, l.y + 0.5, r, r * 0.8, MOON, 0.12);
-            fx(g, FX.streak, it.x + 0.35, l.y - 0.7, 1.5, r * 0.55, MOON, 0.09, 0, 0, 1.95);
+            under(FX.pool, it.x, l.y + 0.5, r, r * 0.8, MOON, 0.12);
+            fx(FX.streak, it.x + 0.35, l.y - 0.7, 1.5, r * 0.55, MOON, 0.09, 0, 0, 1.95);
           }
         } else if (l.kind === 'sun') {
           freshSprite(it.x, it.y);
           putSprite(g, prop('sunDisc'), prop('sunDisc'));
-          fx(g, FX.pool, it.x, it.y - 0.05, 0.9, 0.6, pal.brazier, 0.35);
+          fx(FX.pool, it.x, it.y - 0.05, 0.9, 0.6, pal.brazier, 0.35);
         } else {
           freshSprite(it.x, it.y);
           const f = prop(l.kind);
           putSprite(g, f, f);
           if (l.kind === 'flare') {
-            flame(g, it.x + 0.18, it.y - 0.05, 0.2, FLARE, 1, it.seed, it.y);
+            flame(it.x + 0.18, it.y - 0.05, 0.2, FLARE, 1, it.seed, it.y);
             if (!scene.reducedMotion && Math.random() < 0.3) scene.fx.emit(it.x + 0.2, it.y - 0.1, FLARE_SPRAY);
-          } else flame(g, it.x, it.y - 0.29, 0.1, pal.brazier, 1, it.seed, it.y);
+          } else flame(it.x, it.y - 0.29, 0.1, pal.brazier, 1, it.seed, it.y);
         }
       }
     }
@@ -559,25 +745,44 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   const FLARE: RGB = [1.4, 0.95, 0.65];
   const FLARE_SPRAY = { count: 1, life: 0.5, size: 0.03, speed: 1.4, lift: 1.8, gravity: 5, color: [1.8, 1.2, 0.6] as const };
 
+  /** What will be struck, by tile. A live blow outranks a held one, and two blows on one tile are one mark. */
+  let threats = new Uint8Array(0);
+  let threatAt = new Float64Array(0);
+  const HOLLOW = 1;
+  const LIVE = 2;
+  function gatherThreats(s: GameState): void {
+    const { width: w, tiles } = s.floor;
+    if (threats.length !== tiles.length) { threats = new Uint8Array(tiles.length); threatAt = new Float64Array(tiles.length); }
+    threats.fill(0);
+    for (const a of scene.actors.values()) {
+      if (!a.wind) continue;
+      const v = a.held ? HOLLOW : LIVE;
+      for (const t of a.windTiles) {
+        const i = t.y * w + t.x;
+        if (v > (threats[i] ?? LIVE)) { threats[i] = v; threatAt[i] = a.windAt; }
+      }
+    }
+  }
+
   /** Flat things on the floor, below every figure. */
   function drawFloor(g: Gpu, s: GameState): void {
     const f = s.floor;
     freshSprite(f.stairs.x + 0.5, f.stairs.y + 0.5);
-    sp.flat = 1;
+    sp.flat = FLAT;
     sp.rr = sp.rg = sp.rb = 0;
     const st = prop(f.stairsOpen ? 'stairsOpen' : 'stairsClosed');
     putSprite(g, st, st);
     if (f.stairsOpen) {
       const q = 0.5 + 0.5 * Math.sin(time * 2);
-      fx(g, FX.pool, sp.x, sp.y, 1.15, 1.15, GOLD, 0.2 + 0.1 * q);
-      fx(g, FX.streak, sp.x, sp.y - 0.65, 0.95, 0.42, GOLD, 0.2 + 0.08 * q, 0, 0, Math.PI / 2);
+      under(FX.pool, sp.x, sp.y, 1.15, 1.15, GOLD, 0.2 + 0.1 * q);
+      under(FX.streak, sp.x, sp.y - 0.65, 0.95, 0.42, GOLD, 0.2 + 0.08 * q, 0, 0, Math.PI / 2);
     }
     for (const m of f.marks) {
       const x = m.x + 0.5;
       const y = m.y + 0.5;
       if (m.kind === 'grave') {
         freshSprite(x, y);
-        sp.flat = 1;
+        sp.flat = FLAT;
         sp.rr = sp.rg = sp.rb = 0;
         sp.glow = 0.8 + 0.5 * Math.sin(time * 1.5 + m.id);
         putSprite(g, prop('grave'), prop('grave'));
@@ -585,51 +790,66 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         for (let i = 0; i < 14; i++) {
           const a = hash2(m.id, i) * 6.283;
           const r = 0.12 + hash2(i, m.id) * 0.26;
-          fx(g, FX.chip, x + Math.cos(a) * r, y + Math.sin(a) * r, 0.045, 0.035, SALT, 0.9, 0, 0, a);
+          under(FX.chip, x + Math.cos(a) * r, y + Math.sin(a) * r, 0.045, 0.035, SALT, 0.9, 0, 0, a);
         }
-        fx(g, FX.ring, x, y, 0.44, 0.44, SALT, 0.7, 0.1, 0);
+        under(FX.ring, x, y, 0.44, 0.44, SALT, 0.7, 0.1, 0);
       }
     }
-    for (const d of f.darks) fx(g, FX.gloom, d.x + 0.5, d.y + 0.5, d.radius + 0.8, d.radius + 0.8, VIOLET, 1);
+    for (const d of f.darks) under(FX.gloom, d.x + 0.5, d.y + 0.5, d.radius + 0.8, d.radius + 0.8, VIOLET, 1);
     // Telegraphs: solid and clawed if the blow will land, hollow and broken while its owner is held.
-    for (const a of scene.actors.values()) {
-      if (!a.wind) continue;
-      const grow = 0.75 + 0.25 * outBack(clamp01((scene.now - a.windAt) / 160));
-      for (const v of a.windTiles) {
-        if (a.held) fx(g, FX.held, v.x + 0.5, v.y + 0.5, 0.5, 0.5, HELD, 0.85);
-        else fx(g, FX.strike, v.x + 0.5, v.y + 0.5, 0.5 * grow, 0.5 * grow, contrast ? RED_HC : RED, 0.95);
-      }
+    const w = f.width;
+    for (let i = 0; i < threats.length; i++) {
+      const t = threats[i]!;
+      if (!t) continue;
+      const grow = 0.75 + 0.25 * outBack(clamp01((scene.now - threatAt[i]!) / 160));
+      const x = (i % w) + 0.5;
+      const y = Math.floor(i / w) + 0.5;
+      if (t === HOLLOW) under(FX.held, x, y, 0.5, 0.5, HELD, 0.85);
+      else under(FX.strike, x, y, 0.5 * grow, 0.5 * grow, contrast ? RED_HC : RED, 0.95);
     }
   }
   const SALT: RGB = [0.75, 0.78, 0.85];
   const RED_HC: RGB = [2.2, 0.35, 0.1];
 
   /** Marks that must stay crisp: drawn after the lens, straight on to the screen. */
-  function drawHud(g: Gpu, s: GameState): void {
+  function drawHud(s: GameState): void {
     const live = s.phase === 'play';
     const o = live ? overlay : null;
     const pv = o?.preview?.ok ? o.preview : null;
     const unit = Math.max(1, 34 / layout.tile);
-    if (o?.targets) for (const v of o.targets) fx(g, FX.target, v.x + 0.5, v.y + 0.5, 0.47, 0.47, TARGET, 0.85);
+    // The floor mark can be stood on; its corners and teeth are repeated over everything so that it can always be read.
+    for (let i = 0; i < threats.length; i++) {
+      const t = threats[i]!;
+      if (t) fx(FX.rim, (i % s.floor.width) + 0.5, Math.floor(i / s.floor.width) + 0.5, 0.5, 0.5, t === HOLLOW ? HELD : contrast ? RED_HC : REDUI, t === HOLLOW ? 0.6 : 0.95, t === HOLLOW ? 1 : 0);
+    }
+    if (o?.targets) for (const v of o.targets) fx(FX.target, v.x + 0.5, v.y + 0.5, 0.47, 0.47, TARGET, 0.85);
     if (o?.path) for (let i = 0; i < o.path.length; i++) {
       const v = o.path[i]!;
       const end = i === o.path.length - 1;
-      fx(g, FX.step, v.x + 0.5, v.y + 0.5, end ? 0.13 : 0.085, end ? 0.13 : 0.085, PATH, 0.9);
+      fx(FX.step, v.x + 0.5, v.y + 0.5, end ? 0.13 : 0.085, end ? 0.13 : 0.085, PATH, 0.9);
     }
     if (pv) for (const v of pv.threatened) {
-      if (!alreadyThreatened(v)) fx(g, FX.bracket, v.x + 0.5, v.y + 0.5, 0.46, 0.46, WARN, 0.75 + 0.2 * Math.sin(time * 6));
+      if (threats[v.y * s.floor.width + v.x] !== LIVE) fx(FX.bracket, v.x + 0.5, v.y + 0.5, 0.46, 0.46, WARN, 0.75 + 0.2 * Math.sin(time * 6));
     }
-    if (o?.hover) fx(g, FX.bracket, o.hover.x + 0.5, o.hover.y + 0.5, 0.5, 0.5, WHITE, 0.95);
+    if (o?.hover) fx(FX.bracket, o.hover.x + 0.5, o.hover.y + 0.5, 0.5, 0.5, WHITE, 0.95);
     for (const a of scene.actors.values()) {
       const boss = isBoss(a.kind);
       const fr = framesOf(a.kind)[0]!;
       const head = boss ? (a.kind === 'drownedSun' ? 2.35 : 1.98) : a.kind === 'lurcher' ? 0.72 : a.kind === 'moth' ? 1.1 : 1.24;
       const x = a.x + 0.5;
       const y = a.y + FOOT;
+      // Marks wait until their owner has arrived.
+      if (boss && scene.arriving(a.id)) continue;
       if (a.maxHp > 1) {
         const n = a.maxHp;
-        const size = Math.min(0.085 * unit, (boss ? 1.9 : 0.95) / n / 2.1);
-        for (let i = 0; i < n; i++) fx(g, i < a.hp ? FX.pip : FX.pipEmpty, x + (i - (n - 1) / 2) * size * 2.05, y + 0.14, size, size * 1.15, a.stone > 0.5 ? PIP_STONE : PIP, 1);
+        // Never wider than the owner's tile: long lives wrap into two rows.
+        const cols = n > 6 ? Math.ceil(n / 2) : n;
+        const size = Math.min(0.085 * unit, 0.96 / cols / 2.05);
+        for (let i = 0; i < n; i++) {
+          const row = Math.floor(i / cols);
+          const wide = Math.min(cols, n - row * cols);
+          fx(i < a.hp ? FX.pip : FX.pipEmpty, x + ((i % cols) - (wide - 1) / 2) * size * 2.05, y + (n > 6 ? 0.07 : 0.14) + row * size * 2.2, size, size * 1.15, a.stone > 0.5 ? PIP_STONE : PIP, 1);
+        }
       }
       const top = Math.max(-0.02, y - Math.min(head, fr.foot) - 0.14);
       const g1 = 0.17 * unit;
@@ -638,23 +858,19 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         const free = pv.freed.includes(a.id);
         const hold = pv.frozen.includes(a.id);
         const bob = 0.03 * Math.sin(time * 5);
-        if (kill) fx(g, FX.skull, x, top + bob, g1 * 1.25, g1 * 1.25, GOLDUI, 1);
-        else if (free && a.held) fx(g, FX.eyeOpen, x, top + bob, g1 * 1.2, g1 * 1.2, REDUI, 1);
-        else if (hold && !a.held) fx(g, FX.eyeShut, x, top + bob, g1 * 1.2, g1 * 1.2, ICE, 1);
-        else if (free) fx(g, FX.eyeOpen, x, top, g1 * 0.8, g1 * 0.8, REDUI, 0.6);
-        else if (hold) fx(g, FX.eyeShut, x, top, g1 * 0.8, g1 * 0.8, ICE, 0.5);
-      } else if (a.wind && !a.held && live) fx(g, FX.warn, x, top, g1 * (1 + 0.08 * Math.sin(time * 8)), g1 * (1 + 0.08 * Math.sin(time * 8)), REDUI, 1);
+        if (kill) fx(FX.skull, x, top + bob, g1 * 1.25, g1 * 1.25, GOLDUI, 1);
+        else if (free && a.held) fx(FX.eyeOpen, x, top + bob, g1 * 1.2, g1 * 1.2, REDUI, 1);
+        else if (hold && !a.held) fx(FX.eyeShut, x, top + bob, g1 * 1.2, g1 * 1.2, ICE, 1);
+        else if (free) fx(FX.eyeOpen, x, top, g1 * 0.8, g1 * 0.8, REDUI, 0.6);
+        else if (hold) fx(FX.eyeShut, x, top, g1 * 0.8, g1 * 0.8, ICE, 0.5);
+      } else if (a.wind && !a.held && live) fx(FX.warn, x, top, g1 * (1 + 0.08 * Math.sin(time * 8)), g1 * (1 + 0.08 * Math.sin(time * 8)), REDUI, 1);
     }
     if (pv && pv.damage > 0) {
       const b = o?.hover && pv.verb === 'move' ? o.hover : s.player;
       const k = 0.24 * unit * (1 + 0.1 * Math.sin(time * 9));
-      fx(g, FX.skull, b.x + 0.5, b.y - 0.4, k, k, REDUI, 1);
+      fx(FX.skull, b.x + 0.5, b.y - 0.4, k, k, REDUI, 1);
     }
   }
-  const alreadyThreatened = (v: Vec): boolean => {
-    for (const a of scene.actors.values()) if (a.wind && !a.held) for (const t of a.windTiles) if (t.x === v.x && t.y === v.y) return true;
-    return false;
-  };
   const TARGET: RGB = [0.55, 0.9, 1];
   const PATH: RGB = [1, 0.85, 0.55];
   const WARN: RGB = [1, 0.45, 0.25];
@@ -713,10 +929,40 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.bindVertexArray(null);
   }
 
+  /** Fill every layer for this frame. Nothing here talks to the GPU. */
+  function layOut(g: Gpu, s: GameState): void {
+    const l = g.layers;
+    if (reflects(g)) {
+      mirror = true;
+      figureLayer = l.mirrored;
+      fxLayer = l.mirroredFx;
+      for (let i = 0; i < itemN; i++) drawItem(g, items[i]!, s);
+      mirror = false;
+    }
+    figureLayer = l.figures;
+    fxLayer = l.over;
+    drawFloor(g, s);
+    for (let i = 0; i < itemN; i++) drawItem(g, items[i]!, s);
+    for (const r of scene.rings) {
+      const t = clamp01((scene.now - r.at) / r.dur);
+      const e = outCubic(t) * r.r;
+      fx(FX.ring, r.x, r.y, e, e * 0.86, r.color, (1 - t) * 0.75, (0.05 + 0.1 * (1 - t)) / Math.max(1, e * 0.7), 0.6);
+    }
+    const sl = clamp01((scene.now - scene.slashAt) / 170);
+    if (sl > 0 && sl < 1) fx(FX.slash, scene.slash.x, scene.slash.y, 0.72, 0.72, SLASH, 1, sl, 0, scene.slash.a);
+    scene.fx.draw(g.layers.over);
+    drawShows();
+    fxLayer = l.marks;
+    drawHud(s);
+  }
+  const reflects = (g: Gpu): boolean => pal.water > 0 && quality === 'high' && g.reflect !== null;
+
   function draw(g: Gpu, s: GameState): void {
     pal = PALETTES[s.floor.stratum];
     gatherLights(s, pal);
     stage(s);
+    gatherThreats(s);
+    layOut(g, s);
     const sh = scene.shake * shakeScale;
     setView(Math.sin(time * 71) * sh * 0.075, Math.sin(time * 83 + 1) * sh * 0.075);
 
@@ -736,8 +982,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     bindTex(1, g.texMask);
     bindTex(2, g.texAlbedo);
     bindTex(3, g.texMaterial);
-    bindTex(4, g.texSprites);
-    bindTex(5, g.texGlow);
+    bindTex(4, g.sheet!.albedo);
+    bindTex(5, g.sheet!.emissive);
 
     const spr = g.sprite;
     gl.useProgram(spr.id);
@@ -754,24 +1000,20 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     // 2. Reflections, only where there is water to show them.
-    const wet = pal.water > 0 && quality === 'high' && g.reflect !== null;
+    const wet = reflects(g);
     if (wet) {
       bindTarget(g.reflect);
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.enable(gl.BLEND);
-      gl.useProgram(g.fx.id);
-      gl.uniform1f(g.fx.u('uMirror'), 1);
       gl.useProgram(spr.id);
       gl.uniform1f(spr.u('uMirror'), 1);
-      mirror = true;
-      for (let i = 0; i < itemN; i++) drawItem(g, items[i]!, s);
-      flushAll(g);
-      mirror = false;
-      gl.useProgram(g.fx.id);
-      gl.uniform1f(g.fx.u('uMirror'), 0);
-      gl.useProgram(spr.id);
+      g.layers.mirrored.flush();
       gl.uniform1f(spr.u('uMirror'), 0);
+      gl.useProgram(g.fx.id);
+      gl.uniform1f(g.fx.u('uMirror'), 1);
+      g.layers.mirroredFx.flush();
+      gl.uniform1f(g.fx.u('uMirror'), 0);
       gl.disable(gl.BLEND);
     }
 
@@ -785,6 +1027,9 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.uniform1i(b.u('uAlbedo'), 2);
     gl.uniform1i(b.u('uMaterial'), 3);
     gl.uniform1i(b.u('uReflect'), 6);
+    bindTex(7, g.texSurround);
+    gl.uniform1i(b.u('uSurround'), 7);
+    gl.uniform1f(b.u('uGlow'), scene.player.flame);
     gl.uniform2f(b.u('uTexel'), 1.2 / (s.floor.width * boardPx), 1.2 / (s.floor.height * boardPx));
     gl.uniform4f(b.u('uScreen'), g.main!.w, g.main!.h, 1 / g.main!.w, 1 / g.main!.h);
     gl.uniform1f(b.u('uPredict'), predictMix);
@@ -800,18 +1045,14 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
     // 4. Figures, back to front.
     gl.enable(gl.BLEND);
-    drawFloor(g, s);
-    for (let i = 0; i < itemN; i++) drawItem(g, items[i]!, s);
-    useFx(g);
-    for (const r of scene.rings) {
-      const t = clamp01((scene.now - r.at) / r.dur);
-      const e = outCubic(t) * r.r;
-      fx(g, FX.ring, r.x, r.y, e, e * 0.86, r.color, (1 - t) * 0.75, 0.05 + 0.1 * (1 - t), 0.6);
-    }
-    const sl = clamp01((scene.now - scene.slashAt) / 170);
-    if (sl > 0 && sl < 1) fx(g, FX.slash, scene.slash.x, scene.slash.y, 0.72, 0.72, SLASH, 1, sl, 0, scene.slash.a);
-    scene.fx.draw(g.effects);
-    flushAll(g);
+    gl.useProgram(spr.id);
+    g.layers.flat.flush();
+    gl.useProgram(g.fx.id);
+    g.layers.under.flush();
+    gl.useProgram(spr.id);
+    g.layers.figures.flush();
+    gl.useProgram(g.fx.id);
+    g.layers.over.flush();
     gl.disable(gl.BLEND);
 
     // 5. Bloom.
@@ -866,8 +1107,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.enable(gl.BLEND);
     gl.useProgram(g.fx.id);
     gl.uniform1f(g.fx.u('uHdr'), 1);
-    drawHud(g, s);
-    flushAll(g);
+    g.layers.marks.flush();
     gl.disable(gl.BLEND);
   }
   const SLASH: RGB = [1.1, 0.85, 0.55];
@@ -881,17 +1121,20 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     sizeDirty = true;
     scene.boardDirty = true;
     scene.maskDirty = true;
-    if (atlas) uploadAtlas(gpu, atlas);
+    staged = false;
+    shown = around = '';
+    clearFrames();
   };
   canvas.addEventListener('webglcontextlost', onLost);
   canvas.addEventListener('webglcontextrestored', onRestored);
   gpu = build();
 
   return {
-    reset(state) { scene.reset(state); relayout(); },
+    reset(state) { scene.reset(state); staged = false; relayout(); },
     apply(state: GameState, events: GameEvent[]) {
       const before = scene.state?.floor;
       scene.apply(state, events);
+      if (scene.boardDirty) staged = false;
       predictMix *= 0.25;
       if (before?.width !== state.floor.width || before.height !== state.floor.height) relayout();
     },
@@ -910,6 +1153,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           gl.deleteProgram(gpu.sprite.id);
           gpu.board = program(gl, BOARD_VS, defines() + BOARD_FS);
           gpu.sprite = program(gl, SPRITE_VS, defines() + SPRITE_FS);
+          gpu.board.finish();
+          gpu.sprite.finish();
         }
         sizeDirty = true;
         scene.boardDirty = true;
@@ -920,18 +1165,16 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       if (disposed) return;
       const dt = last < 0 ? 16 : Math.min(100, Math.max(0, timeMs - last));
       last = timeMs;
-      time += dt / 1000;
-      scene.update(dt);
       const s = scene.state;
       if (!s || !gpu || gl.isContextLost()) return;
+      if (layout.scrolls) relayout();
+      ensureTargets(gpu);
+      // The last picture stays up, and the clock waits, until the new one can be drawn whole.
+      if (!ensureSheet(gpu, s) || !ensureBoard(gpu, s)) return;
+      time += dt / 1000;
+      scene.update(dt);
       const on = overlay?.preview?.ok && s.phase === 'play' ? 1 : 0;
       predictMix += (on - predictMix) * Math.min(1, dt * 0.016);
-      if (layout.scrolls) relayout();
-      const hadAtlas = atlas;
-      ensureTargets(gpu);
-      ensureAtlas(gpu);
-      if (hadAtlas !== atlas) clearFrames();
-      ensureBoard(gpu);
       uploadMask(gpu);
       draw(gpu, s);
     },
@@ -956,14 +1199,14 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         freeTargets(g);
         freeTarget(gl, g.shadowRt);
         for (const p of [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final]) gl.deleteProgram(p.id);
-        for (const t of [g.texAlbedo, g.texMaterial, g.texMask, g.texGrid, g.texSprites, g.texGlow]) gl.deleteTexture(t);
-        g.sprites.dispose();
-        g.effects.dispose();
+        for (const t of [g.texAlbedo, g.texMaterial, g.texMask, g.texGrid, g.texSurround]) gl.deleteTexture(t);
+        g.sheet?.dispose();
+        g.next?.dispose();
+        for (const b of Object.values(g.layers) as QuadBatch[]) b.dispose();
         gl.deleteVertexArray(g.tri);
         gl.deleteBuffer(g.triBuf);
       }
       gpu = null;
-      atlas = null;
     },
   };
 }

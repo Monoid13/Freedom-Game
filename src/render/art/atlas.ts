@@ -9,12 +9,6 @@ import { PROPS, type PropId, drawProp } from './props';
 /** World-space frame of a cell, in tiles. The foot point sits at (w/2, foot) from the top left. */
 export interface Frame { u: number; v: number; du: number; dv: number; w: number; h: number; foot: number }
 
-export interface Atlas {
-  albedo: HTMLCanvasElement;
-  emissive: HTMLCanvasElement;
-  frames: Map<string, Frame>;
-}
-
 const SMALL = { units: 190, foot: 158, px: 256 };
 const BIG = { units: 340, foot: 268, px: 416 };
 const SHEET_W = 4096;
@@ -23,16 +17,18 @@ export const creatureKey = (kind: EnemyKind, pose: Pose, stone: boolean): string
 export const bearerKey = (l: LanternId, view: View, open: boolean): string => `${l}:${view}:${open ? 'o' : 'c'}`;
 
 const KINDS = Object.keys(CREATURES) as EnemyKind[];
-/** One creature on its own canvas pair, for scenes that do not need the whole sheet. */
-export function paintCreature(kind: EnemyKind, pose: Pose, stone: boolean, px: number): { albedo: HTMLCanvasElement; emissive: HTMLCanvasElement; w: number; foot: number } {
+/** One creature on its own canvas pair, for scenes that do not need the whole sheet. harden() turns the painting to stone in place. */
+export function paintCreature(kind: EnemyKind, pose: Pose, px: number): { albedo: HTMLCanvasElement; emissive: HTMLCanvasElement; w: number; foot: number; harden(): void } {
   const spec = isBoss(kind) ? BIG : SMALL;
-  const a = makeCanvas(px, px);
-  const e = makeCanvas(px, px);
+  const a = makeCanvas(px, px, true);
+  const e = makeCanvas(px, px, true);
   const k = px / spec.units;
   for (const c of [a.ctx, e.ctx]) c.setTransform(k, 0, 0, k, px / 2, spec.foot * k);
   CREATURES[kind](new Ink(a.ctx, e.ctx), pose === 'windup');
-  if (stone) petrify(a.ctx, px, k, spec.foot, kind.length * 7 + 3);
-  return { albedo: a.canvas, emissive: e.canvas, w: spec.units / 100, foot: spec.foot / 100 };
+  return {
+    albedo: a.canvas, emissive: e.canvas, w: spec.units / 100, foot: spec.foot / 100,
+    harden: () => petrify(a.ctx, px, k, spec.foot, kind.length * 7 + 3),
+  };
 }
 
 const LANTERN_IDS = Object.keys(BEARERS) as LanternId[];
@@ -58,7 +54,11 @@ function cells(): Cell[] {
   return out.sort((a, b) => Number(b.big) - Number(a.big));
 }
 
-export function buildAtlas(scale: number): Atlas {
+export interface Slot { cell: Cell; x: number; y: number; px: number; frame: Frame }
+export interface Plan { scale: number; w: number; h: number; slots: Map<string, Slot> }
+
+/** Where every sprite goes on the sheet, without painting any of them. */
+export function planSheet(scale: number): Plan {
   const list = cells();
   const W = Math.round(SHEET_W * scale);
   // Shelf packing: two cell sizes, so rows never waste more than their tail.
@@ -74,29 +74,37 @@ export function buildAtlas(scale: number): Atlas {
     return at;
   });
   const H = y + row;
-  const albedo = makeCanvas(W, H);
-  const emissive = makeCanvas(W, H);
-  const frames = new Map<string, Frame>();
+  const slots = new Map<string, Slot>();
   list.forEach((cell, i) => {
     const at = pos[i]!;
     const spec = cell.big ? BIG : SMALL;
-    const k = at.px / spec.units;
-    // Paint each cell on its own scratch so clips and composite modes cannot leak into neighbours.
-    const a = makeCanvas(at.px, at.px);
-    const e = makeCanvas(at.px, at.px);
-    const foot = cell.flat ? spec.units / 2 : spec.foot;
-    for (const c of [a.ctx, e.ctx]) c.setTransform(k, 0, 0, k, at.px / 2, foot * k);
-    cell.draw(new Ink(a.ctx, e.ctx));
-    if (cell.stone) petrify(a.ctx, at.px, k, foot, cell.stone);
-    albedo.ctx.drawImage(a.canvas, at.x, at.y);
-    if (!cell.stone) emissive.ctx.drawImage(e.canvas, at.x, at.y);
-    // Half a texel in, so mip levels and filtering stay inside the cell.
-    frames.set(cell.key, {
-      u: (at.x + 0.5) / W, v: (at.y + 0.5) / H, du: (at.px - 1) / W, dv: (at.px - 1) / H,
-      w: spec.units / 100, h: spec.units / 100, foot: foot / 100,
+    slots.set(cell.key, {
+      cell, ...at,
+      // Half a texel in, so mip levels and filtering stay inside the cell.
+      frame: {
+        u: (at.x + 0.5) / W, v: (at.y + 0.5) / H, du: (at.px - 1) / W, dv: (at.px - 1) / H,
+        w: spec.units / 100, h: spec.units / 100, foot: footOf(cell) / 100,
+      },
     });
   });
-  return { albedo: albedo.canvas, emissive: emissive.canvas, frames };
+  return { scale, w: W, h: H, slots };
+}
+
+const footOf = (c: Cell): number => (c.flat ? SMALL.units / 2 : c.big ? BIG.foot : SMALL.foot);
+
+/** emissive is null for stone, which gives off nothing. */
+export interface Painted { albedo: HTMLCanvasElement; emissive: HTMLCanvasElement | null }
+
+/** Each cell is painted on its own canvas pair, so clips and composite modes cannot leak into neighbours. */
+export function paintCell({ cell, px }: Slot): Painted {
+  const k = px / (cell.big ? BIG : SMALL).units;
+  const foot = footOf(cell);
+  const a = makeCanvas(px, px);
+  const e = makeCanvas(px, px);
+  for (const c of [a.ctx, e.ctx]) c.setTransform(k, 0, 0, k, px / 2, foot * k);
+  cell.draw(new Ink(a.ctx, e.ctx));
+  if (cell.stone) petrify(a.ctx, px, k, foot, cell.stone);
+  return { albedo: a.canvas, emissive: cell.stone ? null : e.canvas };
 }
 
 /** Recolour a finished drawing as weathered stone: keep its values and ink, lose its life. */

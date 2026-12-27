@@ -15,8 +15,13 @@ export interface Layout {
 
 /** Tall sprites need air above the first row. */
 export const HEADROOM = 0.3;
-/** The outer wall ring may run off a small screen by this much of a tile per side. */
-const BLEED = 0.42;
+/**
+ * How much of the outer wall ring may run off the screen, in tiles per side: a little when tiles are big anyway, most
+ * of it when they are small. Nothing ever stands there, and a wall can be told from its inner coping alone.
+ */
+const BLEED = { roomy: 0.42, tight: 0.8, bottom: 0.7 } as const;
+/** Tiles smaller than `from` start to trade wall for size. */
+const TIGHT = { from: 52, full: 44 } as const;
 const MAX_TILE = 128;
 const MIN_TILE = 27;
 
@@ -29,7 +34,12 @@ export function computeLayout(
   const availW = Math.max(40, cssW - insets.left - insets.right);
   const availH = Math.max(40, cssH - insets.top - insets.bottom);
   const top = HEADROOM - 0.1;
-  const fit = Math.min(availW / (cols - BLEED * 2), availH / (rows - BLEED + top), MAX_TILE);
+  const fitAt = (side: number, bottom: number): number => Math.min(availW / (cols - side * 2), availH / (rows - bottom + top), MAX_TILE);
+  const roomy = fitAt(BLEED.roomy, BLEED.roomy);
+  const k = Math.min(1, Math.max(0, (TIGHT.from - roomy) / (TIGHT.from - TIGHT.full)));
+  const side = BLEED.roomy + (BLEED.tight - BLEED.roomy) * k;
+  const bottom = BLEED.roomy + (BLEED.bottom - BLEED.roomy) * k;
+  const fit = fitAt(side, bottom);
   // Whole device pixels keep the tile grid from shimmering.
   const tile = Math.max(1, Math.floor(Math.max(fit, MIN_TILE) * dpr) / dpr);
   // lo..hi is the world span that has to be visible on this axis.
@@ -39,8 +49,8 @@ export function computeLayout(
     const centred = start + avail / 2 - at * tile;
     return Math.min(start - lo * tile, Math.max(start + avail - hi * tile, centred));
   };
-  const x = axis(insets.left, availW, BLEED, cols - BLEED, focus.x);
-  const y = axis(insets.top, availH, -top, rows - BLEED, focus.y);
+  const x = axis(insets.left, availW, side, cols - side, focus.x);
+  const y = axis(insets.top, availH, -top, rows - bottom, focus.y);
   const snap = (v: number): number => Math.round(v * dpr) / dpr;
   return { tile, x: snap(x), y: snap(y), cols, rows, scrolls: fit < MIN_TILE };
 }

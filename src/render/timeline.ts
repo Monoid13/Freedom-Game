@@ -1,12 +1,23 @@
-import type { GameEvent } from '../core/index';
+import type { GameEvent, Vec } from '../core/index';
 
 /** One event placed in time. `at` is when it starts, `dur` how long its main motion takes, both in ms. */
 export interface Cue { at: number; dur: number; ev: GameEvent }
+
+/**
+ * Bosses arrive, change and end in sequences longer than a turn. None of them holds up input: they play beside the
+ * game, and an entrance is cut short as soon as the player acts. Picture and sound both read these, in ms.
+ */
+export const BOSS = { enterAfter: 450, enter: 1700, emerge: 460, change: 1300, death: 2300, blast: 0.46 } as const;
 
 /** Hard ceiling for a turn. */
 export const TURN_MS = 340;
 const IMPACT = 60;
 const ENEMY_START = 110;
+
+export const tilesBetween = (a: Vec, b: Vec): number => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+/** Shoved creatures slide until something stops them. Long slides run faster, so that every one fits the turn. */
+export const slideMs = (tiles: number): number => (tiles ? Math.min(230, 90 + (tiles - 1) * 26) : 55);
+const SHOVE_AT = 20;
 
 /**
  * Lay a turn's events out in time. The player's deed leads, creatures answer together,
@@ -18,6 +29,7 @@ export function schedule(events: readonly GameEvent[]): Cue[] {
   let effect = 0; // when the latest blow lands
   let enemies = false;
   let started = 0;
+  let enemyStart = ENEMY_START;
   const steps = new Map<number, number>();
   for (const ev of events) if (ev.type === 'enemyMove') steps.set(ev.id, (steps.get(ev.id) ?? 0) + 1);
   const put = (at: number, dur: number, ev: GameEvent): void => {
@@ -29,7 +41,7 @@ export function schedule(events: readonly GameEvent[]): Cue[] {
     enemies = true;
     let t = freeAt.get(id);
     if (t === undefined) {
-      t = ENEMY_START + Math.min(36, started * 6);
+      t = enemyStart + Math.min(36, started * 6);
       started++;
     }
     return t;
@@ -45,8 +57,10 @@ export function schedule(events: readonly GameEvent[]): Cue[] {
         effect = IMPACT;
         break;
       case 'shove':
-        put(20, 110, ev);
-        effect = ev.result === 'moved' || ev.result === 'pit' ? 110 : 75;
+        effect = SHOVE_AT + slideMs(tilesBetween(ev.from, ev.to));
+        put(SHOVE_AT, effect - SHOVE_AT, ev);
+        // Whoever answers waits for the crash, near enough.
+        enemyStart = Math.max(ENEMY_START, effect - 50);
         break;
       case 'enemyFrozen': case 'enemyFreed':
         put(enemies ? 230 : 70, 200, ev);
