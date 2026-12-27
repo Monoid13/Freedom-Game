@@ -116,12 +116,12 @@ export const STATION_DATA: Station[] = [
   {
     title: 'Its Own Night', epigraph: 'It carries the dark to those the moon would keep.', goal: 'kill', par: 10, dir: 1,
     art: `
-      #######
-      #....H#
-      #.....#
-      #e....#
-      #SH...#
-      #######`,
+      ######
+      #o..H#
+      #...o#
+      #e...#
+      #SH.o#
+      ######`,
   },
   {
     title: 'Behind the Choir', epigraph: 'What the beam holds, it also hides behind.', goal: 'kill', par: 10, dir: 1,

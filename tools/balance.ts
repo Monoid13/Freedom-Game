@@ -53,6 +53,7 @@ function report(bot: BotName, logs: RunLog[]): void {
     const mine = logs.filter((l) => l.lantern === lantern), w = mine.filter((l) => l.won).length, p = w / mine.length;
     return { lantern, runs: mine.length, won: pct(w, mine.length), 'plus/minus': `${(196 * Math.sqrt((p * (1 - p)) / mine.length)).toFixed(0)}`, 'mean floor': mean(mine.map((l) => l.floor)).toFixed(1), turns: Math.round(mean(mine.map((l) => l.turns))) };
   }));
+  if (wins) console.log(`endings at dusk: ${logs.filter((l) => l.won && l.shades >= 3).length}/${wins}`);
   const killers: Record<string, number> = {}, hurt: Record<string, number> = {}, dead = logs.filter((l) => !l.won);
   for (const l of dead) killers[l.killedBy ?? 'none'] = (killers[l.killedBy ?? 'none'] ?? 0) + 1;
   for (const l of logs) for (const f of l.floors) for (const [k, n] of Object.entries(f.hurtBy)) hurt[k] = (hurt[k] ?? 0) + n;

@@ -39,7 +39,7 @@ export const STATION_IDEAS: Idea[][] = [
   ['lure', 'turn'], // The Narrow Vestry
   ['betrayal'], // Wide Swing
   ['tool', 'pit'], // The Chain
-  ['crash'], // Its Own Night
+  ['rest', 'crash'], // Its Own Night
   ['rest', 'light'], // Behind the Choir
   ['snuffed'], // Let It Work
   ['lure', 'turn'], // Ember Watch
