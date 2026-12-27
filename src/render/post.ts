@@ -95,6 +95,9 @@ export class Post {
     gl.uniform3f(final.u('uShadowTint'), ...o.shadow);
     gl.uniform3f(final.u('uLightTint'), ...o.light);
     quad();
+    // The next frame is drawn into `main`: it must not still be bound for reading.
+    this.bind(1, null);
+    this.bind(0, null);
   }
 
   private free(): void {

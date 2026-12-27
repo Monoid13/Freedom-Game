@@ -406,6 +406,9 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   };
 
   let pal: StratumPalette = PALETTES.cloister;
+  /** 0..1: how near the Gathering is, and how near death. */
+  let dread = 0;
+  let pain = 0;
   /** Tint of the room's cold light. */
   let air: RGB = [1, 1, 1];
 
@@ -1112,10 +1115,13 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.uniform1f(fin.u('uBloomAmt'), 0.34);
     gl.uniform1f(fin.u('uTime'), scene.reducedMotion ? 0 : time);
     gl.uniform1f(fin.u('uGrain'), quality === 'high' ? 0.03 : 0.018);
-    gl.uniform1f(fin.u('uVignette'), 0.38);
+    gl.uniform1f(fin.u('uVignette'), 0.38 + 0.3 * dread);
     gl.uniform1f(fin.u('uFade'), 1);
     const fl = scene.reducedMotion ? 0 : scene.flash * 0.5;
-    gl.uniform3f(fin.u('uFlash'), scene.flashColor[0] * fl, scene.flashColor[1] * fl, scene.flashColor[2] * fl);
+    // One heart left: a slow double beat at the edges, where it covers nothing.
+    const beat = (time % 1.5) / 1.5;
+    const throb = pain * (scene.reducedMotion ? 0.5 : Math.exp(-(((beat - 0.12) / 0.07) ** 2)) + 0.6 * Math.exp(-(((beat - 0.33) / 0.09) ** 2)) + 0.15);
+    gl.uniform3f(fin.u('uFlash'), scene.flashColor[0] * fl + 0.075 * throb, scene.flashColor[1] * fl + 0.004 * throb, scene.flashColor[2] * fl + 0.006 * throb);
     gl.uniform3fv(fin.u('uShadowTint'), pal.gradeShadow as unknown as number[]);
     gl.uniform3fv(fin.u('uLightTint'), pal.gradeLight as unknown as number[]);
     quad(g);
@@ -1192,6 +1198,11 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       scene.update(dt);
       const on = overlay?.preview?.ok && s.phase === 'play' ? 1 : 0;
       predictMix += (on - predictMix) * Math.min(1, dt * 0.016);
+      // The dark leans in during the last turns before the Gathering.
+      const near = s.phase === 'play' && s.floor.gatherIn <= 3 ? (4 - Math.max(1, s.floor.gatherIn)) / 3 : 0;
+      const hurt = s.phase === 'play' && s.player.hp === 1 ? 1 : 0;
+      dread += (near - dread) * Math.min(1, dt * 0.004);
+      pain += (hurt - pain) * Math.min(1, dt * 0.004);
       uploadMask(gpu);
       draw(gpu, s);
     },

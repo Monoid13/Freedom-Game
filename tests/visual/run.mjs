@@ -275,6 +275,28 @@ const tests = {
     }
   },
 
+  /** Title and endings draw frame after frame without a complaint from the driver, and are not black. */
+  async scenes() {
+    for (const scene of ['title', 'dawn', 'dusk']) {
+      const { page, problems } = await bench(`page=title&low=1&scene=${scene}&from=3`, { width: 480, height: 300 });
+      const light = await page.evaluate(() => {
+        const canvas = document.querySelector('canvas');
+        // The canvas gets its size once everything is painted.
+        for (let i = 0; canvas.width === 300; i++) window.r.frame(i / 1000);
+        for (let i = 1; i < 7; i++) window.r.frame(i * 50);
+        const gl = canvas.getContext('webgl2');
+        const px = new Uint8Array(canvas.width * canvas.height * 4);
+        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        return px.reduce((n, v, i) => (i % 4 === 3 ? n : n + v), 0) / ((px.length * 3) / 4);
+      });
+      await page.waitForTimeout(100);
+      await page.close();
+      console.log(`    ${scene}: mean level ${light.toFixed(0)} of 255`);
+      assert(problems.length === 0, problems.slice(0, 2).join('\n'));
+      assert(light > 12, 'the scene is black');
+    }
+  },
+
   /** After the GPU is taken away and given back, the same picture returns. */
   async recovery() {
     const { page, problems } = await bench('still=1', { width: 480, height: 400 });

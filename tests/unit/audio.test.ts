@@ -46,6 +46,24 @@ describe.each(scenes)('music for %s', (scene) => {
     }
   });
 
+  it('has a form: whole sections, rests, and no two bars worn out', () => {
+    for (const part of score.form) { expect(part.chords).toHaveLength(8); expect(part.song).toHaveLength(4); }
+    const list = bars(scene, score.form.length * 8);
+    const cells = Array.from({ length: list.length / 2 }, (_, i) => JSON.stringify([list[i * 2]!, list[i * 2 + 1]!].map((b) => b.melody.map((m) => [m.step, m.midi]))));
+    const sung = cells.filter((c) => c !== '[[],[]]');
+    for (const c of sung) expect(sung.filter((x) => x === c).length).toBeLessThanOrEqual(2);
+    for (let i = 1; i < cells.length; i++) if (cells[i] !== '[[],[]]') expect(cells[i]).not.toBe(cells[i - 1]);
+  });
+
+  it('lets no held note rub against its chord', () => {
+    const list = bars(scene);
+    for (const [i, b] of list.entries()) for (const [k, m] of b.melody.entries()) {
+      const next = b.melody[k + 1]?.step ?? STEPS + (list[i + 1]?.melody[0]?.step ?? STEPS);
+      if (next - m.step < 3) continue;
+      for (const n of b.chord) expect([1, 11]).not.toContain(Math.abs(n - m.midi) % 12);
+    }
+  });
+
   it('only gains layers as intensity rises', () => {
     for (const id of Object.keys(score.layers) as (keyof typeof score.layers)[]) {
       expect(layerLevel(score, id, 1)).toBeGreaterThan(0);

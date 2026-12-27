@@ -256,6 +256,14 @@ async function measure(seconds: number, fill: (m: Mixer) => void, volumes = { ma
 }
 lab.fix = fixture;
 lab.audio = {
+  /** Mono samples of whatever `fill` plays, for scripts that analyse. */
+  pcm: async (seconds: number, fill: (m: Mixer) => void): Promise<Float32Array> => {
+    const ctx = new OfflineAudioContext(1, seconds * 44100, 44100);
+    const m = new Mixer(ctx);
+    m.setVolumes({ master: 0.8, music: 0.7, sfx: 0.85 }, false);
+    fill(m);
+    return (await ctx.startRendering()).getChannelData(0);
+  },
   sounds: Object.keys(SOUNDS), scenes: Object.keys(SCORES),
   sound: (id: SoundId, count = 1) => measure(/(Rise|Descend|Death|mourn)/.test(id) || id === 'death' || id === 'victory' || id === 'toll' ? 10 : 6, (m) => m.play(id, 0.05, 0, count)),
   music: (scene: MusicScene, level: number, seconds = 40) => measure(seconds, (m) => m.piece(scene, 0, level).run(seconds, 0)),

@@ -116,7 +116,7 @@ export const SCORES: Record<MusicScene, Score> = {
       part([0, 0, 5, 4, 0, 3, 5, 4], FULL, 'grind', 'air', 'grind', ['echo', 2]),
       part([0, 5, 3, 4, 0, 5, 3, 4], VOICES, ['theme', 0], 'climb', ['theme', 2], 'air'),
       part([3, 3, 0, 0, 5, 5, 4, 4], THIN, 'spiral', 'rest', ['spiral', 2], 'air'),
-      part([0, 0, 0, 0, 3, 0, 4, 4], { ...FULL, pad: 0, choir: 0.7 }, 'rest', 'grind', 'fall', 'answer'),
+      part([0, 0, 0, 0, 3, 0, 4, 4], { ...FULL, pad: 0, choir: 0.7 }, 'rest', ['grind', 2], 'fall', 'answer'),
     ],
     layers: { drone: [0, 0.9], choir: [0, 1], pulse: [0, 0.95], drum: [0, 1], gong: [0.3, 0.8], bell: [0.45, 0.75], pad: [0.2, 0.55] },
   },
@@ -212,7 +212,7 @@ export function planBar(score: Score, index: number, previous: readonly number[]
     for (const [i, [at, deg]] of notes.entries()) {
       if (at >> 3 !== (local & 1)) continue;
       const step = at & 7;
-      const held = (notes[i + 1]?.[0] ?? 16) - at >= 3;
+      const held = (notes[i + 1]?.[0] ?? 24) - at >= 3;
       // A note that is held, or falls on the bar, belongs to the harmony. Quick ones may pass through.
       const raw = deg + shift;
       const target = step === 0 || (held && grates(score, raw, d)) ? nearestChordDegree(raw, d) : raw;
