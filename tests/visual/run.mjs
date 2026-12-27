@@ -1,27 +1,25 @@
 /**
  * What the picture must never do, measured on the real renderer in Chromium (software GL).
- *   node tests/visual/run.mjs [filter]
+ *   node tests/visual/run.mjs [--quick] [filter]
+ * --quick looks at a fixed sample of the cases and at shorter runs, for use after every change. The full run is for
+ * the end of a piece of work.
  */
-import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
-import { createServer } from 'vite';
+import { join } from 'node:path';
+import { launch, root, serve } from './browser.mjs';
 
-const require = createRequire(import.meta.url);
-const load = () => {
-  try { return require('playwright'); } catch { return require(join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'playwright')); }
-};
-const { chromium } = load();
-const root = resolve(import.meta.dirname, '../..');
 const shots = join(root, 'artifacts/visual');
 mkdirSync(shots, { recursive: true });
-const filter = process.argv[2] ?? '';
+const quick = process.argv.includes('--quick');
+const filter = process.argv.slice(2).find((a) => !a.startsWith('-')) ?? '';
+/** Every how many cases one is looked at. A prime, so that the sample cuts across every way of listing them. */
+const STRIDE = quick ? 29 : 1;
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const percent = (v) => `${Math.round(v * 100)}%`;
 
 let browser;
 let url;
+const began = performance.now();
 
 /** Runs in the page before anything else: how many GL objects are alive, and what each frame asks for. */
 function countObjects() {
@@ -90,12 +88,14 @@ async function bench(query, { width = 640, height = 560, dpr = 1, init } = {}) {
 const SMALL = ['husk', 'lurcher', 'moth', 'cantor', 'brute', 'eclipse', 'snuffer', 'wraith'];
 const BOSSES = ['sexton', 'saintA', 'saintB', 'drownedSun'];
 const LEAST = 0.7;
+/** Turns between two weighings in the search for leaks. */
+const TURNS = quick ? 40 : 500;
 
 const tests = {
   /** Every figure behind (or inside) every tall thing keeps at least 70% of its silhouette. */
   async occlusion() {
     const { page, problems } = await bench('still=1', { width: 360, height: 320 });
-    const rows = await page.evaluate(({ small, bosses }) => {
+    const rows = await page.evaluate(({ small, bosses, stride }) => {
       const { room, visible } = window;
       const foe = (id, kind, x, y, wind) => ({ id, kind, x, y, hp: 1, maxHp: 1, dir: 1, data: {}, windup: wind ? { tiles: [], damage: 1 } : null });
       const board = (who, wind, dress) => {
@@ -107,7 +107,8 @@ const tests = {
       };
       const tile = (s, x, y, t) => { s.floor.tiles[y * 9 + x] = t; };
       const out = [];
-      const test = (who, wind, name, dress) => out.push({ who: who + (wind ? ' striking' : ''), name, v: visible(board(who, wind, dress), board(who, wind), who === 'player' ? 0 : 100) });
+      let n = 0;
+      const test = (who, wind, name, dress) => n++ % stride || out.push({ who: who + (wind ? ' striking' : ''), name, v: visible(board(who, wind, dress), board(who, wind), who === 'player' ? 0 : 100) });
       for (const who of ['player', ...small, ...bosses]) for (const wind of who === 'player' ? [false] : [false, true]) {
         for (const p of ['pillar', 'glass', 'shrine']) test(who, wind, `behind ${p}`, (s) => tile(s, 4, 4, p));
         for (const lit of [false, true]) test(who, wind, `behind brazier${lit ? ' lit' : ''}`, (s) => { tile(s, 4, 4, 'brazier'); s.floor.braziers.push({ id: 7, x: 4, y: 4, lit }); });
@@ -122,7 +123,7 @@ const tests = {
         near('north-east of', -1, 1);
       }
       return out;
-    }, { small: SMALL, bosses: BOSSES });
+    }, { small: SMALL, bosses: BOSSES, stride: STRIDE });
     await page.close();
     rows.sort((a, b) => a.v - b.v);
     for (const r of rows.slice(0, 12)) console.log(`    ${percent(r.v).padStart(4)}  ${r.who} ${r.name}`);
@@ -134,7 +135,7 @@ const tests = {
   /** A struck tile keeps its frame however many things crowd it. */
   async telegraphs() {
     const { page, problems } = await bench('still=1', { width: 360, height: 320 });
-    const rows = await page.evaluate(({ small, bosses }) => {
+    const rows = await page.evaluate(({ small, bosses, stride }) => {
       const { room, settle, pixels, r } = window;
       const foe = (id, kind, x, y, tiles) => ({ id, kind, x, y, hp: 3, maxHp: 3, dir: 1, data: {}, windup: tiles ? { tiles, damage: 1 } : null });
       const hot = (s) => {
@@ -162,12 +163,14 @@ const tests = {
       const bare = hot(board());
       const total = bare.filter(Boolean).length;
       const out = [];
+      let n = 0;
       for (const on of ['player', null, ...small]) for (const south of [null, 'brazier', 'brute', ...bosses]) for (const side of [null, 'husk', 'lurcher', 'brute', 'saintB']) {
+        if (n++ % stride) continue;
         const h = hot(crowd(on, south, side, side === 'husk'));
         out.push({ name: `${on ?? 'pickup'} on it, ${south ?? 'nothing'} in front, ${side ?? 'nobody'} beside`, v: h.filter((x, i) => x && bare[i]).length / total });
       }
       return out;
-    }, { small: SMALL, bosses: BOSSES });
+    }, { small: SMALL, bosses: BOSSES, stride: STRIDE });
     await page.close();
     rows.sort((a, b) => a.v - b.v);
     for (const r of rows.slice(0, 6)) console.log(`    ${percent(r.v).padStart(4)}  ${r.name}`);
@@ -188,18 +191,18 @@ const tests = {
     // Let every sprite be painted first: that growth is meant.
     await page.evaluate(() => { let t = 1e6; window.tick = (n) => { for (let i = 0; i < n; i++) window.r.frame(t += 60); }; for (let i = 0; i < 200; i++) { window.tick(1); } });
     const marks = [];
-    for (let block = 0; block <= 5; block++) {
+    for (let block = 0; block <= (quick ? 1 : 5); block++) {
       if (block) await page.evaluate((b) => { for (let i = 0; i < 10; i++) { window.setState(window.fix(['cloister', 'cistern', 'undersun'][i % 3], ['hooded', 'votive', 'janus', 'bullseye'][i % 4], `f${b}-${i}`)); window.tick(4); } }, block);
       marks.push(await weigh());
       line(`${block * 10} floors`, marks.at(-1));
     }
     const turns = [];
     let seed = 7;
-    for (let block = 0; block <= 6; block++) {
-      if (block) seed = await page.evaluate((n0) => {
+    for (let block = 0; block <= (quick ? 2 : 6); block++) {
+      if (block) seed = await page.evaluate(([n0, count]) => {
         let n = n0;
         const { legalActions, act, tick, setState, fix } = window;
-        for (let i = 0; i < 500; i++) {
+        for (let i = 0; i < count; i++) {
           n = (n * 16807) % 2147483647;
           const l = window.s.phase === 'play' ? legalActions(window.s).filter((a) => a.type !== 'choose') : [];
           if (!l.length) { setState(fix(['cloister', 'cistern', 'undersun'][n % 3], 'hooded', `t${n}`)); tick(3); continue; }
@@ -207,24 +210,25 @@ const tests = {
           tick(2);
         }
         return n;
-      }, seed);
+      }, [seed, TURNS]);
       turns.push(await weigh());
-      line(`${block * 500} turns`, turns.at(-1));
+      line(`${block * TURNS} turns`, turns.at(-1));
     }
     await page.close();
     assert(problems.length === 0, problems.join('\n'));
     // The heap settles once every kind of floor and turn has been seen and compiled.
-    for (const [run, from] of [[marks, 1], [turns, 3]]) {
+    for (const [run, from] of quick ? [[marks, 0], [turns, 0]] : [[marks, 1], [turns, 3]]) {
       const a = run[from];
       const b = run.at(-1);
       for (const k of Object.keys(a.gl)) assert(b.gl[k] <= a.gl[k], `${k} grew from ${a.gl[k]} to ${b.gl[k]}`);
-      assert(b.mb - a.mb < 0.5, `heap grew from ${a.mb.toFixed(2)} to ${b.mb.toFixed(2)} MB`);
+      assert(b.mb - a.mb < (quick ? 1.5 : 0.5), `heap grew from ${a.mb.toFixed(2)} to ${b.mb.toFixed(2)} MB`);
     }
   },
 
   /** No frame blocks the page for long while things are painted, and a frame of play asks little of the driver. */
   async budget() {
-    for (const [name, query, view] of [['title', 'page=title', { width: 1366, height: 768 }], ['first floor', 'raw=1', { width: 1366, height: 768 }], ['phone', 'raw=1&low=1', { width: 390, height: 844, dpr: 2 }]]) {
+    const pages = [['title', 'page=title', { width: 1366, height: 768 }], ['first floor', 'raw=1', { width: 1366, height: 768 }], ['phone', 'raw=1&low=1', { width: 390, height: 844, dpr: 2 }]];
+    for (const [name, query, view] of quick ? pages.slice(1, 2) : pages) {
       const { page, problems } = await bench(query, { ...view, init: countObjects });
       // The machine may be busy with other things, so a cold start gets three chances to show its own speed.
       const coldStart = (p) => p.evaluate(async () => {
@@ -233,8 +237,10 @@ const tests = {
         for (let i = 0; i < 60; i++) { const a = performance.now(); window.r.frame(t += 16); worst = Math.max(worst, performance.now() - a); await new Promise((k) => setTimeout(k)); }
         return worst;
       });
+      // The title uploads pictures as large as the window, which software GL does slowly. A quick check is run on busy machines.
+      const limit = quick || name === 'title' ? 90 : 50;
       const tries = [await coldStart(page)];
-      while (Math.min(...tries) >= 50 && tries.length < 3) { const again = await bench(query, view); tries.push(await coldStart(again.page)); await again.page.close(); }
+      while (Math.min(...tries) >= limit && tries.length < (quick ? 2 : 3)) { const again = await bench(query, view); tries.push(await coldStart(again.page)); await again.page.close(); }
       const slow = Math.min(...tries);
       console.log(`    ${name}: longest frame script ${tries.map((v) => v.toFixed(1)).join(', ')} ms`);
       if (name !== 'title') {
@@ -254,14 +260,13 @@ const tests = {
       }
       await page.close();
       assert(problems.length === 0, problems.join('\n'));
-      // The title uploads pictures as large as the window, which software GL does slowly.
-      assert(slow < (name === 'title' ? 90 : 50), 'a frame blocked the page for too long');
+      assert(slow < limit, 'a frame blocked the page for too long');
     }
   },
 
   /** Texture reads per pixel of the lit board, the dearest shader, counted by the shader itself. */
   async cost() {
-    for (const low of ['', '&low=1']) for (const st of ['cloister', 'cistern', 'undersun']) {
+    for (const low of quick ? [''] : ['', '&low=1']) for (const st of quick ? ['cistern'] : ['cloister', 'cistern', 'undersun']) {
       const { page } = await bench(`still=1&s=${st}${low}&patch=${encodeURIComponent('s.floor.braziers.forEach(b=>{b.lit=true})')}`, { width: 900, height: 700, init: countReads });
       const v = await page.evaluate(() => { let t = 0; for (let i = 0; i < 24; i++) window.r.frame(t += 100); return window.reads; });
       console.log(`    ${st}${low ? ' low' : ''}: mean ${v.mean.toFixed(1)}, dearest ${v.max}, of which outside the board ${v.edge.toFixed(1)}`);
@@ -296,10 +301,9 @@ const tests = {
   },
 };
 
-const server = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false, watch: null } });
-await server.listen();
-url = server.resolvedUrls.local[0];
-browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });
+const server = await serve();
+url = server.url;
+browser = await launch();
 let failed = 0;
 for (const [name, run] of Object.entries(tests)) {
   if (!name.includes(filter)) continue;
@@ -307,6 +311,7 @@ for (const [name, run] of Object.entries(tests)) {
   console.log(name);
   try { await run(); console.log(`  ok ${((performance.now() - t) / 1000).toFixed(1)}s`); } catch (e) { failed++; console.log(`  FAILED ${e.message}`); }
 }
+console.log(`${quick ? 'quick check' : 'full check'}: ${((performance.now() - began) / 1000).toFixed(0)}s${failed ? `, ${failed} failed` : ''}`);
 await browser.close();
 await server.close();
 process.exit(failed ? 1 : 0);
