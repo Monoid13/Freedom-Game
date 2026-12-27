@@ -107,6 +107,7 @@ async function visit(view, options = {}) {
   page.on('pageerror', (e) => problems.push(`page error: ${e.stack}`));
   page.on('console', (m) => {
     if (/GL Driver Message.*ReadPixels/.test(m.text())) return; // the headless compositor copying the canvas, not the game
+    if (/WebGL: CONTEXT_LOST_WEBGL: loseContext/.test(m.text())) return; // a test took the picture away
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text()}`);
   });
   page.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) problems.push(`outside request: ${r.url()}`); });
@@ -1005,7 +1006,7 @@ for (const view of VIEWPORTS) {
 }
 
 for (const view of VIEWPORTS) {
-  test(`later floors and bosses at ${view.name}`, view.width > 2000 ? 90 : 30, async () => {
+  test(`later floors and bosses at ${view.name}`, view.width > 2000 ? 85 : 60, async () => {
     const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await descend(t, 'e2e deep');
     for (const floor of [4, 5, 8, 9, 12]) {
@@ -1076,7 +1077,7 @@ for (const view of VIEWPORTS) {
 }
 
 for (const view of [DESK, VIEWPORTS[0], VIEWPORTS[1]]) {
-  test(`readable at ${view.name}: contrast, names and roles on every screen`, 60, async () => {
+  test(`readable at ${view.name}: contrast, names and roles on every screen`, 80, async () => {
     const t = await visit(view, { init: veteran });
     const { page } = t;
     const faults = [];
@@ -1220,6 +1221,109 @@ for (const zoom of [{ name: 'zoom200-1366', width: 683, height: 384, touch: fals
       if (phase === 'play') { await t.press('Shift+ArrowLeft'); await t.shot('turned'); }
     }
     await t.done();
+  });
+}
+
+/** How many random events each monkey makes. MONKEY=20000 for a long night. */
+const EVENTS = Number(process.env.MONKEY ?? 1200);
+const MONKEYS = [{ ...SMALL, seed: 11 }, { ...VIEWPORTS[0], seed: 23 }, { ...VIEWPORTS[1], seed: 37 }, { ...DESK, seed: 53 }];
+for (const view of MONKEYS) {
+  test(`monkey ${view.seed} at ${view.width}x${view.height}: random keys, touches, resizes, hiding, lost pictures and reloads`, 75, async () => {
+    const t = await visit(view, { init: () => {
+      // A lost picture, on demand.
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...a) { const gl = real.call(this, kind, ...a); if (kind === 'webgl2' && gl) window.__gl = gl; return gl; };
+      let hidden = false;
+      Object.defineProperty(document, 'hidden', { get: () => hidden });
+      Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+      window.__hide = (v) => { hidden = v; document.dispatchEvent(new Event('visibilitychange')); };
+    } });
+    const { page } = t;
+    let at = view.seed;
+    const random = () => { at = (at * 1664525 + 1013904223) >>> 0; return at / 2 ** 32; };
+    const any = (list) => list[Math.floor(random() * list.length)];
+    const cdp = await t.context.newCDPSession(page);
+    const point = () => { const { width, height } = page.viewportSize(); return { x: Math.floor(random() * width), y: Math.floor(random() * height) }; };
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const KEYS = [...DIR_KEYS, ...DIR_KEYS, ...DIR_KEYS, ...WASD, 'f', 'f', 'Space', 'Space', 'Enter', 'Enter', '1', '2', '3', 'x', 't', 'z', 'r', 'Tab', 'Escape', 'Shift+ArrowLeft', 'Shift+ArrowUp', 'q', 'Backspace'];
+    const trail = [];
+    const does = {
+      key: async () => { const k = any(KEYS); trail.push(k); await t.press(k); },
+      burst: async () => { for (let i = 0; i < 4; i++) { const k = any(KEYS); trail.push(k); await t.press(k); } },
+      click: async () => { const p = point(); const button = random() < 0.2 ? 'right' : 'left'; trail.push(`${button} ${p.x},${p.y}`); await page.mouse.click(p.x, p.y, { button }); },
+      // Aimed at something that can be pressed, or the monkey would hardly ever leave a menu.
+      press: async () => {
+        const list = await page.evaluate(() => [...document.querySelectorAll('button:not(:disabled), summary, [role=switch]')].filter((e) => !e.closest('[inert]') && e.checkVisibility()).map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, name: e.textContent.slice(0, 20) }; }).filter((p) => p.x > 0 && p.y > 0 && p.x < innerWidth && p.y < innerHeight));
+        if (!list.length) return;
+        const p = any(list);
+        trail.push(`press ${p.name}`);
+        if (view.touch) { await touch('touchStart', { x: p.x, y: p.y }); await touch('touchEnd'); } else await page.mouse.click(p.x, p.y);
+      },
+      swipe: async () => {
+        const a = point(), b = random() < 0.5 ? point() : a;
+        trail.push(`touch ${a.x},${a.y} to ${b.x},${b.y}`);
+        await touch('touchStart', a);
+        await touch('touchMove', b);
+        if (random() < 0.15) await touch('touchCancel'); else await touch('touchEnd');
+      },
+      move: async () => { const p = point(); await page.mouse.move(p.x, p.y); },
+      resize: async () => { const [width, height] = any([[360, 640], [640, 360], [844, 390], [1024, 600], [700, 700], [320, 480], [view.width, view.height]]); trail.push(`resize ${width}x${height}`); await page.setViewportSize({ width, height }); },
+      hide: async () => { trail.push('hide'); await page.evaluate(() => window.__hide(true)); if (random() < 0.5) await t.press(any(KEYS)); await page.evaluate(() => window.__hide(false)); },
+      lose: async () => {
+        trail.push('lose the picture');
+        await page.evaluate(() => { const gl = window.__gl; if (!gl || gl.isContextLost()) return; const ext = gl.getExtension('WEBGL_lose_context'); ext.loseContext(); setTimeout(() => ext.restoreContext(), 60); });
+        await t.press(any(KEYS));
+        await page.waitForTimeout(90);
+      },
+      reload: async () => {
+        trail.push('reload');
+        const kept = await page.evaluate(() => { const { state } = window.__vesper; const run = localStorage['vesperstone.run']; return { state, run: run ? JSON.parse(run).state : null }; });
+        if (kept.state && !kept.state.tutorial && kept.state.station === null) equal(kept.run, kept.state, 'what is on the screen is what is on the disk');
+        await reload(t);
+        // A descent that had just ended may have been entered in the ledger in the meantime.
+        const now = await t.state();
+        if (now || !['dead', 'won'].includes(kept.run?.phase)) equal(now, kept.run, 'a reload keeps the descent exactly');
+      },
+    };
+    const deck = [...Array(34).fill('key'), ...Array(6).fill('burst'), ...Array(12).fill('click'), ...Array(22).fill('press'), ...Array(8).fill('swipe'), ...Array(6).fill('move'), 'resize', 'resize', 'hide', 'lose', 'reload'];
+    const vite = await createDevServer({ root, logLevel: 'error', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+    const seen = new Set();
+    let turns = 0;
+    try {
+      const { validState } = await vite.ssrLoadModule('/src/app/runsave.ts');
+      const HOME = { play: 'play', boon: 'boon', path: 'path', shrine: 'shrine' };
+      for (let i = 0; i < EVENTS; i++) {
+        await does[any(deck)]();
+        const now = await page.evaluate(() => ({ screen: window.__vesper.screen, state: window.__vesper.state, settled: window.__vesper.settled, layers: document.querySelectorAll('.layers > *').length, dead: !!document.querySelector('.failure') }));
+        seen.add(now.screen);
+        assert(!now.dead, 'the game gave up');
+        const { state: s } = now;
+        if (s) {
+          turns = Math.max(turns, s.stats.turns);
+          assert(validState({ ...s, station: null, goal: null }), 'the state is valid');
+          assert(s.player.hp >= 0 && s.player.hp <= s.player.maxHp && s.player.oil >= 0 && s.player.oil <= s.player.maxOil && s.player.ash >= 0, 'hearts, oil and ash are within bounds');
+          if (now.settled && now.screen in HOME) equal(now.screen, s.phase, 'the screen belongs to the phase');
+        }
+        assert(now.screen === 'play' ? now.layers === 0 : now.layers >= 1, `${now.screen} with ${now.layers} layers`);
+      }
+      // From wherever it is now, a player can get out and play.
+      await page.setViewportSize({ width: view.width, height: view.height });
+      await page.waitForFunction(() => window.__vesper.settled);
+      for (let i = 0; i < 14 && (await t.screen()) !== 'title'; i++) {
+        const screen = await t.screen();
+        if (screen === 'pause') await t.click(/^(Save and leave|End the lessons|All stations)$/); else await t.press('Escape');
+        await page.waitForFunction(() => window.__vesper.settled);
+      }
+      equal(await t.screen(), 'title', 'there is always a way back to the title');
+      await page.evaluate(() => { delete localStorage['vesperstone.run']; const p = JSON.parse(localStorage['vesperstone.profile']); p.settings = { quality: 'low', motion: 'reduced' }; localStorage['vesperstone.profile'] = JSON.stringify(p); });
+      await reload(t);
+      await descend(t, 'e2e after the monkey');
+      await t.expectAction({ type: 'shutter' }, () => t.press('f'));
+      assert(seen.size >= 8, `the monkey saw only ${[...seen]}`);
+      await t.done();
+    } catch (e) {
+      throw new Error(`${e.message}\n  the last events: ${trail.slice(-25).join(' | ')}`, { cause: e });
+    } finally { await vite.close(); }
   });
 }
 

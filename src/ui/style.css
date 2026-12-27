@@ -25,7 +25,7 @@
   --panel: #000; --ink-2: #000; --sheet: #000; --bone: #fff; --dim: #e6e0d2; --faint: #cbc3b2; --line: #cdbd97; --line-2: #8c8063;
   --flame: #ffc766; --cold: #c4e4f7; --blood: #ff8f78; --moss: #d3ef9e;
 }
-html { font-size: calc(clamp(13.5px, 0.35vw + 0.75vh + 4.6px, 25px) * var(--scale)); height: 100%; background: var(--ink); -webkit-text-size-adjust: 100%; }
+html { font-size: calc(clamp(13.5px, 0.35vw + 0.75vh + 4.6px, 25px) * var(--scale)); height: 100%; overscroll-behavior: none; background: var(--ink); -webkit-text-size-adjust: 100%; }
 body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--bone); font: 400 1rem/1.42 var(--serif); font-variant-numeric: lining-nums; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }

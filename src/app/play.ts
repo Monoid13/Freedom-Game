@@ -211,7 +211,7 @@ export class Play {
       this.shadeAt = null;
       this.hud.banner(SHADE.title, SHADE.text, `${this.state.shades} of 3`);
     }
-    if (this.stage.busy) return;
+    if (this.stage.busy || !this.host.playing()) return;
     if (this.pendingPhase) { if (now >= this.lookUntil) this.leaveBoard(); return; }
     if (this.queued) { const a = this.queued; this.queued = null; this.perform(a); } else if (this.walk) this.stride();
   }
@@ -229,8 +229,9 @@ export class Play {
   // ------------------------------------------------------------ intents
 
   intent(i: Intent): void {
-    if (i.type === 'menu') { this.stopWalk(); this.host.pause(); return; }
+    // Before the menu: nothing may open over a board that is about to be left.
     if (this.pendingPhase) { this.lookUntil = 0; return; }
+    if (i.type === 'menu') { this.pause(); return; }
     if (!this.session.run) return;
     const { player } = this.state;
     if (this.walk && i.type !== 'back') this.stopWalk();
@@ -258,10 +259,13 @@ export class Play {
         break;
       case 'back':
         if (this.armed || this.aim || this.lookAt || this.turning) { this.armed = null; this.aim = null; this.lookAt = null; this.turning = false; this.refresh(); }
-        else this.host.pause();
+        else this.pause();
         break;
     }
   }
+
+  /** Whatever was still waiting to be done is forgotten: it must not happen behind the menu, nor long after it. */
+  private pause(): void { this.queued = null; this.stopWalk(); this.host.pause(); }
 
   private direction(dir: Dir, turn: boolean): void {
     const s = this.state;
