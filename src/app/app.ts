@@ -1,6 +1,6 @@
 /** The conductor: owns the screen stack and wires session, board, stage, sound and devices together. */
 import { createAudio, type GameAudio, type MusicScene } from '../audio/index';
-import { previewAction, threatenedTiles } from '../core/index';
+import { previewAction, RELICS, threatenedTiles } from '../core/index';
 import type { Action, GameState, LanternId, Vec } from '../core/index';
 import { moveFocus } from '../ui/dom';
 import { createHud, type Hud, type HudCommand } from '../ui/hud';
@@ -8,6 +8,7 @@ import { deathLine } from '../ui/story';
 import * as views from '../ui/views';
 import { cleanSeed, dailyLantern, dailySeed, hash, randomSeed, utcDay } from './daily';
 import { topVigil } from './deeds';
+import { CURSED_HINT } from './hints';
 import { keyIntent, PadReader, type Intent } from './input';
 import { Play } from './play';
 import { WAIT } from './point';
@@ -112,7 +113,9 @@ export class App {
     document.documentElement.dataset.screen = screen;
     this.hud.root.hidden = !inRun;
     this.hud.root.inert = screen !== 'play';
-    if (inRun) this.stage.showBoard(this.state); else this.stage.showTitle();
+    const ending = screen === 'summary' ? this.outcome?.record.ending : null;
+    if (ending) this.stage.showEnding(ending); else if (inRun) this.stage.showBoard(this.state); else this.stage.showTitle();
+    document.documentElement.dataset.ending = ending ?? '';
     if (screen === 'play') this.hud.board.focus({ preventScroll: true });
     else this.mount(screen);
     this.music();
@@ -312,8 +315,11 @@ export class App {
 
   private choice(): HTMLElement {
     const s = this.state!;
+    const { hinted, settings } = this.session.profile;
+    const warn = settings.hints && !hinted.includes(CURSED_HINT.id) && s.offers.some((o) => RELICS[o.id]?.rarity === 'cursed');
+    if (warn) this.session.save({ hinted: [...hinted, CURSED_HINT.id] });
     return views.choiceView({
-      state: s, inscription: s.phase === 'boon' ? this.session.carving() : null, decline: s.phase === 'boon' && !s.offers.some((o) => o.cost) ? 'Gives 2 ash' : '',
+      state: s, hint: warn ? CURSED_HINT.text : null, inscription: s.phase === 'boon' ? this.session.carving() : null, decline: s.phase === 'boon' && !s.offers.some((o) => o.cost) ? 'Gives 2 ash' : '',
       describe: (o) => views.offerText(o, s),
       canTake: (o) => o.cost <= s.player.ash,
       choose: (index) => this.audio.ui(this.play.commit({ type: 'choose', index }) ? 'boon' : 'deny'),
@@ -410,7 +416,7 @@ export class App {
   private music(): void {
     const s = this.state;
     let scene: MusicScene = 'title';
-    if (base(this.stack) === 'summary' && this.outcome) scene = this.outcome.record.won ? 'won' : 'dead';
+    if (base(this.stack) === 'summary' && this.outcome) scene = this.outcome.record.won ? (this.outcome.record.ending === 'dusk' ? 'dusk' : 'won') : 'dead';
     else if (s && IN_RUN.includes(base(this.stack))) scene = s.floor.boss ? 'boss' : s.floor.stratum;
     let intensity = 0;
     if (s && scene !== 'title' && s.phase === 'play') {

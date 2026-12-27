@@ -480,3 +480,34 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .keycap { min-width: 6.4rem; min-height: 44px; padding: 0 0.7rem; border: 1px solid var(--line); background: var(--panel); }
 .keycap.listening { border-color: var(--flame); color: var(--flame-2); }
 :is([data-layout='tall']) .keys { grid-template-columns: 1fr auto; }
+
+/* a word about something new */
+.tip { position: absolute; z-index: 1; left: 50%; bottom: 0.9rem; transform: translateX(-50%); width: min(92vw, 30rem); display: grid; grid-template-columns: auto 1fr; gap: 0.7rem; align-items: center; text-align: left; padding: 0.55rem 0.9rem; min-height: 44px; background: rgb(10 9 13 / 0.93); border-left: 2px solid var(--flame); font-size: 0.95rem; line-height: 1.32; animation: appear 0.4s; }
+.tip .icon { width: 1.8rem; height: 1.8rem; color: var(--flame); }
+.hint.first { max-width: 34rem; margin: 0.8rem auto 0; text-align: center; color: var(--flame-2); }
+[data-layout='tall'] .tip { position: relative; grid-area: board; align-self: start; justify-self: center; left: auto; bottom: auto; transform: none; width: calc(100% - 1rem); font-size: 0.9rem; padding: 0.4rem 0.7rem; }
+[data-layout='short'] .tip { bottom: 0.4rem; width: min(100vw - 25rem, 25rem); font-size: 0.85rem; padding: 0.3rem 0.7rem; }
+
+/* upright, the banner belongs to the band of windows above the board */
+[data-layout='tall'] .banner { position: relative; grid-area: board; align-self: start; justify-self: center; left: auto; top: auto; transform: none; width: 100%; padding: 0.5rem 1rem 0.9rem; background: linear-gradient(rgb(6 5 9 / 0.86) 75%, transparent); }
+[data-layout='tall'] .banner h2 { font-size: 1.45rem; }
+[data-layout='tall'] .banner .epigraph { margin-top: 0.15rem; font-size: 0.92rem; }
+
+/* the endings: the picture first, then the words beside or below it */
+.summary.won { background: none; }
+.summary.won .sheet { background: rgb(10 9 13 / 0.9); animation: appear 1.2s 1.6s both; }
+.still .summary.won .sheet { animation-delay: 0s !important; }
+.summary.won { --sheet: rgb(10 9 13); }
+:is([data-layout='wide'], [data-layout='short']) .summary.won { justify-items: start; padding-left: calc(var(--safe-l) + min(4vw, 4rem)); }
+:is([data-layout='wide'], [data-layout='short']) .summary.won .sheet { margin: auto 0; width: min(54vw, 40rem); }
+[data-layout='tall'] .summary.won { align-items: end; }
+[data-layout='tall'] .summary.won .sheet { margin: 0 auto; max-height: 62%; }
+[data-layout='tall'] .summary .row { flex-wrap: nowrap; gap: 0.4rem; margin-top: 0.4rem; }
+[data-layout='tall'] .summary .row .btn { min-width: 0; flex: 1 1 auto; padding: 0.3rem 0.5rem; font-size: 0.95rem; }
+[data-layout='tall'] .ending p { font-size: 1rem; }
+
+/* the smallest screens keep the motto on one line, clear of the window */
+[data-layout='tall'] .title-block .rule { display: none; }
+[data-layout='tall'] .screen.title { padding-top: calc(var(--safe-t) + 0.9rem); }
+[data-layout='tall'] .motto { font-size: min(0.98rem, 3.5vw); margin-top: 0.2rem; }
+.hud:has(.redo:not([hidden])) .hearts { display: none; }

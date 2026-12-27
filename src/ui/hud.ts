@@ -30,6 +30,7 @@ export interface Hud {
   keys(choice: KeyChoice): void;
   banner(title: string, text: string, kicker: string): void;
   hideBanner(): void;
+  hint(h: { icon: string; text: string } | null): void;
 }
 
 const TONE_ICON: Record<Phrase['tone'], string> = { calm: 'dot', good: 'sword', held: 'held', free: 'free', bad: 'heart' };
@@ -126,12 +127,13 @@ export function createHud(command: (c: HudCommand) => void): Hud {
 
   const board = h('div', { class: 'board', tabindex: 0, role: 'application', 'aria-roledescription': 'game board', 'aria-label': 'Board' });
   const bannerEl = h('div', { class: 'banner', hidden: true });
+  const tipEl = h('button', { type: 'button', class: 'tip', hidden: true, title: 'Click to put this away', onclick: () => { tipEl.hidden = true; board.focus({ preventScroll: true }); } });
   const root = h('div', { class: 'hud' }, board,
     h('div', { class: 'rail left' },
       h('div', { class: 'place' }, floorNo, floorName, omen),
       h('div', { class: 'vitals' }, hearts, oil, h('div', { class: 'stats' }, count, fires, bell, ash), lampText),
       boss, relics, tutor),
-    h('div', { class: 'rail right' }, fc, cardEl, logEl, dock), bannerEl, live);
+    h('div', { class: 'rail right' }, fc, cardEl, logEl, dock), tipEl, bannerEl, live);
 
   let relicKey = '';
   let omenKey = '';
@@ -325,6 +327,10 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       bannerEl.classList.add('show');
     },
     hideBanner() { bannerEl.hidden = true; },
+    hint(it) {
+      tipEl.hidden = !it;
+      if (it) fill(tipEl, icon(it.icon), h('span', {}, it.text));
+    },
   };
   return api;
 }

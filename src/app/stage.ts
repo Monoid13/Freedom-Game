@@ -7,10 +7,13 @@ import type { Settings } from './profile';
 const FADE_MS = 2200;
 const FADE_FRAMES = 45;
 
+type Picture = 'title' | 'dawn' | 'dusk';
+
 export class Stage {
   private canvas: HTMLCanvasElement | null = null;
   private board: Renderer | null = null;
-  private title: TitleScene | null = null;
+  /** A full picture instead of the board: the title or one of the endings. */
+  private picture: { kind: Picture; scene: TitleScene | null } | null = null;
   /** Set once this device has shown it cannot draw at full detail. */
   private slow = false;
   private ticks = 0;
@@ -39,19 +42,22 @@ export class Stage {
     this.layout();
   }
 
-  showTitle(): void {
-    if (!this.title) {
+  showTitle(): void { this.show('title'); }
+  showEnding(kind: 'dawn' | 'dusk'): void { this.show(kind); }
+
+  private show(kind: Picture): void {
+    if (this.picture?.kind !== kind) {
       this.clear();
-      this.title = this.make((c) => createTitleScene(c, { reducedMotion: this.reduced, quality: this.quality }));
+      this.picture = { kind, scene: this.make((c) => createTitleScene(c, { reducedMotion: this.reduced, quality: this.quality, scene: kind })) };
     }
     this.layout();
   }
 
   private clear(): void {
     this.board?.dispose();
-    this.title?.dispose();
+    this.picture?.scene?.dispose();
     this.board = null;
-    this.title = null;
+    this.picture = null;
     this.canvas?.remove();
     this.canvas = null;
     this.cool();
@@ -120,7 +126,7 @@ export class Stage {
     el.classList.toggle('touch', this.touch);
     el.classList.toggle('with-pad', pad === 'show' || (pad === 'auto' && this.touch));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.title?.resize(w, h, dpr);
+    this.picture?.scene?.resize(w, h, dpr);
     this.ticks = -1; // the resized canvas is blank: draw on the very next frame
     if (!this.board) return;
     const box = this.frame.getBoundingClientRect();
@@ -155,9 +161,9 @@ export class Stage {
     this.ticks++;
     const { fresh } = this;
     // Behind an open dialog the scene is only a backdrop: draw it now and then.
-    if (covered && !fresh && !this.busy && this.ticks % (this.title ? 20 : 4)) return;
+    if (covered && !fresh && !this.busy && this.ticks % (this.picture?.kind === 'title' ? 20 : 4)) return;
     // The title is a picture that moves a little. It need not cost a small device its battery.
-    if (this.title && (fresh || this.ticks % (this.reduced ? 20 : this.quality === 'low' ? 2 : 1) === 0)) this.title.frame(now);
+    if (this.picture && (fresh || this.ticks % (this.reduced ? 20 : this.quality === 'low' ? 2 : 1) === 0)) this.picture.scene?.frame(now);
     this.board?.frame(now);
   }
 }

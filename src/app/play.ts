@@ -5,6 +5,7 @@ import type { Action, Dir, GameEvent, GameState, Vec } from '../core/index';
 import type { Hud } from '../ui/hud';
 import { BOSS_LINES, SHADE, STRATA } from '../ui/story';
 import { tally } from './deeds';
+import { nextHint } from './hints';
 import type { Intent } from './input';
 import { actionFor, describe, ifYouWait, meaning, moveAim, toolAction, towards, WAIT, type Aim } from './point';
 import type { Session } from './session';
@@ -14,6 +15,8 @@ import { interrupted, planWalk, safeStep } from './walk';
 
 /** How long the last blow of a descent is left on the screen. Any input cuts it short. */
 const LAST_LOOK = { won: 2100, dead: 700 } as const;
+
+const HINT_ACTIONS = 8;
 
 /** What the board needs from the app around it. */
 export interface PlayHost {
@@ -44,6 +47,8 @@ export class Play {
   private pendingPhase = false;
   /** The board stays up until then, though the phase has already changed. */
   private lookUntil = 0;
+  /** Actions left before the hint on screen goes away by itself. */
+  private hintLeft = 0;
 
   constructor(private session: Session, private hud: Hud, private stage: Stage, private audio: GameAudio, private host: PlayHost) {}
 
@@ -63,6 +68,24 @@ export class Play {
     this.hover = null;
     this.hud.hideBanner();
     this.hud.card(null, false);
+    this.dropHint();
+  }
+
+  // ------------------------------------------------------------ hints
+
+  private dropHint(): void { this.hintLeft = 0; this.hud.hint(null); }
+  /** After an action: let the present hint run out, then see whether there is something new to say. */
+  private hint(newFloor: boolean): void {
+    if (this.hintLeft && (newFloor || !--this.hintLeft)) this.dropHint();
+    const { profile } = this.session;
+    // The floor's own banner comes first.
+    if (this.hintLeft || newFloor || !profile.settings.hints) return;
+    const h = nextHint(this.state, profile.hinted);
+    if (!h) return;
+    this.session.save({ hinted: [...profile.hinted, h.id] });
+    this.hintLeft = HINT_ACTIONS;
+    this.hud.hint(h);
+    this.hud.announce(h.text);
   }
 
   // ------------------------------------------------------------ turns
@@ -150,6 +173,7 @@ export class Play {
     if (state.phase !== before.phase) this.changePhase(before);
     else if (['boon', 'path', 'shrine'].includes(state.phase)) this.host.chooseAgain();
     this.refresh();
+    if (session.run && state.phase === 'play') this.hint(newFloor); else this.dropHint();
     if (state.player.tools.length !== before.player.tools.length || state.player.relics.length !== before.player.relics.length || newFloor) this.stage.layout();
     if (newFloor && state.phase === 'play') this.floorBanner();
     else if (state.shades > before.shades && state.phase === 'play') hud.banner(SHADE.title, SHADE.text, `${state.shades} of 3`);

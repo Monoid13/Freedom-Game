@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { DEEDS, deedFor, lockedIds, news, tally, topVigil } from '../../src/app/deeds';
 import { cleanSeed, dailyLantern, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
-import { keyIntent, PadReader, swipe } from '../../src/app/input';
+import { HINTS, nextHint } from '../../src/app/hints';
+import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type KeyChoice } from '../../src/app/input';
 import { defaultProfile, loadProfile, PROFILE_KEY, readProfile, recordRun, saveProfile, type RunRecord } from '../../src/app/profile';
 import { loadRun, RUN_KEY, RUN_VERSION, saveRun, validState, type Run } from '../../src/app/runsave';
 import { back, canGo, go, open, top, type Screen, type Stack } from '../../src/app/screens';
@@ -9,9 +10,10 @@ import { memoryStore, openStore } from '../../src/app/storage';
 import { actionFor, meaning } from '../../src/app/point';
 import { bellHurried, forecast, narrate, readEnemy, readTile, same } from '../../src/app/telling';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
-import { ENEMIES, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, type EnemyKind, type GameState } from '../../src/core/index';
+import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, step, TOOLS, type EnemyKind, type GameState } from '../../src/core/index';
 import { hasIcon } from '../../src/ui/icons';
 import '../../src/ui/icons-things';
+import { playRun } from '../../tools/bots';
 import { deathLine, INSCRIPTIONS, nextInscription } from '../../src/ui/story';
 
 const start = (seed = 'test'): GameState => newRun({ seed, lantern: 'hooded' }).state;
@@ -328,6 +330,43 @@ describe('walking', () => {
         if (r.events.some((e) => e.type === 'playerHurt' || e.type === 'enemyWindup')) expect(interrupted(s, r.events, r.state)).toBeTruthy();
       }
     }
+  });
+});
+
+describe('hints', () => {
+  test('each is given once, for something that is there, and has a drawing', () => {
+    const given: string[] = [];
+    for (const seed of ['h1', 'h2', 'h3']) {
+      playRun('lookahead', 'hooded', seed, 0, { depth: 2, width: 3 }, (_before, _action, s) => {
+        const h = nextHint(s, given);
+        if (!h) return;
+        expect(given).not.toContain(h.id);
+        expect(h.when(s)).toBe(true);
+        given.push(h.id);
+      });
+    }
+    expect(given.length).toBeGreaterThan(5);
+    for (const h of HINTS) expect(hasIcon(h.icon), h.icon).toBe(true);
+  });
+  test('lessons and stations are left alone', () => {
+    expect(nextHint(newRun({ seed: 'x', lantern: 'hooded', tutorial: true }).state, [])).toBeNull();
+    expect(nextHint(newStation(2).state, [])).toBeNull();
+  });
+});
+
+describe('keys', () => {
+  test('swapping keeps every command on exactly one key', () => {
+    let keys: KeyChoice = {};
+    keys = bind(keys, 'shutter', { code: 'Space', label: 'Space' });
+    keys = bind(keys, 'undo', { code: 'KeyW', label: 'W' });
+    expect(keyIntent({ code: 'Space', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }, keys)).toEqual({ type: 'shutter' });
+    expect(new Set(COMMAND_IDS.map((id) => keyFor(keys, id).code)).size).toBe(COMMAND_IDS.length);
+    expect(readKeys(JSON.parse(JSON.stringify(keys)))).toEqual(keys);
+  });
+  test('a stored choice that would lose a command is refused', () => {
+    expect(readKeys({ shutter: { code: 'Space', label: 'Space' } })).toEqual({});
+    expect(readKeys({ shutter: { code: 'Escape', label: 'Esc' } })).toEqual({});
+    expect(readKeys('no')).toEqual({});
   });
 });
 

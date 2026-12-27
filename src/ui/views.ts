@@ -168,7 +168,7 @@ export function offerText(o: Offer, s: GameState): OfferText {
 }
 
 export function choiceView(o: {
-  state: GameState; inscription: Inscription | null; describe: (offer: Offer) => OfferText; decline: string; canTake: (offer: Offer) => boolean;
+  state: GameState; inscription: Inscription | null; hint: string | null; describe: (offer: Offer) => OfferText; decline: string; canTake: (offer: Offer) => boolean;
   choose: (index: number) => void;
 }): HTMLElement {
   const { state } = o;
@@ -192,6 +192,7 @@ export function choiceView(o: {
         t.flavour ? h('em', {}, t.flavour) : null,
         offer.cost ? h('span', { class: 'cost' }, icon('ash'), `${offer.cost} ash${can ? '' : ', too dear'}`) : null);
     })),
+    o.hint ? h('p', { class: 'hint first' }, o.hint) : null,
     kind === 'path' ? null : h('div', { class: 'row' }, button(kind === 'shrine' ? 'Leave' : state.offers.some((x) => x.cost) ? 'Go on' : 'Take nothing', () => o.choose(-1), '', o.decline || undefined)),
     o.inscription ? carving(o.inscription) : null,
   ]);
