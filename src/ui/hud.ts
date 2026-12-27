@@ -103,7 +103,7 @@ export function createHud(command: (c: HudCommand) => void): Hud {
   const look = btn('look', 'Look', 'look', 'look', () => ({ type: 'look' }));
   const menu = btn('menu', 'Menu', null, 'menu', () => ({ type: 'menu' }));
   const undo = btn('undo', 'Undo', 'undo', 'undo', () => ({ type: 'undo' }));
-  const restart = btn('restart', 'Start again', 'restart', 'restart', () => ({ type: 'restart' }));
+  const restart = btn('restart', 'Restart', 'restart', 'restart', () => ({ type: 'restart' }));
   const redo = h('div', { class: 'redo', hidden: true }, undo, restart);
   turn.setAttribute('aria-pressed', 'false');
   look.setAttribute('aria-pressed', 'false');

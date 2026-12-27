@@ -16,7 +16,7 @@ import { interrupted, planWalk, safeStep } from './walk';
 /** How long the last blow of a descent is left on the screen. Any input cuts it short. */
 const LAST_LOOK = { won: 2100, dead: 700 } as const;
 
-const HINT_ACTIONS = 8;
+const HINT_ACTIONS = 6;
 
 /** What the board needs from the app around it. */
 export interface PlayHost {
