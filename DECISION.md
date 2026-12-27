@@ -54,6 +54,9 @@ Runs are from `npm run balance` at vigil 0 unless noted. "Lookahead" searches 5 
 | 2026-12-27 | Worker C | The page is served network-first and only content-hashed files cache-first; tested offline and with a changed page | Ship the service worker | It cannot hide an update, which was the condition for having one |
 | 2026-12-27 | Worker C | Starting the lessons replaced the single saved descent | Lessons are never written to disk and the descent waits | Looking something up must not cost a run |
 | 2026-12-27 | Worker C | 13 relics and 4 tools of 40 start locked, 17 relics and 6 tools are open | Deeds add lanterns, vigils and kinds of offer, never strength; the daily opens everything | More choice for returning players, equal terms for shared scores |
+| 2026-12-27 | Worker C | On the touch screenshot the inspect card covered the tile that it described | A card opens in the half of the board that the tile is not in | Reading about a tile must not hide it |
+| 2026-12-27 | Worker C | Boss endings play for 2.3 s, and the summary covered them at once | Leave the last blow on screen for up to 2.1 s; any input skips the wait | The end of a descent should be seen, never enforced |
+| 2026-12-27 | Worker C | Core 65b89e7 sells further boons, counts the bell twice as fast in the dark and gives shades for the second ending | Show prices on the second offer, "×2" beside the bell, a banner per shade, and a first hint chalked before floor 4 | A rule the player cannot see is a trap |
 
 ## Round 2 — Worker B: legibility, bosses, resources and phones
 
