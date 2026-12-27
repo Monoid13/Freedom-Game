@@ -1,4 +1,4 @@
-import type { Action, GameEvent, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
+import type { Action, EnemyKind, GameEvent, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
@@ -24,7 +24,7 @@ export function newRun(o: NewRunOptions): StepResult {
       player: { x: 1, y: 1, dir: 1, hp, maxHp: hp, oil: maxOil, maxOil, ash: 0, shutterOpen: true, lantern: o.lantern, relics: [], tools: [], flags: {} },
       enemies: [], floor: null as unknown as GameState['floor'], offers: [],
       stats: { turns: 0, kills: 0, shoved: 0, pitKills: 0, braziersLit: 0, damageTaken: 0, ashEarned: 0, killedBy: null },
-      tutorial: o.tutorial ?? false, locked: [...(o.locked ?? [])],
+      tutorial: o.tutorial ?? false, shades: 0, ending: null, station: null, locked: [...(o.locked ?? [])],
     },
   };
   enterFloor(c, 1, null);
@@ -81,7 +81,16 @@ function choose(s0: GameState, index: number): Turn {
     return done(c, 'none');
   }
   if (s.phase === 'boon') {
-    if (offer) takeOffer(c, offer); else declineBoon(c);
+    const paid = s.offers.some((o) => o.cost > 0);
+    if (offer && offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
+    if (offer) { gainAsh(c, -offer.cost); takeOffer(c, offer); } else if (!paid) declineBoon(c);
+    // The first is a gift. What is left can be bought.
+    const price = (offer?.cost ?? 0) + K.BOON_PRICE;
+    if (offer && s.offers.length > 1 && s.player.ash >= price) {
+      s.offers = s.offers.filter((o) => o !== offer).map((o) => ({ ...o, cost: price }));
+      setPhase(c, 'boon');
+      return done(c, 'none');
+    }
     if (isBossFloor(s.floor.index + 1)) enterFloor(c, s.floor.index + 1, null);
     else { s.offers = pathOffers(s); setPhase(c, 'path'); }
     return done(c, 'none');
@@ -270,7 +279,7 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
 
   if (p.shutterOpen && p.oil > 0 && !s.tutorial) {
     const useful = s.enemies.some((e) => snap[e.y * f.width + e.x]! & LANTERN);
-    if (!has(s, 'slow_burn') || useful) gainOil(c, f.omen === 'longwick' ? -2 : -1);
+    if ((!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
   f.turn++;
@@ -282,7 +291,11 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (sun.data.tideIn === 1) c.ev.push({ type: 'enemySpecial', id: sun.id, name: 'tideTurning', at: at(sun) });
     if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 6; }
   }
-  if (!s.tutorial && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40) && --f.gatherIn <= 0) gather(c);
+  if (!s.tutorial && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40)) {
+    // A dark lantern calls them twice as fast.
+    f.gatherIn -= p.shutterOpen && p.oil > 0 ? 1 : 2;
+    if (f.gatherIn <= 0) gather(c);
+  }
 }
 
 /**
@@ -317,7 +330,7 @@ function gather(c: Ctx): void {
   if (spots.length && s.enemies.length < 16) {
     const roll = hash(`${s.rng}/${count}`);
     s.rng = roll;
-    raise(c, count === 4 && !f.boss ? 'eclipse' : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!);
+    raise(c, count === 4 && !f.boss ? 'eclipse' : count > 5 && count % 3 === 0 ? { cloister: 'lurcher', cistern: 'brute', undersun: 'wraith' }[f.stratum] as EnemyKind : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!);
   }
   if (count >= K.GATHER_BITE) hurtPlayer(c, 1, 'other', true);
   f.gatherIn = Math.max(K.GATHER_MIN, K.GATHER_NEXT - count);

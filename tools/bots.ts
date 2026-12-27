@@ -1,8 +1,14 @@
-/** Two players: one that walks at the goal and hits what is in reach, one that searches a few turns ahead. */
+/**
+ * Three players. The naive one walks at the goal and hits what is in reach. The learner looks two turns ahead and
+ * misjudges what it sees. The lookahead one searches several turns and does not.
+ */
 import { creatureStates, legalActions, newRun, step, threatenedTiles, type Action, type GameState, type LanternId } from '../src/core/index.ts';
 import { stream, int, type Rng } from '../src/core/rng.ts';
 
-export type BotName = 'naive' | 'lookahead';
+export type BotName = 'naive' | 'learner' | 'lookahead';
+/** The learner: two plies, few lines kept, small errors of judgement, and one move in five made without looking ahead at all. */
+export const LEARNER: SearchOptions = { depth: 2, width: 4, noise: 12 };
+const CARELESS = 5;
 const BOSSES = new Set(['sexton', 'saintA', 'saintB', 'drownedSun']);
 
 /** Walking distance to the next thing worth touching: a brazier to light, or the open stair. */
@@ -36,7 +42,7 @@ export function evaluate(s: GameState, compass: Compass): number {
   if (s.phase === 'dead') return -1e6;
   if (s.phase === 'won') return 1e6;
   const p = s.player, f = s.floor;
-  let v = p.hp * 65 + Math.min(p.oil, 40) * 1.2 + p.oil * 0.3 + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
+  let v = p.hp * 65 + Math.min(p.oil, 20) * 1.5 + Math.min(p.oil, 40) * 0.4 + p.oil * 0.1 + f.gatherIn + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
   for (const t of p.tools) v += t.charges * 14;
   v += f.index * 15000;
   if (s.phase === 'boon' || s.phase === 'path') return v + 9000;
@@ -61,7 +67,7 @@ export function evaluate(s: GameState, compass: Compass): number {
 const signature = (s: GameState): string => `${s.phase}${s.player.x},${s.player.y},${s.player.dir},${s.player.hp},${s.player.shutterOpen}`
   + s.enemies.map((e) => `|${e.id},${e.x},${e.y},${e.hp},${e.windup ? 1 : 0}`).join('');
 
-export interface SearchOptions { depth: number; width: number }
+export interface SearchOptions { depth: number; width: number; noise?: number }
 
 function playActions(s: GameState, r: Rng, root: boolean): Action[] {
   const all = legalActions(s), basic: Action[] = all.filter((a) => a.type !== 'tool');
@@ -85,7 +91,7 @@ export function lookahead(s: GameState, compass: Compass, r: Rng, o: SearchOptio
     for (const n of beam) {
       if (n.s.phase !== 'play') { const k = `end${signature(n.s)}`, old = seen.get(k); if (!old || n.v > old.v) seen.set(k, n); continue; }
       for (const a of playActions(n.s, r, depth === 0)) {
-        const next = step(n.s, a).state, v = evaluate(next, compass), key = signature(next), old = seen.get(key);
+        const next = step(n.s, a).state, v = evaluate(next, compass) + (o.noise ? (int(r, 1000) / 1000 - 0.5) * o.noise : 0), key = signature(next), old = seen.get(key);
         if (!old || v > old.v) seen.set(key, { s: next, first: depth ? n.first : a, v });
       }
     }
@@ -133,13 +139,14 @@ function pickOffer(s: GameState, r: Rng): Action {
 export interface RunLog {
   bot: BotName; lantern: LanternId; seed: string; won: boolean; floor: number; killedBy: string | null; turns: number; ms: number; steps: number;
   floors: { index: number; turns: number; hp: number; oil: number; ash: number; closed: number; gatherings: number; omen: string | null; hurtBy: Record<string, number> }[];
-  relics: string[]; tools: string[]; stalled: boolean; stats: GameState['stats']; actions: Record<string, number>;
+  relics: string[]; tools: string[]; stalled: boolean; stats: GameState['stats']; actions: Record<string, number>; causes: Record<string, number>;
 }
 
 export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, watch?: (before: GameState, a: Action, after: GameState) => void, maxTurns = 4000): RunLog {
   const r = stream(seed, 'bot', bot), compass = new Compass();
   let s = newRun({ seed, lantern, vigil }).state, steps = 0;
   const floors: RunLog['floors'] = [], tools = new Set<string>(), relics = new Set<string>(), actions: Record<string, number> = {}, t0 = performance.now();
+  const causes: Record<string, number> = {};
   let closed = 0, hurtBy: Record<string, number> = {}, visited = -1;
   while (s.phase !== 'dead' && s.phase !== 'won' && s.stats.turns < maxTurns && steps < 3 * maxTurns) {
     let a: Action;
@@ -147,13 +154,16 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
     else {
       const shop = s.floor.shrineStock.length && visited !== s.floor.index && s.floor.stairsOpen && s.player.ash >= 8 && s.floor.turn < 40 ? walkToShrine(s) : null;
       if (shop) a = shop;
-      else a = bot === 'naive' ? naive(s, compass, r) : lookahead(s, compass, r, search);
+      else a = bot === 'naive' || (bot === 'learner' && int(r, CARELESS) === 0) ? naive(s, compass, r) : lookahead(s, compass, r, bot === 'learner' ? LEARNER : search);
     }
     const res = step(s, a);
     watch?.(s, a, res.state);
     if (!res.ok) throw new Error(`bot made an illegal move: ${JSON.stringify([a, res.events])}`);
     if (s.phase === 'play') { actions[a.type] = (actions[a.type] ?? 0) + 1; if (!res.state.player.shutterOpen) closed++; }
-    for (const e of res.events) if (e.type === 'playerHurt') hurtBy[e.by] = (hurtBy[e.by] ?? 0) + e.amount;
+    for (const e of res.events) {
+      if (e.type === 'playerHurt') hurtBy[e.by] = (hurtBy[e.by] ?? 0) + e.amount;
+      if (e.type === 'enemyDeath') causes[e.cause] = (causes[e.cause] ?? 0) + 1;
+    }
     if (res.state.phase === 'shrine') visited = s.floor.index;
     const left = res.state.phase === 'boon' && s.phase === 'play';
     if (s.phase === 'play') { const k = res.state.player.y * s.floor.width + res.state.player.x; compass.visits.set(k, (compass.visits.get(k) ?? 0) + 1); }
@@ -170,7 +180,7 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
   }
   return {
     bot, lantern, seed, won: s.phase === 'won', floor: s.floor.index, killedBy: s.stats.killedBy, turns: s.stats.turns, ms: performance.now() - t0, steps,
-    floors, relics: [...relics], tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions,
+    floors, relics: [...relics], tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions, causes,
   };
 }
 

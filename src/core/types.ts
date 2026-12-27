@@ -106,6 +106,12 @@ export interface GameState {
   stats: RunStats;
   /** True for the tutorial. It ends in phase 'won'. */
   tutorial: boolean;
+  /** Shades carried: one for each keeper (floors 4, 8, 12) that fell while the player's own tile was dark. */
+  shades: number;
+  /** Set when the Drowned Sun falls: 'dusk' with all three shades, otherwise 'dawn'. */
+  ending: 'dawn' | 'dusk' | null;
+  /** Index into STATIONS, or null outside that mode. */
+  station: number | null;
   /** Relic and tool ids never offered in this run. */
   locked: string[];
 }
