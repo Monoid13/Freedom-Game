@@ -855,10 +855,11 @@ export class App {
     return quality === 'auto' ? (this.slow ? 'low' : 'high') : quality;
   }
 
-  /** Step down once if most of forty consecutive frames missed 30 per second. Pauses and hidden tabs do not count. */
+  /** The scene has not finished appearing, so it gets every frame. */
   private get fresh(): boolean { return this.warm < FADE_MS || this.warmFrames < FADE_FRAMES; }
   private cool(): void { this.warm = 0; this.warmFrames = 0; }
 
+  /** Step down once if most of forty consecutive frames missed 30 per second. Pauses and hidden tabs do not count. */
   private watchPace(now: number): void {
     const p = this.pace;
     const gap = now - p.last;
