@@ -6,6 +6,8 @@
  *     --jobs 1                              one after the other, in this process
  *     --shard 2/4                           one share of the tests, for running shares on separate machines
  *     --smoke                               the short selection for continuous integration
+ *     --browser firefox                     or webkit, or chromium (the default). The others run what does not need Chromium's
+ *                                           own tools: npx playwright-core install --with-deps firefox
  *   DETAIL=high photographs the screens at full detail (slow in software).
  *   The browser: CHROME_PATH if set, else Playwright's own Chromium, else the Chrome that is installed on the machine.
  */
@@ -32,12 +34,35 @@ const load = () => {
   }
   throw new Error('End-to-end tests need the npm package playwright-core (or playwright).');
 };
+const LAUNCH = {
+  chromium: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
+  // Without a graphics card Firefox refuses WebGL unless it is told that software will do.
+  firefox: { firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false } },
+  webkit: {},
+};
 async function launch() {
-  const { chromium } = load();
-  const options = { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] };
-  if (process.env.CHROME_PATH) return chromium.launch({ ...options, executablePath: process.env.CHROME_PATH });
-  if (existsSync(chromium.executablePath())) return chromium.launch(options);
-  return chromium.launch({ ...options, channel: 'chrome' });
+  const type = load()[engine];
+  const options = LAUNCH[engine];
+  const have = existsSync(type.executablePath());
+  let started;
+  if (engine !== 'chromium') {
+    if (!have) throw new Error(`${engine} is not installed. Get it with: npx playwright-core install --with-deps ${engine}`);
+    started = await type.launch(options);
+  } else if (process.env.CHROME_PATH) started = await type.launch({ ...options, executablePath: process.env.CHROME_PATH });
+  else started = await type.launch(have ? options : { ...options, channel: 'chrome' });
+  const page = await started.newPage();
+  const gl = await page.evaluate(() => {
+    const c = document.createElement('canvas').getContext('webgl2');
+    return c && String(c.getParameter(c.getExtension('WEBGL_debug_renderer_info') ? 0x9246 : c.RENDERER));
+  });
+  await page.close();
+  if (!gl) {
+    const version = started.version();
+    await started.close();
+    throw new Error(`${engine} ${version} offers no WebGL2 on this machine, so the game cannot start in it. Nothing was tested.`);
+  }
+  if (!process.env.E2E_SITE || shard?.[0] === 1) console.log(`${engine} ${started.version()}, drawing with ${gl}`);
+  return started;
 }
 const root = resolve(import.meta.dirname, '../..');
 const shots = join(root, 'artifacts');
@@ -49,6 +74,8 @@ const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i
 const shard = option('--shard')?.split('/').map(Number) ?? null;
 const jobs = Number(option('--jobs') ?? Math.min(4, availableParallelism()));
 const smoke = flag('--smoke');
+const engine = option('--browser') ?? 'chromium';
+if (!(engine in LAUNCH)) { console.log(`--browser wants one of ${Object.keys(LAUNCH).join(', ')}`); process.exit(1); }
 const filter = args[0] ?? '';
 
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
@@ -80,7 +107,7 @@ let url;
 
 async function visit(view, options = {}) {
   const context = await browser.newContext({
-    viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr ?? 1, hasTouch: view.touch, isMobile: view.touch, reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
+    viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr ?? 1, hasTouch: view.touch, ...(engine === 'firefox' ? {} : { isMobile: view.touch }), reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
   });
   const problems = [];
   // Drawing in software is slow, so tests about rules run with little detail. Screens are photographed in full.
@@ -373,6 +400,11 @@ const tests = [];
 const test = (name, cost, run) => tests.push({ name, cost, run });
 /** Every way of playing once, saving, and one whole descent: about a minute and a half of work, shared over the cores. */
 const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal|a whole|keyboard focus|the operating|offline|release)/;
+/**
+ * What the other engines run: every way of playing, and the layouts at two sizes. Left out: what drives the browser through
+ * Chromium's protocol (raw touches, the accessibility tree) or depends on its frame clock and its worker for offline play.
+ */
+const ELSEWHERE = /^(lessons: offered|lessons at 360|keyboard|mouse|touch|gamepad|stations|keys|a fatal|a keeper|tools|hints at 360|forecast|choices and endings at (360|1366)|menus at (360|1366)|later floors and bosses at (360|1366)|a whole|settings|damaged|the operating|browser zoom of 200% on a 1366|release)/;
 const DESK = VIEWPORTS[2];
 /** For rules rather than looks: small, because every pixel is drawn in software here. */
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
@@ -487,7 +519,8 @@ for (const view of VIEWPORTS.slice(0, 2)) {
     await descend(t, 'e2e touch');
     const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const names = ['north', 'east', 'south', 'west'];
-    const cdp = await t.context.newCDPSession(t.page);
+    const raw = engine === 'chromium'; // only there can a finger be put down, moved and lifted
+    const cdp = raw && await t.context.newCDPSession(t.page);
     const touch = async (from, to) => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
       if (to) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [to] });
@@ -505,12 +538,13 @@ for (const view of VIEWPORTS.slice(0, 2)) {
         const go = await t.point({ x: s.player.x + D[a.dir][0], y: s.player.y + D[a.dir][1] });
         if (a.type === 'face') { await t.page.getByRole('button', { name: 'Turn' }).tap(); return t.page.touchscreen.tap(go.x, go.y); }
         if (turns % 3 === 0) return t.page.getByRole('button', { name: `Move ${names[a.dir]}` }).tap();
-        if (turns % 3 === 1) return t.page.touchscreen.tap(go.x, go.y);
+        if (turns % 3 === 1 || !raw) return t.page.touchscreen.tap(go.x, go.y);
         return touch({ x: at.x, y: at.y }, { x: at.x + D[a.dir][0] * 60, y: at.y + D[a.dir][1] * 60 });
       });
     }
     assert(turns >= 12, `only ${turns} touch turns were played`);
     await t.shot('touch-play');
+    if (!raw) { await t.done(); return; }
     // press and hold reads a tile without taking a turn
     const s = await t.state();
     const p = await t.point(s.enemies[0] ?? s.player);
@@ -1483,7 +1517,7 @@ test('release: one file plays from disk, and in a sandbox without storage', 14, 
 
 // ------------------------------------------------------------------ run
 
-const chosen = tests.filter((t) => (!smoke || SMOKE.test(t.name)) && new RegExp(filter).test(t.name));
+const chosen = tests.filter((t) => (!smoke || SMOKE.test(t.name)) && (engine === 'chromium' || ELSEWHERE.test(t.name)) && new RegExp(filter).test(t.name));
 /** Longest first, each to the share with the least to do. The same everywhere, so shares never overlap or miss a test. */
 function shares(n) {
   const out = Array.from({ length: n }, () => ({ cost: 0, tests: [] }));
@@ -1499,7 +1533,7 @@ function shares(n) {
 async function perform(list) {
   await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
   url = `http://localhost:${server.address().port}/`;
-  browser = await launch();
+  browser = await launch().catch((e) => { console.log(e.message); process.exit(1); });
   let failed = 0;
   for (const { name, run } of list) {
     const from = performance.now();
@@ -1531,7 +1565,7 @@ const parts = Math.min(jobs, chosen.length);
 if (shard) failed = await perform(shares(shard[1])[shard[0] - 1]);
 else if (parts <= 1) failed = await perform(chosen);
 else {
-  const passOn = [...(filter ? [filter] : []), ...(smoke ? ['--smoke'] : [])];
+  const passOn = [...(filter ? [filter] : []), ...(smoke ? ['--smoke'] : []), '--browser', engine];
   const codes = await Promise.all(Array.from({ length: parts }, (_, i) => new Promise((done) => {
     const p = spawn(process.execPath, [import.meta.filename, ...passOn, '--shard', `${i + 1}/${parts}`], { env: { ...process.env, E2E_SITE: dist }, stdio: ['ignore', 'pipe', 'inherit'] });
     let text = '';
