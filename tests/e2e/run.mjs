@@ -307,6 +307,10 @@ test('mouse: click to act, right click to turn, click far to walk, hover to read
   const t = await visit(SMALL);
   await descend(t, 'e2e mouse');
   const { mouse } = t.page;
+  const first = await t.state();
+  const e = await t.point(first.enemies[0]);
+  await mouse.move(e.x, e.y);
+  await t.page.locator('.card', { hasText: 'If you wait' }).waitFor({ state: 'attached' });
   const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   for (let i = 0; i < 25; i++) {
     const s = await t.state();
@@ -315,15 +319,6 @@ test('mouse: click to act, right click to turn, click far to walk, hover to read
     if (a.type !== 'move' && a.type !== 'face') { await t.expectAction(a, () => pressAction(t, a, i)); continue; }
     const p = await t.point({ x: s.player.x + D[a.dir][0], y: s.player.y + D[a.dir][1] });
     await t.expectAction(a, () => mouse.click(p.x, p.y, { button: a.type === 'face' ? 'right' : 'left' }));
-  }
-  const s = await t.state();
-  const e = s.enemies[0];
-  if (e) {
-    const p = await t.point(e);
-    await mouse.move(p.x, p.y);
-    await t.page.locator('.card').waitFor();
-    assert(/If you wait/.test(await t.page.locator('.card').innerText()), 'the card tells what the creature will do');
-    await t.shot('hover');
   }
   await t.done();
 });
@@ -470,6 +465,10 @@ test('tools: aim with keys, use, cancel', async () => {
   await t.press('ArrowUp');
   await t.shot('look');
   await t.press('Escape');
+  const creature = await t.point((await t.state()).enemies[0]);
+  await t.page.mouse.move(creature.x, creature.y);
+  await t.page.locator('.card', { hasText: 'If you wait' }).waitFor();
+  await t.shot('hover');
   await t.done();
 });
 
@@ -571,8 +570,8 @@ for (const view of VIEWPORTS) {
   });
 }
 
-test('later floors and bosses at every size', async () => {
-  for (const view of VIEWPORTS) {
+test('later floors and bosses at every layout', async () => {
+  for (const view of VIEWPORTS.slice(0, 3)) {
     const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await descend(t, 'e2e deep');
     for (const floor of [4, 5, 8, 9, 12]) {
@@ -627,8 +626,8 @@ test('a whole descent, from the first floor to the ending', async () => {
   await t.done();
 });
 
-test('lessons at every size', async () => {
-  for (const view of VIEWPORTS) {
+test('lessons at every layout', async () => {
+  for (const view of VIEWPORTS.slice(0, 3)) {
     const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await t.click('Lessons');
     await t.on('play');

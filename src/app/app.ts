@@ -18,7 +18,11 @@ import { ahead, bearing, distance, enemyAt, forecast, narrate, readEnemy, readTi
 import { interrupted, pathTiles, route, safeStep } from './walk';
 
 const WAIT: Action = { type: 'wait' };
+/** Scenes paint themselves over their first frames and then fade in. */
 const FADE_MS = 2200;
+const FADE_FRAMES = 45;
+/** How long the last blow of a descent is left on the screen. Any input cuts it short. */
+const LAST_LOOK = { won: 2100, dead: 700 } as const;
 const PHASE_SCREEN = { play: 'play', boon: 'boon', path: 'path', shrine: 'shrine', dead: 'summary', won: 'summary' } as const;
 
 interface Aim { slot: number; targets: Vec[]; at: Vec }
@@ -63,6 +67,9 @@ export class App {
   private ticks = 0;
   /** Milliseconds of animation shown since the scene last changed. Scenes fade in, so they get every frame at first. */
   private warm = 0;
+  private warmFrames = 0;
+  /** The board stays up until then, though the phase has already changed. */
+  private lookUntil = 0;
   private pace = { last: 0, frames: 0, late: 0 };
 
   constructor(private root: HTMLElement) {
@@ -91,7 +98,7 @@ export class App {
   /** Where a tile is on the page, in CSS pixels. */
   tile(x: number, y: number): { x: number; y: number; size: number } | null { return this.renderer?.tileToScreen({ x, y }) ?? null; }
   /** The scene has finished fading in. */
-  get ready(): boolean { return this.settled && this.warm >= FADE_MS; }
+  get ready(): boolean { return this.settled && !this.fresh; }
   dispatch(action: Action): boolean {
     if (!this.run || base(this.stack) === 'title') return false;
     return this.commit(action);
@@ -455,7 +462,7 @@ export class App {
     this.meet(state);
     saveProfile(this.store, this.profile);
     this.audio.onEvents(events, state);
-    if (newFloor) { this.warm = 0; this.renderer?.reset(state); this.lookAt = null; this.hover = null; this.walk = null; }
+    if (newFloor) { this.cool(); this.renderer?.reset(state); this.lookAt = null; this.hover = null; this.walk = null; }
     this.renderer?.apply(state, events);
     this.hud.log(this.run.log);
     this.hud.announce(lines.join(' '));
@@ -472,7 +479,12 @@ export class App {
     this.walk = null;
     this.queued = null;
     // Leaving the board: let the last turn be seen first. Coming from a menu: at once.
-    if (before.phase === 'play') this.pendingPhase = true;
+    if (before.phase === 'play') {
+      this.pendingPhase = true;
+      const { phase, tutorial } = this.run!.state;
+      const look = tutorial || (phase !== 'won' && phase !== 'dead') ? 0 : LAST_LOOK[phase];
+      this.lookUntil = performance.now() + (this.reduced ? look / 3 : look);
+    }
     else this.enterPhase();
   }
 
@@ -503,7 +515,8 @@ export class App {
   private intent(i: Intent): void {
     if (this.screen !== 'play') { this.menuIntent(i); return; }
     if (i.type === 'menu') { this.stopWalk(); this.open('pause'); return; }
-    if (this.pendingPhase || !this.run) return;
+    if (this.pendingPhase) { this.lookUntil = 0; return; }
+    if (!this.run) return;
     if (this.walk && i.type !== 'back') this.stopWalk();
     else if (this.walk) { this.stopWalk(); this.refresh(); return; }
     this.hud.card(null, false);
@@ -662,6 +675,9 @@ export class App {
     return { title: t.name, kicker: t.lit ? 'In light' : 'In darkness', lines: [t.text, marked ? 'An attack will fall here.' : ''] };
   }
 
+  /** A card over the board goes to the half that the tile is not in. */
+  private inUpperHalf(v: Vec): boolean { return v.y < this.run!.state.floor.height / 2; }
+
   /** Bring HUD, forecast, card and board overlay in line with the state and whatever is pointed at. */
   private refresh(): void {
     const run = this.run;
@@ -682,8 +698,8 @@ export class App {
     }
     if (pointed) {
       const a = this.actionFor(pointed);
-      const near = !!enemyAt(s, pointed) || distance(pointed, s.player) > 1 || tileAt(s, pointed) !== 'floor' || !!s.floor.pickups.find((p) => same(p, pointed));
-      this.hud.card(near ? this.describe(pointed) : null, !!this.lookAt);
+      const near = !!this.lookAt || !!enemyAt(s, pointed) || distance(pointed, s.player) > 1 || tileAt(s, pointed) !== 'floor' || !!s.floor.pickups.find((p) => same(p, pointed));
+      this.hud.card(near ? this.describe(pointed) : null, !!this.lookAt, this.inUpperHalf(pointed));
       if (a?.type === 'walk') {
         this.hud.forecast(forecast(s, WAIT), `Walk there: ${a.dirs.length} steps, stopping if anything changes.`);
         this.renderer?.setOverlay({ path: pathTiles(s.player, a.dirs), hover: pointed });
@@ -730,7 +746,7 @@ export class App {
       const p = { id: e.pointerId, x: e.clientX, y: e.clientY, held: false, timer: 0 };
       p.timer = window.setTimeout(() => {
         p.held = true;
-        if (v && this.run && this.screen === 'play') { this.hud.card(this.describe(v), true); this.renderer?.setOverlay({ hover: v }); }
+        if (v && this.run && this.screen === 'play') { this.hud.card(this.describe(v), true, this.inUpperHalf(v)); this.renderer?.setOverlay({ hover: v }); }
       }, 420);
       press = p;
       board.setPointerCapture(e.pointerId);
@@ -840,11 +856,15 @@ export class App {
   }
 
   /** Step down once if most of forty consecutive frames missed 30 per second. Pauses and hidden tabs do not count. */
+  private get fresh(): boolean { return this.warm < FADE_MS || this.warmFrames < FADE_FRAMES; }
+  private cool(): void { this.warm = 0; this.warmFrames = 0; }
+
   private watchPace(now: number): void {
     const p = this.pace;
     const gap = now - p.last;
     p.last = now;
     this.warm += Math.min(100, Math.max(0, gap));
+    this.warmFrames++;
     if (this.slow || this.profile.settings.quality !== 'auto' || gap > 1000) return;
     p.frames++;
     if (gap > 34) p.late++;
@@ -860,7 +880,7 @@ export class App {
     this.titleCanvas?.remove();
     this.titleCanvas = null;
     if (!this.renderer) {
-      this.warm = 0;
+      this.cool();
       this.canvas = makeCanvas();
       this.root.prepend(this.canvas);
       this.renderer = this.guard(() => createRenderer(this.canvas!, { reducedMotion: this.reduced, quality: this.quality }));
@@ -877,7 +897,7 @@ export class App {
     this.canvas?.remove();
     this.canvas = null;
     if (!this.title) {
-      this.warm = 0;
+      this.cool();
       this.titleCanvas = makeCanvas();
       this.root.prepend(this.titleCanvas);
       this.title = this.guard(() => createTitleScene(this.titleCanvas!, { reducedMotion: this.reduced, quality: this.quality }));
@@ -945,7 +965,7 @@ export class App {
     this.watchPace(now);
     // Behind an open dialog the scene is only a backdrop: draw it now and then.
     this.ticks++;
-    const fresh = this.warm < FADE_MS;
+    const { fresh } = this;
     const covered = !fresh && this.layers.lastElementChild?.classList.contains('title') === false && !this.pendingPhase && !this.renderer?.busy();
     if (covered && this.ticks % (this.title ? 20 : 4)) return;
     // The title is a picture that moves a little. It need not cost a small device its battery.
@@ -953,7 +973,7 @@ export class App {
     if (!this.renderer) return;
     this.renderer.frame(now);
     if (this.renderer.busy()) return;
-    if (this.pendingPhase) { this.enterPhase(); return; }
+    if (this.pendingPhase) { if (now >= this.lookUntil) this.enterPhase(); return; }
     if (this.queued) { const a = this.queued; this.queued = null; this.perform(a); } else if (this.walk) this.stride();
   };
 }

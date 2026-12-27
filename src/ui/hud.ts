@@ -18,7 +18,7 @@ export interface Hud {
   update(state: GameState): void;
   forecast(f: Forecast | null, hint: string | null): void;
   /** Detail of whatever is pointed at. `floating` pins it over the board on small screens. */
-  card(card: Card | null, floating: boolean): void;
+  card(card: Card | null, floating: boolean, low?: boolean): void;
   log(lines: readonly string[]): void;
   announce(text: string): void;
   mode(m: { turn: boolean; look: boolean; tool: number | null }): void;
@@ -224,9 +224,10 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       setText(fHint, hint ?? '');
       fHint.hidden = !hint;
     },
-    card(card, floating) {
+    card(card, floating, low = false) {
       cardEl.hidden = !card;
       cardEl.classList.toggle('floating', floating);
+      cardEl.classList.toggle('low', low);
       const key = JSON.stringify(card);
       if (!card || cardEl.dataset.key === key) return;
       cardEl.dataset.key = key;
