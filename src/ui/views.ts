@@ -4,6 +4,7 @@ import type { EnemyKind, GameState, LanternId, Offer } from '../core/index';
 import { dailyLantern, shareText } from '../app/daily';
 import { DEEDS, deedFor, hasLantern, isDone, lockedIds, topVigil, type Deed } from '../app/deeds';
 import { LANTERN_IDS, type Profile, type RunKind, type RunRecord, type Settings } from '../app/profile';
+import { stationId } from '../app/stations';
 import { cap, nameOf, plural } from '../app/telling';
 import { bind, canBind, capOf, COMMAND_IDS, COMMANDS, keyFor, type CommandId, type KeyChoice } from '../app/input';
 import { fill, h, setText } from './dom';
@@ -54,18 +55,20 @@ export const offerView = (yes: () => void, no: () => void): HTMLElement =>
 // ---------------------------------------------------------------- stations
 
 const DEPTHS = ['cloister', 'cistern', 'undersun'] as const;
-export function stationsView(o: { best: Record<string, number>; start: (index: number) => void; back: () => void }): HTMLElement {
-  const next = STATIONS.findIndex((_, i) => o.best[i] === undefined);
+export function stationsView(o: { best: Record<string, number>; helped: readonly string[]; start: (index: number) => void; back: () => void }): HTMLElement {
+  const next = STATIONS.findIndex((_, i) => o.best[stationId(i)] === undefined);
   const card = (i: number): HTMLElement => {
     const s = STATIONS[i]!;
-    const best = o.best[i];
-    const perfect = best !== undefined && best <= s.par;
-    const said = best === undefined ? `Not yet solved. It can be done in ${s.par}.` : perfect ? `Solved in ${best}, as few as it can be done in.` : `Solved in ${best}. It can be done in ${s.par}.`;
+    const id = stationId(i);
+    const best = o.best[id];
+    const shown = o.helped.includes(id);
+    const perfect = !shown && best !== undefined && best <= s.par;
+    const said = best === undefined ? `Not yet solved. It can be done in ${s.par}.` : shown ? `Solved with help. It can be done in ${s.par}.` : perfect ? `Solved in ${best}, as few as it can be done in.` : `Solved in ${best}. It can be done in ${s.par}.`;
     return h('button', { type: 'button', class: `station ${best === undefined ? '' : 'done'} ${i === next ? 'next' : ''}`, 'aria-label': `${i + 1}. ${s.title}. ${said}`, title: said, onclick: () => o.start(i) },
       h('span', { class: 'num' }, String(i + 1)), h('strong', {}, s.title),
-      h('small', {}, best === undefined ? `par ${s.par}` : [icon(perfect ? 'star' : 'check'), `${best} of ${s.par}`]));
+      h('small', {}, best === undefined ? `par ${s.par}` : shown ? [icon('help'), 'with help'] : [icon(perfect ? 'star' : 'check'), `${best} of ${s.par}`]));
   };
-  const done = Object.keys(o.best).length;
+  const done = STATIONS.filter((_, i) => o.best[stationId(i)] !== undefined).length;
   return sheet('The Stations', 'stations', [
     h('p', { class: 'lead' }, 'Small rooms with one answer each. Nothing is left to chance, and anything can be taken back.'),
     h('p', { class: 'hint' }, `${done} of ${STATIONS.length} solved. Par is the fewest actions a station can be done in.`),
@@ -74,20 +77,20 @@ export function stationsView(o: { best: Record<string, number>; start: (index: n
   ], o.back);
 }
 
-export function solvedView(o: { index: number; actions: number; before: number | null; next: () => void; again: () => void; all: () => void }): HTMLElement {
+export function solvedView(o: { index: number; actions: number; before: number | null; helped: boolean; next: () => void; again: () => void; all: () => void }): HTMLElement {
   const { title, par } = STATIONS[o.index]!;
   const last = o.index === STATIONS.length - 1;
-  const best = o.before === null ? '' : o.actions < o.before ? ` Your best before was ${o.before}.` : o.actions > o.before ? ` Your best is ${o.before}.` : '';
+  const best = o.before === null || o.helped ? '' : o.actions < o.before ? ` Your best before was ${o.before}.` : o.actions > o.before ? ` Your best is ${o.before}.` : '';
   return sheet(title, 'solved', [
-    h('p', { class: 'lead' }, o.actions <= par ? `Solved in ${o.actions}. It cannot be done in fewer.` : `Solved in ${o.actions}. It can be done in ${par}.`),
+    h('p', { class: 'lead' }, o.helped ? 'Solved with help. Come back when you have forgotten how, and it is yours.' : o.actions <= par ? `Solved in ${o.actions}. It cannot be done in fewer.` : `Solved in ${o.actions}. It can be done in ${par}.`),
     best ? h('p', { class: 'hint' }, best.trim()) : null,
     h('div', { class: 'row' }, last ? null : button('Next station', o.next, 'primary'), button('Again', o.again, last ? 'primary' : ''), button('All stations', o.all)),
   ]);
 }
 
-export const fallenView = (o: { undo: () => void; again: () => void; all: () => void }): HTMLElement => sheet('You fall', 'fallen', [
+export const fallenView = (o: { help: (() => void) | null; undo: () => void; again: () => void; all: () => void }): HTMLElement => sheet('You fall', 'fallen', [
   h('p', { class: 'lead' }, 'One blow is enough here. Take back the last action, or as many as you like.'),
-  h('div', { class: 'row' }, button('Undo', o.undo, 'primary'), button('Start again', o.again), button('All stations', o.all)),
+  h('div', { class: 'row' }, button('Undo', o.undo, 'primary'), o.help ? button('Show a step', o.help) : null, button('Start again', o.again), button('All stations', o.all)),
 ]);
 
 // ---------------------------------------------------------------- lantern select
@@ -133,7 +136,7 @@ export function lanternView(o: { profile: Profile; start: (lantern: LanternId, v
     grid,
     h('div', { class: 'run-options' },
       h('div', { class: 'vigil' }, h('span', { class: 'label' }, 'Vigil'), h('div', { class: 'stepper' }, down, vName, up),
-        vList, h('p', { class: 'hint' }, max < 8 ? `Each vigil adds a rule against you. Win at vigil ${max} to open vigil ${max + 1}.` : 'Every vigil is open.')),
+        vList, h('p', { class: 'hint' }, max < 8 ? `Each vigil adds a rule against you. Reach an ending at vigil ${max} to open vigil ${max + 1}.` : 'Every vigil is open.')),
       h('div', { class: 'seed' }, h('label', { class: 'label', for: 'seed' }, 'Seed'), seed, h('p', { class: 'hint' }, 'The same seed and lantern give the same descent.'))),
     h('div', { class: 'row' }, button('Descend', () => o.start(chosen, vigil, seed.value), 'primary'), button('Back', o.back)),
   ]);
@@ -220,7 +223,7 @@ function controls(keys: KeyChoice): HTMLElement {
   const k = (...ids: CommandId[]): string => ids.map((id) => keyFor(keys, id).label).join(' ');
   const rows: [string, string][] = [
     [`Arrows, or ${k('north', 'west', 'south', 'east')}`, 'Step, strike, shove, light'], [`Shift or ${k('turn')}, then a direction`, 'Turn in place'], [k('shutter'), 'Shutter'], [k('wait'), 'Wait'],
-    [k('tool1', 'tool2', 'tool3'), 'Tools'], [k('look'), 'Look around'], [`${k('undo')}, ${k('restart')}`, 'Undo, start again (stations)'], ['Click', 'Act, or walk there'], ['Right click', 'Turn towards'],
+    [k('tool1', 'tool2', 'tool3'), 'Tools'], [k('look'), 'Look around'], [k('undo', 'restart', 'help'), 'Undo, start again, show a step (stations)'], ['Click', 'Act, or walk there'], ['Right click', 'Turn towards'],
     ['Swipe or tap', 'Act'], ['Hold', 'Inspect'], ['Pad: A, X, B', 'Confirm or wait, shutter, back'], ['Pad: LB, Y, RB', 'Turn, look, next tool'], ['Pad: Back', 'Undo (stations)'],
   ];
   return h('details', { class: 'controls', 'aria-label': 'Controls' }, h('summary', {}, 'Controls'), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
@@ -399,14 +402,14 @@ export function recordsView(profile: Profile, day: string, back: () => void): HT
     }],
     ['Daily', () => {
       const days = Object.entries(profile.daily);
-      return h('div', {}, h('p', {}, `One descent for everyone, from midnight to midnight UTC. Today, ${day}: the ${LANTERNS[dailyLantern(day)].name}, lent to you whether or not you own it. Every relic can appear.`),
+      return h('div', {}, h('p', {}, `One descent for everyone, from midnight to midnight UTC. Today, ${day}: the ${LANTERNS[dailyLantern(day)].name}, lent to you if need be. Every relic can appear.`),
         days.length ? calendar(profile, day) : null,
         days.length ? h('ol', { class: 'history' }, days.map(([d, r]) => h('li', { class: r.won ? 'won' : '' }, icon(dailyLantern(d)), h('div', {}, h('strong', {}, d), h('p', { class: 'kicker' }, `${r.won ? 'Won' : `Floor ${r.floor}`}, ${plural(r.tries, 'try', 'tries')}`)), h('span', { class: 'num' }, String(r.score)))))
           : h('p', { class: 'empty' }, 'No daily descents yet.'));
     }],
-    ['Totals', () => h('dl', { class: 'totals' }, line('Descents', t.runs), line('Wins', t.wins), line('Deepest floor', t.deepest || 'None'), line('Best score', best ?? 'None'),
-      line('Fastest win', fastest === null ? 'None' : plural(fastest, 'turn')), line('Creatures killed', t.kills), line('Dropped into pits', t.pitKills), line('Braziers lit', t.braziers), line('Turns taken', t.turns),
-      LANTERN_IDS.flatMap((id) => line(LANTERNS[id].name, `${plural(profile.winsByLantern[id] ?? 0, 'win')}, deepest ${profile.bestByLantern[id] ?? 0}`)))],
+    ['Totals', () => h('dl', { class: 'totals' }, line('Descents', t.runs), line('Endings', t.wins), line('Deepest floor', t.deepest || 'None'), line('Best score', best ?? 'None'),
+      line('Fastest ending', fastest === null ? 'None' : plural(fastest, 'turn')), line('Creatures killed', t.kills), line('Dropped into pits', t.pitKills), line('Braziers lit', t.braziers), line('Turns taken', t.turns),
+      LANTERN_IDS.flatMap((id) => line(LANTERNS[id].name, `${plural(profile.winsByLantern[id] ?? 0, 'ending')}, deepest ${profile.bestByLantern[id] ?? 0}`)))],
   ], back);
 }
 
@@ -484,5 +487,5 @@ export const creditsView = (back: () => void): HTMLElement => sheet('Credits', '
 ], back);
 
 export const failureView = (detail: string): HTMLElement => sheet('No light here', 'failure', [
-  h('p', {}, 'Vesperstone draws with WebGL2, and this browser is not offering it. Turning on hardware acceleration, or using a current version of Firefox, Chrome, Edge or Safari, usually fixes this.'),
+  h('p', {}, 'Vesperstone draws with WebGL2, which this browser does not offer. Turn on hardware acceleration, or use a current Firefox, Chrome, Edge or Safari.'),
   h('p', { class: 'hint' }, detail)]);

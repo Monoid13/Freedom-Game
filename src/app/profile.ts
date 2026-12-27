@@ -1,10 +1,11 @@
 /** Everything that outlives a run: settings, deeds, the codex, the ledger of past runs. */
+import { FORMER_ORDER } from './stations';
 import type { LanternId } from '../core/index';
 import { readKeys, type KeyChoice } from './input';
 import { bool, counts, isDict, num, oneOf, parse, strings, type Dict, type Store } from './storage';
 
 export const PROFILE_KEY = 'vesperstone.profile';
-export const PROFILE_VERSION = 2;
+export const PROFILE_VERSION = 3;
 export const LANTERN_IDS: readonly LanternId[] = ['hooded', 'bullseye', 'votive', 'janus'];
 export const MAX_VIGIL = 8;
 const HISTORY_LIMIT = 60;
@@ -81,8 +82,10 @@ export interface Profile {
   tutorialDone: boolean;
   /** Hints already given. */
   hinted: string[];
-  /** Fewest actions each station was solved in, by index. */
+  /** Fewest actions each station was solved in, by its id. */
   stations: Record<string, number>;
+  /** Stations solved only with help so far. */
+  helped: string[];
 }
 
 export const defaultSettings = (): Settings => ({
@@ -96,7 +99,7 @@ export const defaultProfile = (): Profile => ({
   totals: { runs: 0, wins: 0, kills: 0, shoved: 0, pitKills: 0, braziers: 0, turns: 0, deepest: 0 },
   killsByKind: {}, deathsByKind: {}, vigilWon: -1, winsByLantern: {}, vigilByLantern: {}, bestByLantern: {},
   feats: [], told: [], seenEnemies: [], seenRelics: [], seenTools: [], readInscriptions: [],
-  history: [], daily: {}, tutorialAsked: false, tutorialDone: false, hinted: [], stations: {},
+  history: [], daily: {}, tutorialAsked: false, tutorialDone: false, hinted: [], stations: {}, helped: [],
 });
 
 function readSettings(v: unknown): Settings {
@@ -132,11 +135,18 @@ function readRecord(v: unknown): RunRecord | null {
 
 const bestVigil = (map: Record<string, number>, r: RunRecord): Record<string, number> => (r.won ? { ...map, [r.lantern]: Math.max(map[r.lantern] ?? 0, r.vigil) } : map);
 
-/** Version 1 kept volume as one number and called feats "marks". */
-function migrate(v: Dict): Dict {
-  if (v.version !== 1) return v;
-  const settings = isDict(v.settings) ? v.settings : {};
-  return { ...v, version: 2, feats: v.feats ?? v.marks, settings: { ...settings, master: settings.master ?? settings.volume } };
+/** Version 1 kept volume as one number and called feats "marks". Version 2 kept stations by their place in the list. */
+function migrate(raw: Dict): Dict {
+  let v = raw;
+  if (v.version === 1) {
+    const settings = isDict(v.settings) ? v.settings : {};
+    v = { ...v, version: 2, feats: v.feats ?? v.marks, settings: { ...settings, master: settings.master ?? settings.volume } };
+  }
+  if (v.version === 2) {
+    const old = isDict(v.stations) ? v.stations : {};
+    v = { ...v, version: 3, stations: Object.fromEntries(Object.entries(old).flatMap(([i, n]) => (FORMER_ORDER[Number(i)] ? [[FORMER_ORDER[Number(i)], n]] : []))) };
+  }
+  return v;
 }
 
 /** Accepts anything; whatever is not valid falls back to its default, field by field. */
@@ -172,7 +182,7 @@ export function readProfile(raw: unknown): Profile {
     history,
     daily,
     tutorialAsked: bool(v.tutorialAsked, false), tutorialDone: bool(v.tutorialDone, false),
-    hinted: strings(v.hinted), stations: counts(v.stations),
+    hinted: strings(v.hinted), stations: counts(v.stations), helped: strings(v.helped),
   };
 }
 
@@ -207,9 +217,13 @@ export function see(profile: Profile, what: { enemies?: string[]; relics?: strin
 }
 
 /** Remember the fewest actions a station took. */
-export function solved(profile: Profile, index: number, actions: number): Profile {
-  const best = profile.stations[index];
-  return best !== undefined && best <= actions ? profile : { ...profile, stations: { ...profile.stations, [index]: actions } };
+export function solved(profile: Profile, id: string, actions: number, helped = false): Profile {
+  const best = profile.stations[id];
+  const alone = best !== undefined && !profile.helped.includes(id);
+  // What was found alone is never replaced by what was shown, and always replaces it.
+  if (helped && alone) return profile;
+  if (!helped && best !== undefined && !alone) return { ...profile, stations: { ...profile.stations, [id]: actions }, helped: profile.helped.filter((x) => x !== id) };
+  return { ...profile, stations: { ...profile.stations, [id]: Math.min(best ?? actions, actions) }, helped: helped ? include(profile.helped, id) : profile.helped };
 }
 
 /** Enter a finished run in the ledger. Practice runs leave no trace. */

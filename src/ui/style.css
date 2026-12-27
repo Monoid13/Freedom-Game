@@ -585,3 +585,5 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='tall'] .vigil-row { grid-template-columns: 1.6rem 1fr; }
 [data-layout='tall'] .marks { grid-column: 1 / -1; }
 [data-layout='tall'] .marks i { flex: 1; }
+.redo:has(> :nth-child(3):not([hidden])) { grid-template-columns: 1fr 1fr; }
+.redo > :nth-child(3) { grid-column: 1 / -1; }

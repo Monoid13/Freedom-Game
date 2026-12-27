@@ -5,6 +5,7 @@
  */
 import { STATIONS } from '../core/index';
 import type { GameEvent, GameState, LanternId } from '../core/index';
+import { stationId } from './stations';
 import { LETTERS } from '../ui/story';
 import { LANTERN_IDS, MAX_VIGIL, type Profile } from './profile';
 
@@ -28,21 +29,21 @@ const LETTER = (id: keyof typeof LETTERS): Pick<Deed, 'gives' | 'letter'> => ({ 
 
 export const DEEDS: readonly Deed[] = [
   { id: 'descent', name: 'Mind the Step', how: 'Reach floor 3.', gives: 'The Bullseye lantern', lantern: 'bullseye', progress: (p) => [p.totals.deepest, 3] },
-  { id: 'lamplighter', name: 'Lamplighter', how: 'Light 25 braziers, over any number of runs.', gives: 'The Votive lantern', lantern: 'votive', progress: (p) => [p.totals.braziers, 25] },
+  { id: 'lamplighter', name: 'Lamplighter', how: 'Light 25 braziers, over any number of descents.', gives: 'The Votive lantern', lantern: 'votive', progress: (p) => [p.totals.braziers, 25] },
   { id: 'sexton', name: 'The Second Spade', how: 'Kill the Sexton on floor 4.', gives: 'The Janus lantern', lantern: 'janus', progress: (p) => [p.killsByKind.sexton ?? 0, 1] },
-  { id: 'drop', name: 'A Long Drop', how: 'Shove 8 creatures into pits, over any number of runs.', gives: 'Relics for shoving', opens: ['lever', 'long_shove', 'procession', 'hook'], progress: (p) => [p.totals.pitKills, 8] },
+  { id: 'drop', name: 'A Long Drop', how: 'Shove 8 creatures into pits, over any number of descents.', gives: 'Relics for shoving', opens: ['lever', 'long_shove', 'procession', 'hook'], progress: (p) => [p.totals.pitKills, 8] },
   { id: 'waterline', name: 'Below the Water Line', how: 'Reach floor 5.', gives: 'Relics and ink for working in the dark', opens: ['knife_dark', 'backdraft', 'sacristans_key', 'blink'], progress: (p) => [p.totals.deepest, 5] },
   { id: 'pair', name: 'Two at Once', how: 'Kill two creatures in the same turn.', gives: 'Relics for fighting crowds', opens: ['pike', 'thin_veil', 'swap'], progress: feat('pair') },
   { id: 'untouched', name: 'Untouched', how: 'Leave floor 3 or any deeper floor without losing a heart on it.', gives: 'Relics for the patient', opens: ['dripping_candle', 'paper_shroud', 'lens'], progress: feat('untouched') },
   { id: 'farside', name: 'Bad Company', how: 'Reach floor 9.', gives: 'Cursed relics, which take as well as give', opens: ['glass_heart', 'blind_saint', 'crow_tithe'], progress: (p) => [p.totals.deepest, 9] },
   { id: 'dawn', name: 'A Long Afternoon', how: 'Kill the Drowned Sun on floor 12.', gives: 'An ending', progress: feat('dawn') },
-  { id: 'dusk', name: 'Evening', how: 'In one descent, let all three keepers (floors 4, 8 and 12) die while the tile you stand on is dark.', gives: 'The other ending', progress: feat('dusk') },
+  { id: 'dusk', name: 'Evening', how: 'Let the sun set. The inscriptions on the way down say how.', gives: 'The other ending', progress: feat('dusk') },
   { id: 'quarrel', name: 'Somebody Else\u2019s Quarrel', how: 'Let one creature\u2019s blow kill another.', progress: feat('quarrel'), ...LETTER('quarrel') },
   { id: 'softly', name: 'Walk Softly', how: 'Finish floor 3 or any deeper floor without killing anything.', progress: feat('softly'), ...LETTER('softly') },
   { id: 'clean', name: 'A Clean Blade', how: 'Finish floor 3 or any deeper floor with 3 kills or more, none of them by your blade.', progress: feat('clean'), ...LETTER('clean') },
   { id: 'shut', name: 'Eyes Shut', how: 'Finish floor 3 or any deeper floor without once opening the shutter on it.', progress: feat('shut'), ...LETTER('shut') },
   { id: 'empty', name: 'Nothing in Your Hands', how: 'Reach floor 5 carrying no relic and no tool.', progress: feat('empty'), ...LETTER('empty') },
-  { id: 'rounds', name: 'The Rounds', how: 'Solve every station.', progress: (p) => [Object.keys(p.stations).length, STATIONS.length], ...LETTER('rounds') },
+  { id: 'rounds', name: 'The Rounds', how: 'Solve every station.', progress: (p) => [STATIONS.filter((_, i) => p.stations[stationId(i)]).length, STATIONS.length], ...LETTER('rounds') },
   { id: 'shelf', name: 'The Whole Shelf', how: 'Reach an ending with each of the four lanterns.', progress: (p) => [LANTERN_IDS.filter((id) => p.winsByLantern[id]).length, 4], ...LETTER('shelf') },
   { id: 'late', name: 'The Last Vigil', how: `Reach an ending at vigil ${MAX_VIGIL}.`, progress: (p) => [p.vigilWon >= MAX_VIGIL ? 1 : 0, 1], ...LETTER('late') },
 ];
@@ -50,7 +51,7 @@ export const DEEDS: readonly Deed[] = [
 export const isDone = (d: Deed, p: Profile): boolean => { const [n, of] = d.progress(p); return n >= of; };
 export const hasLantern = (p: Profile, id: LanternId): boolean => DEEDS.every((d) => d.lantern !== id || isDone(d, p));
 export const deedFor = (id: LanternId): Deed | undefined => DEEDS.find((d) => d.lantern === id);
-/** Vigil n+1 opens by winning at vigil n. */
+/** Vigil n+1 opens by an ending at vigil n. */
 export const topVigil = (p: Profile): number => Math.min(MAX_VIGIL, p.vigilWon + 1);
 export const lockedIds = (p: Profile): string[] => DEEDS.filter((d) => d.opens && !isDone(d, p)).flatMap((d) => [...d.opens!]);
 

@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, tally, topVigil, toTry } from '../../src/app/deeds';
 import { cleanSeed, dailyLantern, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
-import { HINTS, nextHint } from '../../src/app/hints';
+import { CURSED_HINT, HINTS, nextHint } from '../../src/app/hints';
 import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type KeyChoice } from '../../src/app/input';
-import { defaultProfile, loadProfile, PROFILE_KEY, readProfile, recordRun, saveProfile, type RunRecord } from '../../src/app/profile';
+import { defaultProfile, loadProfile, PROFILE_KEY, PROFILE_VERSION, readProfile, recordRun, saveProfile, solved, type RunRecord } from '../../src/app/profile';
 import { extend, frames, leadsTo, TRAIL_TURNS, type Trail } from '../../src/app/replay';
 import { loadRun, RUN_KEY, RUN_VERSION, saveRun, validState, type Run } from '../../src/app/runsave';
 import { back, canGo, go, open, top, type Screen, type Stack } from '../../src/app/screens';
@@ -15,7 +15,9 @@ import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
 import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
 import { hasIcon } from '../../src/ui/icons';
 import '../../src/ui/icons-things';
-import { deathLine, INSCRIPTIONS, nextInscription } from '../../src/ui/story';
+import { stationId, wayOut } from '../../src/app/stations';
+import { explore } from '../../tools/solve';
+import { deathLine, INSCRIPTIONS, nextInscription, RULES } from '../../src/ui/story';
 
 const start = (seed = 'test'): GameState => newRun({ seed, lantern: 'hooded' }).state;
 const record = (over: Partial<RunRecord> = {}): RunRecord => ({
@@ -94,7 +96,7 @@ describe('profile', () => {
     expect(p.settings.master).toBe(0.3);
     expect(p.feats).toEqual(['pair']);
     expect(p.totals.kills).toBe(7);
-    expect(p.version).toBe(2);
+    expect(p.version).toBe(PROFILE_VERSION);
   });
   test('unreadable text is set aside, not destroyed', () => {
     const store = memoryStore();
@@ -440,7 +442,7 @@ describe('deeds that ask for another way to play', () => {
     expect(toTry(p, 0)).toBeTruthy();
     expect(toTry({ ...p, totals: { ...p.totals, braziers: 24 } }, 0)!.id).toBe('lamplighter');
     const all = { ...p, feats: ['pair', 'untouched', 'dawn', 'quarrel', 'softly', 'clean', 'shut', 'empty'], totals: { ...p.totals, deepest: 12, braziers: 99, pitKills: 9 }, killsByKind: { sexton: 1 }, vigilWon: 8,
-      winsByLantern: { hooded: 1, bullseye: 1, votive: 1, janus: 1 }, stations: Object.fromEntries(STATIONS.map((_, i) => [i, 9])) };
+      winsByLantern: { hooded: 1, bullseye: 1, votive: 1, janus: 1 }, stations: Object.fromEntries(STATIONS.map((_, i) => [stationId(i), 9])) };
     expect(DEEDS.filter((d) => !isDone(d, all)).map((d) => d.id)).toEqual(['dusk']);
     expect(toTry(all, 0)).toBeNull();
   });
@@ -449,6 +451,54 @@ describe('deeds that ask for another way to play', () => {
     expect(p.vigilByLantern).toEqual({ hooded: 2 });
     const { vigilByLantern: _gone, ...older } = p;
     expect(readProfile(older).vigilByLantern).toEqual({ hooded: 2 });
+  });
+});
+
+describe('the words of the rules', () => {
+  const texts = [...RULES.map(([, t]) => t), ...HINTS.map((h) => h.text), CURSED_HINT.text];
+  test('no rule needs more than 25 words', () => { expect(texts.filter((t) => t.split(/\s+/).length > 25)).toEqual([]); });
+  test('one thing has one name', () => {
+    const said = [...texts, ...DEEDS.flatMap((d) => [d.how, d.gives])];
+    // Voices on the walls may say what they like. Rules may not.
+    expect(said.filter((t) => /\b(frozen|petrified|wind-up|boss|runs?|wins?|lamp|freed)\b/.test(t))).toEqual([]);
+  });
+});
+
+describe('stations', () => {
+  const start = newStation(0).state;
+  const { solution } = explore(start, undefined, 400_000, true);
+  test('help goes on from the way that works', () => {
+    const past: GameState[] = [];
+    let s = start;
+    for (const a of solution) {
+      expect(wayOut(0, past, s, solution)).toEqual({ back: 0, action: a });
+      past.push(s);
+      s = step(s, a).state;
+    }
+    expect(s.phase).toBe('won');
+  });
+  test('help takes back exactly what led away from it', () => {
+    const one = step(start, solution[0]!).state;
+    const off = step(one, { type: 'shutter' }).state;
+    const further = step(off, { type: 'wait' }).state;
+    expect(wayOut(0, [start, one, off], further, solution)).toEqual({ back: 2, action: solution[1] });
+    expect(wayOut(0, [], further, solution)).toBeNull();
+    expect(wayOut(0, [], start, [])).toBeNull();
+  });
+  test('what was found alone is worth more than what was shown', () => {
+    const shown = solved(defaultProfile(), 'rest', 7, true);
+    expect([shown.stations, shown.helped]).toEqual([{ rest: 7 }, ['rest']]);
+    const alone = solved(shown, 'rest', 12);
+    expect([alone.stations, alone.helped]).toEqual([{ rest: 12 }, []]);
+    expect(solved(alone, 'rest', 7, true)).toBe(alone);
+    expect(solved(alone, 'rest', 9).stations).toEqual({ rest: 9 });
+    expect(solved(alone, 'rest', 20).stations).toEqual({ rest: 12 });
+  });
+  test('records of an older profile move from places to names', () => {
+    const p = readProfile({ ...defaultProfile(), version: 2, stations: { 0: 3, 5: 8, 23: 30, 99: 1 } });
+    expect(p.stations).toEqual({ 'the-long-slide': 3, 'rest': 8, 'the-last-lamp': 30 });
+    expect(readProfile(p)).toEqual(p);
+    expect(new Set(STATIONS.map((_, i) => stationId(i))).size).toBe(STATIONS.length);
   });
 });
 

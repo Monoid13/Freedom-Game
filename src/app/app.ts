@@ -168,15 +168,15 @@ export class App {
         },
         back: () => this.go('title'),
       });
-      case 'stations': return views.stationsView({ best: this.session.profile.stations, start: (i) => this.beginStation(i), back: () => this.go('title') });
+      case 'stations': return views.stationsView({ best: this.session.profile.stations, helped: this.session.profile.helped, start: (i) => this.beginStation(i), back: () => this.go('title') });
       case 'solved': {
         const { station, stats } = this.state!;
         return views.solvedView({
-          index: station!, actions: stats.turns, before: this.bestBefore,
+          index: station!, actions: stats.turns, before: this.bestBefore, helped: this.session.helped,
           next: () => this.beginStation(station! + 1), again: () => this.beginStation(station!), all: () => this.leaveStation(),
         });
       }
-      case 'fallen': return views.fallenView({ undo: () => { this.close(); this.play.undo(); }, again: () => this.beginStation(this.state!.station!), all: () => this.leaveStation() });
+      case 'fallen': return views.fallenView({ help: this.session.mayHelp ? () => { this.close(); this.play.undo(); this.play.help(); } : null, undo: () => { this.close(); this.play.undo(); }, again: () => this.beginStation(this.state!.station!), all: () => this.leaveStation() });
       case 'keys': return views.keysView({
         keys: this.session.profile.settings.keys, back: () => this.close(),
         change: (keys) => { this.session.save({ settings: { ...this.session.profile.settings, keys } }); this.applySettings(); this.audio.ui('click'); },

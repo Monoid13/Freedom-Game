@@ -9,7 +9,7 @@ import { LESSON_KEYS } from './story';
 
 export type HudCommand =
   | { type: 'dir'; dir: Dir } | { type: 'turnMode' } | { type: 'shutter' } | { type: 'wait' } | { type: 'tool'; slot: number }
-  | { type: 'look' } | { type: 'menu' } | { type: 'undo' } | { type: 'restart' };
+  | { type: 'look' } | { type: 'menu' } | { type: 'undo' } | { type: 'restart' } | { type: 'help' };
 
 export interface Card { title: string; kicker?: string; lines: string[]; icon?: string; notes?: string[] }
 
@@ -26,7 +26,7 @@ export interface Hud {
   card(card: Card | null, floating: boolean, low?: boolean): void;
   log(lines: readonly string[]): void;
   announce(text: string): void;
-  mode(m: { turn: boolean; look: boolean; tool: number | null; undo: boolean }): void;
+  mode(m: { turn: boolean; look: boolean; tool: number | null; undo: boolean; help: boolean }): void;
   /** Show the keys the player has chosen. */
   keys(choice: KeyChoice): void;
   banner(title: string, text: string, kicker: string): void;
@@ -105,7 +105,9 @@ export function createHud(command: (c: HudCommand) => void): Hud {
   const menu = btn('menu', 'Menu', null, 'menu', () => ({ type: 'menu' }));
   const undo = btn('undo', 'Undo', 'undo', 'undo', () => ({ type: 'undo' }));
   const restart = btn('restart', 'Restart', 'restart', 'restart', () => ({ type: 'restart' }));
-  const redo = h('div', { class: 'redo', hidden: true }, undo, restart);
+  const help = btn('help', 'Show a step', 'help', 'help', () => ({ type: 'help' }));
+  help.hidden = true;
+  const redo = h('div', { class: 'redo', hidden: true }, undo, restart, help);
   turn.setAttribute('aria-pressed', 'false');
   look.setAttribute('aria-pressed', 'false');
   const tools = [0, 1, 2].map((slot) => {
@@ -211,9 +213,9 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       setText(bellNum, `${s.floor.gatherIn}${hurried ? ' \u00d72' : ''}`);
       bell.classList.toggle('hurried', hurried);
       bell.setAttribute('aria-label', `The Gathering in ${s.floor.gatherIn}, counting ${hurried ? 'two' : 'one'} a turn`);
-      bell.title = `The Gathering: at zero something new crawls out of the dark.${hurried ? ' Your lantern is dark, so it counts two a turn.' : ''}`;
+      bell.title = `The Gathering: ${s.floor.boss ? 'at zero the bell wakes the keeper.' : 'at zero something new crawls out of the dark.'}${hurried ? ' Your shutter is closed, so the bell counts two a turn.' : ''}`;
       bell.classList.toggle('low', s.floor.gatherIn <= 5);
-      setText(lampText, `${LANTERNS[p.lantern].name}, ${p.oil <= 0 ? 'out of oil' : p.shutterOpen ? 'open' : 'shut'}, facing ${DIRS[p.dir]}.${s.shades ? ` ${plural(s.shades, 'shade')} behind you.` : ''}`);
+      setText(lampText, `${LANTERNS[p.lantern].name}, ${p.shutterOpen ? (p.oil <= 0 ? 'out of oil' : 'open') : 'closed'}, facing ${DIRS[p.dir]}.${s.shades ? ` ${plural(s.shades, 'shade')} behind you.` : ''}`);
 
       const bosses = s.enemies.filter((e) => ['sexton', 'saintA', 'saintB', 'drownedSun'].includes(e.kind));
       const high = bosses.length > 0 && isInverted(s);
@@ -314,6 +316,7 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       look.setAttribute('aria-pressed', String(m.look));
       root.classList.toggle('turning', m.turn);
       tools.forEach((t, i) => t.el.setAttribute('aria-pressed', String(m.tool === i)));
+      help.hidden = !m.help;
       undo.disabled = !m.undo;
       restart.disabled = !m.undo;
     },

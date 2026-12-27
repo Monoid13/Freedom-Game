@@ -1,6 +1,8 @@
 /** What the player has: the profile, the descent in progress, and the disk they live on. No screens, no drawing. */
+import type { Action } from '../core/index';
 import { computeLight, newRun, newStation, previewAction } from '../core/index';
 import type { GameEvent, GameState, LanternId, Offer } from '../core/index';
+import { stationId, stuck, wayOut } from './stations';
 import { INSCRIPTIONS, nextInscription, type Inscription } from '../ui/story';
 import { hash, score } from './daily';
 import { lockedIds, newFloorLog, news, topVigil, type Deed } from './deeds';
@@ -86,8 +88,12 @@ export class Session {
 
   // ------------------------------------------------------------ stations
 
+  /** How long and how hard the present station has been tried. Starting again does not reset it; another station does. */
+  private trying = { station: -1, actions: 0, since: 0, helped: false };
+
   beginStation(index: number): GameEvent[] {
     const { state, events } = newStation(index);
+    if (this.trying.station !== index) this.trying = { station: index, actions: 0, since: performance.now(), helped: false };
     this.park();
     this.past = [];
     this.run = { version: RUN_VERSION, kind: 'station', day: null, state, floorLog: newFloorLog(state), inscriptions: [], log: [], trail: null };
@@ -95,7 +101,7 @@ export class Session {
   }
 
   /** The state before an action, kept so that it can be taken back. */
-  remember(state: GameState): void { if (state.station !== null) this.past.push(state); }
+  remember(state: GameState): void { if (state.station !== null) { this.past.push(state); this.trying.actions++; } }
   get canUndo(): boolean { return this.past.length > 0; }
   /** Take back the last action. Returns the state that is current again, or null when there was nothing to take back. */
   undo(): GameState | null {
@@ -105,11 +111,28 @@ export class Session {
     return state;
   }
 
+  /** Help is offered to whoever has tried for a while, and stays once it was used. */
+  get mayHelp(): boolean {
+    const { station, actions, since, helped } = this.trying;
+    return this.run?.kind === 'station' && (helped || stuck(station, actions, performance.now() - since));
+  }
+  get helped(): boolean { return this.trying.helped; }
+  /** The next step of the shortest way, after taking back whatever led away from it. */
+  help(): { action: Action; back: number } | null {
+    if (!this.mayHelp) return null;
+    const way = wayOut(this.trying.station, this.past, this.run!.state);
+    if (!way) return null;
+    this.trying.helped = true;
+    for (let n = 0; n < way.back; n++) this.undo();
+    return way;
+  }
+
   /** Enter a solution. Returns the best before this one. */
   solve(): number | null {
     const { station, stats } = this.run!.state;
-    const before = this.profile.stations[station!] ?? null;
-    this.profile = solved(this.profile, station!, stats.turns);
+    const id = stationId(station!);
+    const before = this.profile.stations[id] ?? null;
+    this.profile = solved(this.profile, id, stats.turns, this.trying.helped);
     this.save();
     return before;
   }
@@ -119,6 +142,7 @@ export class Session {
     if (done) this.save({ tutorialDone: true });
     if (!this.aside) return;
     this.past = [];
+    this.trying = { station: -1, actions: 0, since: 0, helped: false };
     this.run = this.parked;
     this.parked = null;
   }

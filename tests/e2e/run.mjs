@@ -674,7 +674,7 @@ test('stations: solved with known answers, taken back to the exact earlier state
   await t.press('Escape');
   await t.on('title');
   equal(await ledger(), before, 'stations leave no trace in the ledger or in the saved descent');
-  equal(await t.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']).stations), { 0: STATIONS[0].par, 1: STATIONS[1].par, 9: STATIONS[9].par }, 'the best results are kept');
+  equal(await t.page.evaluate(() => Object.values(JSON.parse(localStorage['vesperstone.profile']).stations)), [STATIONS[0].par, STATIONS[1].par, STATIONS[9].par], 'the best results are kept');
   await resume(t);
   equal(await t.state(), parked, 'the descent waited');
   await t.done();
