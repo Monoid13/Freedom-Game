@@ -4,7 +4,7 @@ import type { EnemyKind, GameState } from '../core/index';
 
 export interface Hint { id: string; icon: string; text: string; when: (s: GameState) => boolean }
 
-const meets = (kind: EnemyKind) => (s: GameState): boolean => s.enemies.some((e) => e.kind === kind);
+const meets = (kind: EnemyKind | 'monstrance' | 'echo') => (s: GameState): boolean => s.enemies.some((e) => e.kind === kind);
 
 /** Most pressing first: only one is shown at a time. */
 export const HINTS: readonly Hint[] = [
@@ -21,6 +21,8 @@ export const HINTS: readonly Hint[] = [
   { id: 'lurcher', icon: 'lurcher', when: meets('lurcher'), text: 'A Lurcher moves two tiles a turn and walks around your light. Do not count on it being far away.' },
   { id: 'brute', icon: 'brute', when: meets('brute'), text: 'A Bellringer cannot be shoved, and it hits hard. Step aside when it swings, then strike it in the dark.' },
   { id: 'eclipse', icon: 'eclipse', when: meets('eclipse'), text: 'Your light goes out near an Eclipse. It is always flesh, and moves only every other turn: strike on the turn it rests.' },
+  { id: 'monstrance', icon: 'monstrance', when: meets('monstrance'), text: 'A Monstrance shines while light falls on it, and holds whatever stands near. Look away, and its light goes out too.' },
+  { id: 'echo', icon: 'echo', when: meets('echo'), text: 'An Echo moves only when you step, and always the other way. Stand still and it stands still. Step away and it comes.' },
   { id: 'snuffer', icon: 'snuffer', when: meets('snuffer'), text: 'A Snuffer puts out braziers and does not care for you. Your lantern holds it. A brazier does not.' },
   { id: 'wraith', icon: 'wraith', when: meets('wraith'), text: 'A Wraith walks through walls. Only light stops it, so do not trust your back to stone.' },
   { id: 'goal', icon: 'brazier', when: (s) => s.floor.index === 1 && !s.floor.stairsOpen, text: 'Light every brazier to open the stair down: walk into one to light it. The bell counts the turns until something new comes.' },
