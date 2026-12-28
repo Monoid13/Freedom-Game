@@ -119,9 +119,9 @@ export const RULES: readonly [string, string][] = [
   ['Attacks', 'A creature marks tiles, and strikes them a turn later. Light only delays a raised attack. Shoving the creature away ends it.'],
   ['Shoving', 'Shoved stone slides until something stops it. Against another creature, both are hurt. In a pit it is gone, and pays double ash.'],
   ['Braziers', 'Light them all to open the stair. Their light holds a creature for ten turns, then wakes it. A keeper puts out fires.'],
-  ['The Gathering', 'At zero something new crawls out of the dark, and sooner each time. A closed shutter makes the bell count two a turn.'],
+  ['The Gathering', 'At zero something new crawls out of the dark, sooner each time. A closed shutter doubles the count. Late bells wake everything for a turn.'],
   ['Keepers', 'On floors 4, 8 and 12 only the keeper\u2019s death opens the stair. There the bell calls nobody, but wakes the keeper for one turn.'],
-  ['Ash', 'Kills leave ash. Shrines take it for hearts, oil and relics. After a floor, one more boon can be bought with it.'],
+  ['Ash', 'Kills leave ash. Shrines take it for hearts, oil and relics. After each floor you take one boon, or 2 ash instead.'],
 ];
 
 /** How to do what each lesson asks, for keys and mouse, and for touch. Index = lesson - 1. */

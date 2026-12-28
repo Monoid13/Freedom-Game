@@ -506,7 +506,7 @@ for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }
     const go = (dir) => act({ type: 'move', dir });
     /** Do what a tip says: "Not hurt if you strike the husk to the east or turn to face south." */
     const obey = async (tip) => {
-      const first = /(?:Not hurt|Clear of the attack) if you (.*?)( or |\.|, )/.exec(tip)?.[1];
+      const first = /(?:Not hurt|Not cornered|Clear of the attack) if you (.*?)( or |\.|, )/.exec(tip)?.[1];
       const dir = DIRS.findIndex((d) => first?.includes(d));
       assert(first, `the tip says what to do: ${tip}`);
       await act(/shutter/.test(first) ? { type: 'shutter' } : /turn to face/.test(first) ? { type: 'face', dir } : { type: 'move', dir });
@@ -561,22 +561,23 @@ for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }
     await says(4, 'Now light the brazier');
     await walkTo(act, t);
 
-    await says(5, 'marks the tiles it will strike one turn before', 'Be elsewhere', 'Light every brazier and take the stair');
+    await says(5, 'marks the tiles it will strike one turn before', 'Be elsewhere', 'Light both braziers and take the stair');
     await t.shot('newcomer-5');
-    // An open fight, with more than one way through it. What the tips say keeps this reader from every wound for as long
-    // as they are followed; how to win it is the player's own affair, and here the solver's.
-    for (let i = 0; i < 10; i++) {
+    // A small fight, won by the words alone: do what the tip says, strike when it says so, and else go on to the next brazier.
+    let over = false;
+    for (let i = 0; !over && i < 60; i++) {
       const { tip } = await read();
-      if (/Not hurt if|Clear of the attack/.test(tip)) { await obey(tip); continue; }
+      if (/(Not hurt|Not cornered|Clear of the attack) if/.test(tip)) { await obey(tip); continue; }
       const s = await t.state();
-      const dir = toward(s);
-      if (dir === null || tip.includes('Every way you can go hurts') || new RegExp(`Going [^.]*${DIRS[dir]}`).test(tip)) await act({ type: 'wait' });
-      else await go(dir);
+      const strike = /You can strike [^.]* (north|east|south|west)\./.exec(tip)?.[1];
+      const dir = strike ? DIRS.indexOf(strike) : /Ahead of you: strike/.test(tip) ? s.player.dir : toward(s);
+      if (dir === null || tip.includes('Every way you can go hurts') || (!strike && new RegExp(`(Going|going) [^.]*${DIRS[dir]}`).test(tip))) over = (await act({ type: 'wait' })).state.phase === 'won';
+      else over = (await go(dir)).state.phase === 'won';
     }
-    for (const a of solve(await t.state())) await act(a);
+    assert(over, 'the words lead out of the last lesson');
     await t.on('title');
     assert(await page.getByText('The lessons are done').isVisible(), 'a word on finishing');
-        await t.done();
+    await t.done();
   });
 }
 

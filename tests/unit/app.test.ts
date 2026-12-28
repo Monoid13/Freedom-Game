@@ -13,7 +13,7 @@ import { memoryStore, openStore } from '../../src/app/storage';
 import { actionFor, aroundYou, meaning } from '../../src/app/point';
 import { bellHurried, forecast, narrate, readEnemy, readTile, same, woundLine } from '../../src/app/telling';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
-import { ENEMIES, GATHER_BITE, legalActions, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
+import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type Action, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
 import { hasIcon } from '../../src/ui/icons';
 import '../../src/ui/icons-things';
 import { stationId, wayOut } from '../../src/app/stations';
@@ -395,12 +395,14 @@ describe('a way out for beginners', () => {
   test('when staying hurts, the guided tip names only what does not, or says that nothing helps', () => {
     let named = 0;
     for (const seed of ['new3', 'new7', 'new1']) playRun('naive', 'hooded', seed, 0, { depth: 1, width: 1 }, (s) => {
-      if (s.phase !== 'play' || forecast(s, wait).preview.damage === 0) return;
-      const free = legalActions(s).filter((a) => a.type !== 'tool' && a.type !== 'wait' && !step(s, a).events.some((e) => e.type === 'playerHurt'));
+      // What the Gathering takes cannot be dodged, and has a sentence of its own.
+      const dealt = (a: Action): boolean => step(s, a).events.some((e) => e.type === 'playerHurt' && e.by !== 'other');
+      if (s.phase !== 'play' || !dealt(wait)) return;
+      const free = legalActions(s).filter((a) => a.type !== 'tool' && a.type !== 'wait' && !dealt(a));
       const tip = aroundYou(s, true)!;
       if (!free.length) { expect(tip).toMatch(/hurts/); return; }
       const titles = free.map((a) => { const t = forecast(s, a).title.toLowerCase(); return a.type === 'move' && !/north|east|south|west/.test(t) ? `${t} to the ${['north', 'east', 'south', 'west'][a.dir]}` : t; });
-      const said = /^Not hurt if you (.*)\.$/.exec(tip)?.[1]?.toLowerCase();
+      const said = /^(?:At the next bell[^.]*\. (?:Go down\. )?|The Gathering takes [^.]*\. )?(?:Not hurt|No other wound) if you (.*)\.$/.exec(tip)?.[1]?.toLowerCase();
       expect(said, tip).toBeTruthy();
       expect(titles.some((t) => said === t || (said!.startsWith(`${t} or `) && titles.includes(said!.slice(t.length + 4)))), `${said} of ${titles}`).toBe(true);
       named++;
@@ -450,13 +452,15 @@ describe('a way out for beginners', () => {
     expect(named).toBeGreaterThan(2);
     expect(marked).toBeGreaterThan(2);
   });
+  /** The toll from which each also takes a heart (GATHER_DOOM). The next lines fail if it changes. */
+  const DOOM = 20;
   test('the share the Gathering takes is told before it is due, and named when it is', () => {
     const s = scene(`
       ######
       #....#
       #.@..#
       ######`, { dir: E });
-    const late = (gatherIn: number): GameState => ({ ...s, floor: { ...s.floor, gatherings: GATHER_BITE - 1, gatherIn } });
+    const late = (gatherIn: number): GameState => ({ ...s, floor: { ...s.floor, gatherings: DOOM - 1, gatherIn } });
     expect(aroundYou(late(5))).toMatch(/At the next bell the Gathering takes a heart/);
     expect(aroundYou(late(1))).toMatch(/takes a heart now, unless you take the stair/);
     expect(forecast(late(1), wait).phrases[0]!.text).toBe('You lose 1 heart to the Gathering.');
@@ -762,6 +766,39 @@ describe('pace: detail follows what the device can do', () => {
     expect(drawn(interval({ ...m, quiet: 5000 }), 60)).toBe(30);
     expect(drawn(interval({ ...m, quiet: 60_000 }), 60)).toBeLessThanOrEqual(17);
     expect(drawn(interval({ ...m, covered: true, picture: true }), 60)).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('rules that came with round 3 of the simulation', () => {
+  test('records of stations that are gone are kept, count for nothing and harm nothing', () => {
+    const old = readProfile({ ...defaultProfile(), version: 2, stations: { 0: 3, 15: 9, 20: 7 } });
+    expect(old.stations).toMatchObject({ 'three-and-a-moon': 9, 'stepping-stones': 7 });
+    const ids = STATIONS.map((_, i) => stationId(i));
+    for (const gone of ['three-and-a-moon', 'stepping-stones']) expect(ids).not.toContain(gone);
+    expect(DEEDS.find((d) => d.id === 'rounds')!.progress!(old)).toEqual([1, STATIONS.length]);
+    const all = { ...old, stations: Object.fromEntries(ids.filter((id) => id !== 'the-long-slide').map((id) => [id, 5])) };
+    expect(DEEDS.find((d) => d.id === 'rounds')!.progress!({ ...all, stations: { ...old.stations, ...all.stations } })).toEqual([STATIONS.length, STATIONS.length]);
+  });
+  test('every station has a name that lasts and knows its way out', () => {
+    expect(new Set(STATIONS.map((x) => x.id)).size).toBe(STATIONS.length);
+    for (const [i, x] of STATIONS.entries()) {
+      const first = newStation(i).state;
+      expect(wayOut(i, [], first), x.id).toEqual({ back: 0, action: x.solution[0] });
+    }
+  });
+  test('a creature that no light holds says so, and a late bell is announced', () => {
+    const s = scene(`
+      #########
+      #@..h...#
+      #.......#
+      #########`, { dir: E });
+    const awake: GameState = { ...s, enemies: s.enemies.map((e) => ({ ...e, data: { ...e.data, loose: 2 } })) };
+    expect(readEnemy(s, s.enemies[0]!)).toMatchObject({ traits: [] });
+    expect(readEnemy(awake, awake.enemies[0]!).traits).toEqual(['Awake: no light holds it']);
+    expect(readEnemy(awake, awake.enemies[0]!).state).toMatch(/^Flesh.*free to act/);
+    const late = (gatherings: number): GameState => ({ ...s, floor: { ...s.floor, gatherings, gatherIn: 4 } });
+    expect(aroundYou(late(0), true) ?? '').not.toMatch(/bell/);
+    expect(aroundYou(late(8), true)).toMatch(/At the next bell no light holds for a turn/);
   });
 });
 

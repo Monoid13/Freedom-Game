@@ -164,6 +164,7 @@ export function readEnemy(state: GameState, e: Enemy): Reading {
   const traits: string[] = [];
   if (!info.shovable) traits.push('Cannot be shoved');
   if (!info.opaque) traits.push('Casts no shadow');
+  if (e.data.loose) traits.push(e.data.loose === 1 ? 'Awake this turn: no light holds it' : 'Awake: no light holds it');
   return {
     name: info.name,
     does: info.blurb,
@@ -257,7 +258,7 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
         break;
       case 'enemyWindup': out.push(`${who(ev.id)} raises an attack.`); break;
       case 'enemyStrike': if (!ev.hit) out.push(`${who(ev.id)} strikes and misses.`); break;
-      case 'playerHurt': wounded = true; out.push(`${ev.by === 'pit' ? 'You are hurt' : `${cap(nameOf(ev.by))} hits you`}: ${plural(ev.amount, 'heart')} lost, ${ev.hp} left.`); break;
+      case 'playerHurt': wounded = true; out.push(`${ev.by === 'other' ? 'You have stayed too long, and the dark takes its share' : ev.by === 'pit' ? 'You are hurt' : `${cap(nameOf(ev.by))} hits you`}: ${plural(ev.amount, 'heart')} lost, ${ev.hp} left.`); break;
       case 'playerHeal': out.push(`You recover ${plural(ev.amount, 'heart')}.`); break;
       case 'lampOut': out.push('The oil is gone. The lantern lights only the tile you face.'); break;
       case 'brazier': out.push(ev.lit ? 'The brazier catches.' : 'A brazier goes out.'); break;
