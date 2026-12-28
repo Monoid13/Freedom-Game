@@ -126,11 +126,11 @@ export const wetOf = (id: SoundId): number => (id.startsWith('ui_') || MINOR.has
 /** Trim per sound in dB, set by measuring each one offline against a target peak (hurt -8, blade -16, feet -23 dBFS). */
 export const TRIM: Record<SoundId, number> = {
   step: 6, splash: 10, turn: 14, open: 14, close: 6, slash: 16, cut: 8, grind: 8, bump: 6, crash: 6, fall: 5, dissolve: 7, crumble:
-  6, scuttle: 19, heavy: 2, near: 9, crack: 8, chest: 5, glass: 13, flutter: 12, windup: 13, swing: 8, chant: 10.5, freeze: 15, wake: 21, spawn: 8.5, hurt: 5, heal: 6, oil: 2,
+  6, scuttle: 19, heavy: 2, near: 11.5, crack: 8, chest: 5, glass: 13, flutter: 12, windup: 13, swing: 8, chant: 10.5, freeze: 15, wake: 21, spawn: 8.5, hurt: 5, heal: 6, oil: 2,
   lowOil: 14, lampOut: 9, ash: 10, ignite: 6, snuff: 7, stairs: 7.5, pickup: 8, treasure: 6, tool: 12, flare: 10, fade: 13, gather: 10.5,
   relic: 10, toll: 3, raise: 6, wrath: 3, tideHigh: 4, tideLow: 3, omen: 5, sextonRise: 2, saintsDescend: 3, sunRise: 0, sextonDeath: 4, saintDeath: 4,
   sunDeath: 0, mourn: 3, turning: 7, death: 3, victory: 2, chime: 6, enter: 4,
-  deny: 13, ui_deny: 13, ui_hover: 11, ui_click: 9, ui_back: 10, ui_open: 8, ui_boon: 5, ui_doom: 5,
+  deny: 13, ui_deny: 13, ui_hover: 11, ui_click: 9, ui_back: 10, ui_open: 8, ui_boon: 5, ui_doom: 6.5,
 };
 
 type Play = (k: Kit, o: AudioNode, t: number, count: number) => void;
