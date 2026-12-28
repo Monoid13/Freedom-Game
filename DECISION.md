@@ -201,3 +201,11 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-28 | Worker C | A photograph took 7.3 s at 2560x1440, because the game went on drawing behind it | One drawn frame, then none until the photograph is taken; a state already checked does not cross to the test again. The 58 tests of both rounds: 2079 s of work before, 1286 s after, with nothing left out | The time went into pictures nobody looked at |
 | 2026-12-28 | Worker C | The title now measures how slow a device is, and scenes appear sooner | A slow device starts its first floor in low detail; a scene counts as shown after 1.3 s and 8 frames instead of 2.2 s and 45 | Finding out twice costs the first seconds of the first floor, and the wait was made for slower scenes |
 | 2026-12-28 | Worker C | Two unit tests took 4 to 5 s, and up to their limit under load | Forecasts are kept for each state, and the tests split by run: at most 0.9 s each when alone, with six runs of pointing instead of four | The game gains as well: a forecast is asked for with every movement of the pointer |
+
+## Lead: findings of the complete selection on round 5 of the interface
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Lead | "Gamepad alone" failed once in CI: a slider moved two steps on one press, because a slow frame passed the 320 ms after which a held direction repeats | One look adds at most 100 ms to the time a direction counts as held | A hitch must never turn one step into two; in this game that can end a run |
+| 2026-12-28 | Lead | WebKit: brightness of five pictures of a still title 5.6, 41.8, 41.8, 41.8, 41.8 | The tests wait two frames after drawing before they take a picture | Drawn is not yet shown; the game stood still |
+| 2026-12-28 | Lead | Firefox warned about memory that was never cleared, only while the tests held drawing back | The tests let through clears of off-screen memory | The game clears it; the rig had swallowed the call |
