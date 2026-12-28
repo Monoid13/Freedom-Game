@@ -201,7 +201,8 @@ export class Play {
     hud.log(log);
     // Whoever sees the board sees a raised attack. Whoever listens is told.
     const harm = state.phase === 'play' ? ifYouWait(state).phrases.filter((p) => p.tone === 'bad').map((p) => p.text) : [];
-    hud.announce([...lines, ...(harm.length ? [`If you wait: ${harm.join(' ')}`] : [])].join(' '));
+    const out = harm.length && this.guided() && ifYouWait(state).preview.damage > 0 ? aroundYou(state, true) : null;
+    hud.announce([...lines, ...(harm.length ? [`If you wait: ${harm.join(' ')}`] : []), out ?? ''].join(' '));
     this.host.music();
     if (state.phase !== before.phase) this.changePhase(before);
     else if (['boon', 'path', 'shrine'].includes(state.phase)) this.host.chooseAgain();

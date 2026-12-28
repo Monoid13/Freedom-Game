@@ -446,11 +446,6 @@ export class App {
     if (el instanceof HTMLInputElement && el.type === 'range' && (intent.dir === 1 || intent.dir === 3)) {
       if (e.code.startsWith('Arrow')) return;
     }
-    if (el?.getAttribute('role') === 'tabpanel' && (intent.dir === 0 || intent.dir === 2)) {
-      const down = intent.dir === 2;
-      const more = down ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0;
-      if (more) { e.preventDefault(); el.scrollBy({ top: down ? 80 : -80 }); return; }
-    }
     e.preventDefault();
     this.menuIntent(intent);
   }
@@ -460,6 +455,17 @@ export class App {
     if (this.screen === 'replay' && i.type === 'dir' && i.dir % 2) { this.look(i.dir === 1 ? 1 : -1); return; }
     if (i.type === 'undo' && this.screen === 'fallen') { this.close(); this.play.undo(); return; }
     if (i.type === 'restart' && (this.screen === 'fallen' || this.screen === 'solved')) { this.beginStation(this.state!.station!); return; }
+    const el = document.activeElement;
+    // The same for letters and for a gamepad, which the browser itself does not know how to use on these.
+    if (i.type === 'dir' && el instanceof HTMLInputElement && el.type === 'range' && i.dir % 2) {
+      if (i.dir === 1) el.stepUp(); else el.stepDown();
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (i.type === 'dir' && el?.getAttribute('role') === 'tabpanel' && !(i.dir % 2)) {
+      const down = i.dir === 2;
+      if (down ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) { el.scrollBy({ top: down ? 80 : -80 }); return; }
+    }
     if (i.type === 'dir' && layer) {
       const d = [[0, -1], [1, 0], [0, 1], [-1, 0]][i.dir]!;
       moveFocus(layer, d[0]!, d[1]!);

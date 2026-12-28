@@ -86,6 +86,8 @@ p { text-wrap: pretty; }
   background: linear-gradient(var(--sheet) 40%, transparent) 0 0 / 100% 3rem no-repeat local, linear-gradient(transparent, var(--sheet) 60%) 0 100% / 100% 3rem no-repeat local,
     linear-gradient(rgb(242 179 90 / 0.12), transparent) 0 0 / 100% 0.9rem no-repeat scroll, linear-gradient(transparent, rgb(242 179 90 / 0.12)) 0 100% / 100% 0.9rem no-repeat scroll; }
 .sheet-body { padding: 2px 4px 4px; }
+/* what has the focus is not left behind the row of buttons that stays in sight */
+.sheet-body :is(button, input, summary):not(.sheet-body > .row *) { scroll-margin-block: 0.5rem 4.6rem; }
 .sheet > .rule { flex: none; }
 .lead { font-size: 1.12rem; text-align: center; }
 .sheet-body > .hint { text-align: center; }
@@ -322,7 +324,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .act.vacant { display: none; }
 [data-screen='summary'] .rail { visibility: hidden; }
 .verbs .act { flex-direction: column; gap: 0; padding: 0.2rem 0; }
-.verbs .act-label { max-width: 100%; font-size: 0.72rem; line-height: 1.15; white-space: nowrap; }
+.verbs .act-label { max-width: 100%; font-size: 0.68rem; line-height: 1.15; white-space: nowrap; }
 .verbs .act kbd { font-size: 0.66rem; line-height: 1.1; }
 .verbs .shutter.lit .icon { color: var(--flame); }
 .act.tool { justify-content: flex-start; padding: 0 0.7rem; }
@@ -366,6 +368,9 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 /* the panel ends above the direction pad, however long its text is */
 [data-layout='short'].with-pad .rail.left { padding-bottom: calc(138px + 0.9rem); }
 [data-layout='short'] .lesson :is(.oil, .stats) { display: none; }
+/* a lesson needs the height more than the width: its number stands beside its name */
+[data-layout='short'] .lesson .place { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; }
+[data-layout='short'] .lesson .place-name { order: -1; }
 :is([data-layout='short'], [data-layout='tall']) .goal { margin-top: 0.2rem; }
 [data-layout='short'] .pad { position: absolute; left: calc(0.8rem + var(--safe-l)); bottom: calc(0.5rem + var(--safe-b)); grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); }
 [data-layout='short'] .forecast { flex: 1; min-height: 0; overflow: hidden; }
