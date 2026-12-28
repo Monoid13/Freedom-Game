@@ -31,7 +31,7 @@ export async function replay(browser, url, { seed, acts, view, scale = 1, touch 
   const context = await browser.newContext({ viewport: view, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch });
   // The bot plays with everything unlocked, and so must the player.
   await context.addInitScript((own) => {
-    localStorage['vesperstone.profile'] = JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { deepest: 12, pitKills: 8 }, settings: { quality: 'high', motion: 'full', ...own } });
+    localStorage['vesperstone.profile'] = JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { runs: 1, deepest: 12, pitKills: 8 }, settings: { quality: 'high', motion: 'full', ...own } });
   }, settings);
   // Drawn without a graphics card, a picture takes half a second. Only those that are looked at are drawn.
   await context.addInitScript(() => {
