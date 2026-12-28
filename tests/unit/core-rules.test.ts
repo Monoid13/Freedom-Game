@@ -287,7 +287,7 @@ describe('floor', () => {
     expect(s.player.hp).toBe(5);
     expect(at(GATHER_DOOM - 1).s.player.hp).toBe(4);
   });
-  test('from the twelfth toll on the bell lights a cold brazier, and so opens the stair', () => {
+  test('from the fourteenth toll on the bell lights a cold brazier, and so opens the stair', () => {
     const at = (before: number): GameState => play(toll(scene('#########\n#@.b...E#\n#########'), before), wait).s;
     expect(at(GATHER_SPARK - 2).floor.stairsOpen).toBe(false);
     expect(at(GATHER_SPARK - 1).floor).toMatchObject({ stairsOpen: true, braziers: [{ lit: true }] });

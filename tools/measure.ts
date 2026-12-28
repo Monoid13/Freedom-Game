@@ -1,14 +1,17 @@
 /**
- * node tools/measure.ts : how hard is each station for someone who cannot see the answer?
+ * How hard is each station for someone who cannot see the answer?
  *   ways     different shortest answers                     choices  actions to weigh at each step of the answer
- *   traps    share of the states within par of the start from which the station can no longer be finished
+ *   traps    share of the states within par of the start, from which the station can no longer be finished
  *   tempting steps along the answer at which the greedy move leads into such a state
  *   random   actions a random player needs on average, starting again after a fall or 4 x par actions
  *   greedy   the same for a player who takes what brings the goal nearer, and one time in three anything
  * Difficulty is the mean of the two players' needs in doublings, plus the weight of the traps.
  */
-import { newStation, STATIONS, type GameState } from '../src/core/index.ts';
+import type { GameState } from '../src/core/index.ts';
 import { explore, type Graph } from './solve.ts';
+
+/** How far from the start, in pars, a player may stray before starting again. */
+const STRAY = 1.5;
 
 export interface Measure { par: number; ways: number; choices: number; traps: number; tempting: number; random: number; greedy: number; difficulty: number; states: number }
 
@@ -53,8 +56,8 @@ function effort(g: Graph, lead: number): number {
 }
 
 export function measure(start: GameState): Measure {
-  const g = explore(start, undefined, 90_000), par = g.solutionLength!;
-  // A very large station is searched only so far: what lies beyond counts as open, and a player who gets there starts again.
+  const par = explore(start, undefined, 400_000, true).solutionLength!, g = explore(start, undefined, 400_000, false, undefined, Math.ceil(STRAY * par));
+  // What lies further off counts as open, and a player who gets there starts again.
   if (!g.complete) g.nodes.forEach((s, i) => { if (s.phase === 'play' && !g.next[i]) g.open.add(i); });
   const depth = new Map([[0, 0]]), queue = [0];
   for (const i of queue) if (depth.get(i)! < par) for (const j of g.next[i] ?? []) if (!depth.has(j)) { depth.set(j, depth.get(i)! + 1); queue.push(j); }
@@ -75,11 +78,4 @@ export function measure(start: GameState): Measure {
   const random = effort(g, 0), greedy = effort(g, 2 / 3);
   const traps = alive.filter((i) => !g.open.has(i)).length / alive.length;
   return { par, ways: g.ways, choices: choices / par, traps, tempting, random, greedy, states: g.states, difficulty: (Math.log2(random) + Math.log2(greedy)) / 2 + 3 * traps };
-}
-
-if (process.argv[1]?.endsWith('measure.ts')) {
-  STATIONS.forEach((info, i) => {
-    const m = measure(newStation(i).state);
-    console.log(`${String(i + 1).padStart(2)} ${info.title.padEnd(26)} par ${m.par}/${info.par} ways ${m.ways} choices ${m.choices.toFixed(1)} traps ${(100 * m.traps).toFixed(0)}% tempting ${m.tempting} random ${m.random} greedy ${m.greedy} -> ${m.difficulty.toFixed(1)}`);
-  });
 }
