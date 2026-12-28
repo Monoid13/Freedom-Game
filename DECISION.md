@@ -159,6 +159,7 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-27 | Worker C | One thing had several names (frozen, held, stone; blow, wind-up, raised attack; run, descent; win, ending); 10 rule texts were over 25 words | One glossary; a unit test holds rules, hints and deeds to it and to 25 words. Voices on the walls are exempt | Rules are read in a hurry |
 | 2026-12-27 | Worker C | A device drawing a frame in 190 ms was judged after 13 of them | Eight frames in a row over 90 ms are verdict enough | Nobody should wait for the obvious |
 
+
 ## Fix — Worker A: the first lesson
 
 | Date | Agent | Data | Decision | Reasoning |

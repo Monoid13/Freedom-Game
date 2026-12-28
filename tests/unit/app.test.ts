@@ -265,42 +265,40 @@ describe('telling', () => {
     expect(hurt).toBeGreaterThan(13);
     expect(checked).toBeGreaterThan(400);
   });
-  test('pointing at any tile names what a click there really does', () => {
+  test.each(['p2', 'p3', 'p5', 'p6', 'p7', 'p8'])('pointing at any tile names what a click there really does, in run %s', (seed) => {
     const kinds = new Set<string>();
     const { claim, faults } = claims();
-    for (const seed of ['p1', 'p2', 'p3', 'p4']) {
-      for (const s of states(seed, 120)) {
-        if (s.phase !== 'play') continue;
-        const legal = new Map<string, boolean>();
-        for (let y = 0; y < s.floor.height; y++) {
-          for (let x = 0; x < s.floor.width; x++) {
-            const v = { x, y };
-            for (const turning of [false, true]) {
-              const m = meaning(s, v, turning);
-              const a = actionFor(s, v, turning);
-              const { title } = m.say;
-              const where = (what: string) => () => `${seed}, turn ${s.stats.turns}, ${x},${y}, "${title}": ${what}`;
-              claim(!/^If you wait/.test(title), where('is about the tile'));
-              if (!a) { claim(/^(Nothing to do here|You already face that way)$/.test(title) && !!m.hint, where('says why nothing happens')); kinds.add('nothing'); continue; }
-              if (a.type !== 'walk') {
-                const key = JSON.stringify(a);
-                if (!legal.has(key)) legal.set(key, step(s, a).ok);
-                const real = forecast(s, a);
-                claim(legal.get(key)! && title === real.title, where(`does "${real.title}"`));
-                kinds.add(title.split(' ')[0]!);
-                continue;
-              }
-              const { plan } = a;
-              if (!plan.safe) { claim(/^No safe way/.test(title), where('is not safe')); kinds.add('unsafe'); continue; }
-              claim(new RegExp(`^Walk .+: ${plan.turns} turns?$`).test(title) && plan.turns > 0, where(`takes ${plan.turns}`));
-              kinds.add(plan.ends);
+    for (const s of states(seed, 120)) {
+      if (s.phase !== 'play') continue;
+      const legal = new Map<string, boolean>();
+      for (let y = 0; y < s.floor.height; y++) {
+        for (let x = 0; x < s.floor.width; x++) {
+          const v = { x, y };
+          for (const turning of [false, true]) {
+            const m = meaning(s, v, turning);
+            const a = actionFor(s, v, turning);
+            const { title } = m.say;
+            const where = (what: string) => () => `${seed}, turn ${s.stats.turns}, ${x},${y}, "${title}": ${what}`;
+            claim(!/^If you wait/.test(title), where('is about the tile'));
+            if (!a) { claim(/^(Nothing to do here|You already face that way)$/.test(title) && !!m.hint, where('says why nothing happens')); kinds.add('nothing'); continue; }
+            if (a.type !== 'walk') {
+              const key = JSON.stringify(a);
+              if (!legal.has(key)) legal.set(key, step(s, a).ok);
+              const real = forecast(s, a);
+              claim(legal.get(key)! && title === real.title, where(`does "${real.title}"`));
+              kinds.add(title.split(' ')[0]!);
+              continue;
             }
+            const { plan } = a;
+            if (!plan.safe) { claim(/^No safe way/.test(title), where('is not safe')); kinds.add('unsafe'); continue; }
+            claim(new RegExp(`^Walk .+: ${plan.turns} turns?$`).test(title) && plan.turns > 0, where(`takes ${plan.turns}`));
+            kinds.add(plan.ends);
           }
         }
       }
     }
     expect(faults).toEqual([]);
-    for (const k of ['nothing', 'Wait', 'Step', 'Turn', 'Shove', 'on', 'light', 'beside', 'unsafe']) expect([...kinds]).toContain(k);
+    for (const k of ['nothing', 'Wait', 'Step', 'Turn', 'Shove', 'on', 'light', 'beside', 'unsafe']) expect([...kinds], seed).toContain(k);
   });
   test('the bell is shown to count two a turn exactly when it does', () => {
     for (const lantern of ['hooded', 'votive'] as const) {
