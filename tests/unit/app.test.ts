@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, tally, topVigil, toTry } from '../../src/app/deeds';
-import { cleanSeed, dailyLantern, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
+import { cleanSeed, dailyLantern, hash, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
 import { CURSED_HINT, HINTS, nextHint } from '../../src/app/hints';
+import { isOver, join, pack, unpack } from '../../src/app/carry';
 import { listenToPointer, type PointerHost } from '../../src/app/pointer';
 import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type KeyChoice } from '../../src/app/input';
-import { defaultProfile, loadProfile, PROFILE_KEY, PROFILE_VERSION, readProfile, recordRun, saveProfile, solved, type RunRecord } from '../../src/app/profile';
+import { defaultProfile, defaultSettings, loadProfile, PROFILE_KEY, PROFILE_VERSION, readProfile, recordRun, saveProfile, solved, type Profile, type RunRecord } from '../../src/app/profile';
 import { extend, frames, leadsTo, TRAIL_TURNS, type Trail } from '../../src/app/replay';
 import { loadRun, RUN_KEY, RUN_RULES, RUN_VERSION, saveRun, validState, type Run } from '../../src/app/runsave';
 import { back, canGo, go, open, top, type Screen, type Stack } from '../../src/app/screens';
@@ -22,7 +23,7 @@ import { explore } from '../../tools/solve';
 import { playRun } from '../../tools/bots';
 import oldSaves from './fixtures/old-saves.json';
 import { E, scene, S, wait, W } from './core-scene';
-import { deathLine, INSCRIPTIONS, nextInscription, RULES } from '../../src/ui/story';
+import { counsel, deathLine, INSCRIPTIONS, nextInscription, RULES } from '../../src/ui/story';
 
 const start = (seed = 'test'): GameState => newRun({ seed, lantern: 'hooded' }).state;
 const record = (over: Partial<RunRecord> = {}): RunRecord => ({
@@ -137,7 +138,7 @@ describe('profile', () => {
 });
 
 describe('run save', () => {
-  const run = (state: GameState): Run => ({ version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state, floorLog: { damage: 1, kills: 2, blade: 0, opened: true }, inscriptions: ['1:c1'], log: ['x'], trail: null });
+  const run = (state: GameState): Run => ({ version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state, floorLog: { damage: 1, kills: 2, blade: 0, opened: true }, inscriptions: ['1:c1'], met: [], deepest: null, log: ['x'], trail: null });
   const probe = (s: GameState): void => void previewAction(s, { type: 'wait' });
   test('every state of a run is accepted and comes back identical', () => {
     for (const seed of Array.from({ length: 12 }, (_, i) => `s${i}`)) {
@@ -428,17 +429,18 @@ describe('a way out for beginners', () => {
     expect(aroundYou(s)).toMatch(/Turning (away|.*east.*) or closing the shutter hurts\./);
     expect(step(s, { type: 'face', dir: S }).events.some((e) => e.type === 'playerHurt')).toBe(true);
   });
-  test('a corner is told a turn before it closes, and only then', () => {
+  {
     const hurts = (r: { events: GameEvent[] }) => r.events.some((e) => e.type === 'playerHurt');
     /** Nothing but tools could still help. */
     const shut = (s: GameState) => s.phase === 'play' && legalActions(s).filter((a) => a.type !== 'tool').every((a) => hurts(step(s, a)));
     let named = 0;
     let marked = 0;
-    for (const seed of ['early5', 'early6', 'early10', 'early12', 'early14', 'new3']) playRun('naive', 'hooded', seed, 0, { depth: 1, width: 1 }, (s) => {
+    // One descent to a test: each asks for every way out of every turn.
+    test.each(['early5', 'early6', 'early10', 'early12', 'early14', 'new3'])('a corner is told a turn before it closes, and only then, in run %s', (seed) => { playRun('naive', 'hooded', seed, 0, { depth: 1, width: 1 }, (s) => {
       if (s.phase !== 'play' || s.floor.index > 4 || s.floor.gatherings > 3) return;
       const tip = aroundYou(s, true) ?? '';
       const still = step(s, wait);
-      expect(/Waiting corners you/.test(tip) && !shut(still.state), `${seed} ${s.stats.turns}: ${tip}`).toBe(false);
+      expect(/You will be cornered/.test(tip) && !shut(still.state), `${seed} ${s.stats.turns}: ${tip}`).toBe(false);
       const ways = /cornered unless you ([^.]*)\./.exec(tip)?.[1];
       if (ways) {
         named++;
@@ -450,10 +452,12 @@ describe('a way out for beginners', () => {
         const r = step(s, { type: 'move', dir: ['north', 'east', 'south', 'west'].indexOf(d) as 0 });
         expect(!hurts(r) && shut(r.state), `${seed} ${s.stats.turns}: ${tip}`).toBe(true);
       }
+    }); });
+    test('those runs had corners to tell of', () => {
+      expect(named).toBeGreaterThan(2);
+      expect(marked).toBeGreaterThan(2);
     });
-    expect(named).toBeGreaterThan(2);
-    expect(marked).toBeGreaterThan(2);
-  });
+  }
   /** The toll from which each also takes a heart (GATHER_DOOM). The next lines fail if it changes. */
   const DOOM = 20;
   test('the share the Gathering takes is told before it is due, and named when it is', () => {
@@ -527,6 +531,24 @@ describe('content', () => {
   });
   test('every killer has a line, and the unknown one too', () => {
     for (const k of [...(Object.keys(ENEMIES) as EnemyKind[]), 'pit', null]) for (let i = 0; i < 3; i++) expect(deathLine(k, i)).toBeTruthy();
+  });
+  test('a first descent finds how a shade is taken before the first keeper, and whom to bring before the second; three descents read nearly everything', () => {
+    const read: string[] = [];
+    for (let run = 0; run < 3; run++) {
+      const shown: string[] = [];
+      for (let f = 1; f <= 11; f++) {
+        const i = nextInscription(f <= 4 ? 'cloister' : f <= 8 ? 'cistern' : 'undersun', f, shown, read, run * 31 + f * 13)!;
+        // Nothing comes a second time while there is something new to read there.
+        if (read.includes(i.id)) expect(INSCRIPTIONS.filter((x) => x.stratum === i.stratum && f >= (x.from ?? 0) && !read.includes(x.id))).toEqual([]);
+        shown.push(i.id);
+        read.push(i.id);
+      }
+      if (!run) { expect(shown.slice(1, 3)).toEqual(['s0', 'c0']); expect(shown[5]).toBe('s7'); expect(shown[10]).toBe('u5'); }
+    }
+    expect(new Set(read).size).toBe(INSCRIPTIONS.length);
+  });
+  test('whoever can kill has something to be done about it', () => {
+    for (const k of ['husk', 'lurcher', 'moth', 'cantor', 'brute', 'eclipse', 'wraith', 'monstrance', 'echo', 'sexton', 'saintA', 'saintB', 'drownedSun', 'other', null]) expect(counsel(k)!.split(' ').length, String(k)).toBeLessThanOrEqual(24);
   });
   test('the chain is always found on floor 11, and nothing repeats within a run', () => {
     const shown: string[] = [];
@@ -665,14 +687,80 @@ describe('looking back', () => {
       expect(seen.map((f) => f.state).slice(1)).toEqual(passed.slice(passed.length - trail!.actions.length));
       expect(seen.at(-1)).toMatchObject({ said: null });
       const store = memoryStore();
-      saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: s, floorLog: newFloorLog(s), inscriptions: [], log: [], trail });
+      saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: s, floorLog: newFloorLog(s), inscriptions: [], met: [], deepest: null, log: [], trail });
       expect(loadRun(store, () => undefined).run?.trail).toEqual(trail);
       // A trail that leads elsewhere is dropped, the descent is kept.
-      saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: { ...s, player: { ...s.player, ash: 77 } }, floorLog: newFloorLog(s), inscriptions: [], log: [], trail });
+      saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: { ...s, player: { ...s.player, ash: 77 } }, floorLog: newFloorLog(s), inscriptions: [], met: [], deepest: null, log: [], trail });
       expect(loadRun(store, () => undefined).run).toMatchObject({ trail: null });
       if (s.phase === 'dead') { deaths++; expect(seen.at(-2)!.said!.fatal).toBe(true); }
     }
     expect(deaths).toBeGreaterThan(5);
+  });
+});
+
+describe('progress carried as a text', () => {
+  const probe = (s: GameState): void => void previewAction(s, { type: 'wait' });
+  const busy = (n: number): Profile => {
+    let p: Profile = { ...defaultProfile(), stations: { rest: 5 + n, 'the-cell': 9 - n }, helped: n % 2 ? ['rest'] : [], feats: [`f${n}`, 'pair'], seenEnemies: ['husk', `k${n}`], daily: {}, tutorialDone: n > 1, settings: { ...defaultSettings(), music: n / 10 } };
+    for (let i = 0; i < 3 + n; i++) p = recordRun(p, record({ at: `2026-0${n + 1}-0${i + 1}T00:00:00.000Z`, seed: `s${n}${i}`, floor: 3 + ((i * n) % 9), won: i === 2, ending: i === 2 ? 'dawn' : null, vigil: n, kind: i ? 'normal' : 'daily', score: 100 * n + i }), '2026-01-02');
+    return p;
+  };
+  const run = (s: GameState): Run => ({ version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: s, floorLog: newFloorLog(s), inscriptions: [], met: [], deepest: 2, log: ['The brazier\u2019s light.'], trail: null });
+  test('comes back exactly as it went, also with line breaks in it, and with the descent', () => {
+    for (const n of [0, 1, 2, 3]) {
+      const text = pack(busy(n), run(start()));
+      expect(unpack(text.replace(/(.{70})/g, '$1\n '), probe)).toEqual({ profile: busy(n), run: run(start()) });
+    }
+  });
+  test('whatever is not whole and unchanged is refused, and the reason is said', () => {
+    const text = pack(busy(2), null);
+    const reseal = (value: unknown): string => {
+      const body = btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      return `VESPERSTONE-1.${body}.${hash(body).toString(16).padStart(8, '0')}`;
+    };
+    for (let i = 15; i < text.length; i += 97) expect(typeof unpack(text.slice(0, i) + (text[i] === 'A' ? 'B' : 'A') + text.slice(i + 1), probe), `letter ${i}`).toBe('string');
+    for (const [bad, why] of [
+      ['', /no text/], ['hello', /not a Vesperstone text/], [text.slice(0, 200), /not whole/], [text.replace('VESPERSTONE-1', 'VESPERSTONE-2'), /newer version/], ['x'.repeat(500_000), /too long/],
+      [reseal({ profile: { ...busy(1), version: 9 }, run: null }), /newer version/], [reseal({ profile: { ...busy(1), vigilWon: 99 }, run: null }), /damaged/], [reseal({ profile: { ...busy(1), more: 1 }, run: null }), /damaged/],
+      [reseal({ profile: busy(1), run: { version: 1, state: {} } }), /damaged/], [reseal({ profile: { ...busy(1), history: [{ at: 'never' }] }, run: null }), /damaged/], [reseal([]), /damaged/], [reseal({ profile: null }), /damaged/],
+    ] as const) expect(unpack(bad, probe)).toMatch(why);
+  });
+  test('joined, neither side loses anything', () => {
+    const worse = (a: Record<string, number>, b: Record<string, number>): string[] => Object.keys(a).filter((k) => !(b[k]! >= a[k]!));
+    for (const [i, k] of [[0, 1], [1, 2], [3, 0], [2, 2]] as const) {
+      const a = busy(i);
+      const b = busy(k);
+      const both = join(a, b);
+      expect(both.settings).toEqual(a.settings);
+      for (const p of [a, b]) {
+        for (const key of ['killsByKind', 'winsByLantern', 'vigilByLantern', 'bestByLantern'] as const) expect(worse(p[key], both[key]), key).toEqual([]);
+        expect(worse({ ...p.totals } as Record<string, number>, { ...both.totals })).toEqual([]);
+        for (const key of ['feats', 'told', 'seenEnemies', 'readInscriptions', 'hinted'] as const) expect(both[key]).toEqual(expect.arrayContaining(p[key]));
+        expect(both.history).toEqual(expect.arrayContaining(p.history));
+        expect(both.daily['2026-01-02']!.score).toBeGreaterThanOrEqual(p.daily['2026-01-02']!.score);
+        for (const [id, count] of Object.entries<number>(p.stations)) if (!p.helped.includes(id)) { expect(both.stations[id]).toBeLessThanOrEqual(count); expect(both.helped).not.toContain(id); }
+      }
+      expect({ ...join(b, a), settings: null, feats: [], seenEnemies: [] }).toEqual({ ...both, settings: null, feats: [], seenEnemies: [] });
+      expect(join(both, b), 'twice changes nothing').toEqual(both);
+    }
+  });
+  test('a descent waits to be asked about when there is one here, and one that is over stays over', () => {
+    const here = new Session(memoryStore());
+    here.begin('normal', 'hooded', 0, 'here', null);
+    const there = new Session(memoryStore());
+    there.begin('normal', 'hooded', 0, 'there', null);
+    const text = there.carried();
+    const { other } = here.bring(text);
+    expect(other?.state.seed).toBe('there');
+    expect(here.run!.state.seed).toBe('here');
+    here.take(other!);
+    expect(here.run!.state.seed).toBe('there');
+    expect(here.profile.history.map((r) => r.seed)).toEqual(['here']);
+    expect(here.bring(text)).toEqual({ said: 'Everything in this text is already here.', other: null });
+    here.finish(true);
+    expect(isOver(here.profile, there.run!)).toBe(true);
+    here.bring(text);
+    expect(here.run, 'an older text does not bring it back').toBeNull();
   });
 });
 
@@ -854,11 +942,11 @@ describe('rules that came with round 3 of the simulation', () => {
       #########`, { dir: E });
     const awake: GameState = { ...s, enemies: s.enemies.map((e) => ({ ...e, data: { ...e.data, loose: 2 } })) };
     expect(readEnemy(s, s.enemies[0]!)).toMatchObject({ traits: [] });
-    expect(readEnemy(awake, awake.enemies[0]!).traits).toEqual(['Awake: no light holds it']);
+    expect(readEnemy(awake, awake.enemies[0]!).traits).toEqual(['Awake: nothing holds it']);
     expect(readEnemy(awake, awake.enemies[0]!).state).toMatch(/^Flesh.*free to act/);
     const late = (gatherings: number): GameState => ({ ...s, floor: { ...s.floor, gatherings, gatherIn: 4 } });
     expect(aroundYou(late(0), true) ?? '').not.toMatch(/bell/);
-    expect(aroundYou(late(8), true)).toMatch(/At the next bell no light holds for a turn/);
+    expect(aroundYou(late(8), true)).toMatch(/At the next bell nothing is held for a turn/);
   });
 });
 

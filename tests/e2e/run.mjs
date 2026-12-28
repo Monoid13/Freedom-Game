@@ -116,10 +116,15 @@ let url;
  * WebKit always shows the frame before the last one, for as long as no other is drawn, so there it takes two.
  */
 const drawOnce = (page) => page.evaluate(async (frames) => {
+  const start = performance.now();
   window.__draw = true;
   for (let i = 0; i < frames; i++) {
     window.__drawn = false;
-    while (!window.__drawn) await new Promise((r) => requestAnimationFrame(r));
+    while (!window.__drawn) {
+      // A page that gets no frames at all must not wait for one either.
+      await Promise.race([new Promise((r) => requestAnimationFrame(r)), new Promise((r) => setTimeout(r, 250))]);
+      if (performance.now() - start > 10_000) { window.__draw = false; throw new Error('no picture was drawn in 10 s'); }
+    }
   }
   window.__draw = false;
 }, engine === 'webkit' ? 2 : 1);
@@ -419,7 +424,7 @@ const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|statio
  * What the other engines run: every way of playing, and the layouts at two sizes. Left out: what drives the browser through
  * Chromium's protocol (raw touches, the accessibility tree) or depends on its frame clock and its worker for offline play.
  */
-const ELSEWHERE = /^(lessons: offered|lessons at (360|1280)|lessons at 390x844: a newcomer|robust: (two|a disk)|keyboard|mouse|touch|gamepad|stations|keys|a fatal|a keeper|tools|hints at 360|forecast|choices and endings at (360|1366)|menus at (360|1366)|later floors and bosses at (360|1366)|a whole|settings|damaged|the operating|browser zoom of 200% on a 1366|release)/;
+const ELSEWHERE = /^(lessons: offered|lessons at (360|1280)|lessons at 390x844: a newcomer|robust: (two|a disk)|the end at 390|progress is taken|a descent begun|keyboard|mouse|touch|gamepad|stations|keys|a fatal|a keeper|tools|hints at 360|forecast|choices and endings at (360|1366)|menus at (360|1366)|later floors and bosses at (360|1366)|a whole|settings|damaged|the operating|browser zoom of 200% on a 1366|release)/;
 const DESK = VIEWPORTS[2];
 /** For rules rather than looks: small, because every pixel is drawn in software here. */
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
@@ -1132,18 +1137,34 @@ test('forecast: the longest that real descents produce fits on every small scree
     await edit(t, "s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }];"); // the row that takes the most room
     await reload(t);
     await resume(t);
-    const cut = await t.page.evaluate((list) => {
+    const { cut, small, set } = await t.page.evaluate((list) => {
       const box = document.querySelector('.forecast');
-      const [title, ul, hint] = box.children;
-      const mark = document.querySelector('.fc-list .icon');
-      return list.flatMap(([name, phrases, note]) => {
-        title.textContent = name;
-        ul.replaceChildren(...phrases.map(([tone, text]) => { const li = document.createElement('li'); li.className = tone; const span = document.createElement('span'); span.textContent = text; li.append(mark.cloneNode(true), span); return li; }));
-        hint.textContent = note ?? '';
-        hint.hidden = !note;
-        return box.scrollHeight > box.clientHeight + 1 ? [`${box.scrollHeight} in ${box.clientHeight}: ${box.textContent}`] : [];
-      });
+      const out = { cut: [], small: Infinity, set: 0 };
+      for (const [title, phrases, hint] of list) {
+        window.__vesper.say({ title, phrases: phrases.map(([tone, text]) => ({ tone, text })) }, hint);
+        if (box.scrollHeight > box.clientHeight + 1) out.cut.push(`${box.scrollHeight} in ${box.clientHeight}: ${box.textContent}`);
+        out.small = Math.min(out.small, ...[...box.querySelectorAll('.fc-title, .fc-list span, .fc-hint')].filter((e) => e.textContent).map((e) => parseFloat(getComputedStyle(e).fontSize)));
+        if (box.dataset.set) out.set++;
+      }
+      return out;
     }, longest);
+    // Another browser's letters may be wider. A tenth more words than there have ever been still has to fit, set closer.
+    const spare = await t.page.evaluate(([title, phrases, hint]) => {
+      const box = document.querySelector('.forecast');
+      const words = `${hint} `.repeat(9).split(' ');
+      let fits = 0;
+      let first = 0;
+      for (let n = 0; n < words.length; n++) {
+        window.__vesper.say({ title, phrases: phrases.map(([tone, text]) => ({ tone, text })) }, `${hint} ${words.slice(0, n).join(' ')}`);
+        if (!box.dataset.set) first = n;
+        if (box.scrollHeight <= box.clientHeight + 1) fits = n;
+      }
+      const said = [title, ...phrases.map((x) => x[1]), hint].join(' ').split(' ').length;
+      return { gained: fits - first, share: fits / said };
+    }, longest.find(([, , hint]) => hint));
+    assert(spare.gained > 0 && spare.share > 0.1, `${view.name}: room for longer letters: ${JSON.stringify(spare)}`);
+    assert(small >= 12, `${view.name}: letters of ${small} px cannot be read`);
+    if (set) console.log(`      ${view.name}: ${set} of ${longest.length} set closer, letters of ${small.toFixed(1)} px and more`);
     await t.page.screenshot({ path: join(shots, `${view.name}-long-forecast.png`) });
     equal(cut, [], `${view.name}: forecasts that are cut off`);
     await t.done();
@@ -1180,6 +1201,9 @@ for (const view of VIEWPORTS) {
     await t.shot('settings');
     await t.click('Change keys');
     await t.shot('keys');
+    await t.press('Escape');
+    await t.click('Carry progress');
+    await t.shot('carry');
     await t.press('Escape');
     await closed();
     await t.click('Stations');
@@ -1379,6 +1403,9 @@ for (const view of [DESK, VIEWPORTS[0], VIEWPORTS[1]]) {
     await look('settings');
     await t.click('Change keys');
     await look('keys');
+    await leave('settings');
+    await t.click('Carry progress');
+    await look('carry');
     await leave('settings');
     await leave('title');
     await t.click('Credits');
@@ -1717,6 +1744,125 @@ test('damaged saves are explained, set aside and survived', 25, async () => {
   await descend(blocked, 'e2e blocked');
   await blocked.expectAction({ type: 'shutter' }, () => blocked.press('f'));
   await blocked.done();
+});
+
+for (const view of [VIEWPORTS[4], VIEWPORTS[2]]) test(`the end at ${view.name}: what killed, what was new and what to try stand there without scrolling, and one press goes down again`, 25, async () => {
+  const t = await visit(view);
+  const whole = async (where, ...parts) => {
+    const cut = await t.page.evaluate((list) => {
+      const body = document.querySelector('.summary .sheet-body');
+      const row = document.querySelector('.summary .row').getBoundingClientRect();
+      const { top } = body.getBoundingClientRect();
+      return list.filter((q) => { const r = document.querySelector(`.summary ${q}`)?.getBoundingClientRect(); return !r || r.top < top - 1 || r.bottom > (q.startsWith('.btn') ? innerHeight : row.top + 4); });
+    }, parts);
+    equal(cut, [], `${where}: cannot be seen without scrolling`);
+  };
+  // The first death: everything is new, and the next deed is far.
+  await descend(t, 'e2e first end');
+  await edit(t, `const p = s.player; p.hp = 1; p.relics = ['pike', 'lever', 'afterglow', 'backdraft', 'held_breath'];
+    s.floor.index = 3; s.stats.turns = 214; s.stats.kills = 17;
+    s.enemies = [{ id: s.nextId++, kind: 'saintB', x: p.x + 1, y: p.y, hp: 1, maxHp: 1, dir: 0, data: {}, windup: { tiles: [{ x: p.x, y: p.y }], damage: 1 } }]; p.shutterOpen = false; s.floor.lights = [];`);
+  await t.page.evaluate(() => { const run = JSON.parse(localStorage['vesperstone.run']); run.met = ['husk', 'lurcher', 'cantor', 'saintB']; run.deepest = 2; localStorage['vesperstone.run'] = JSON.stringify(run); });
+  await reload(t);
+  await resume(t);
+  const { player } = await t.state();
+  await t.press('Space');
+  await t.page.locator('.fc-hint', { hasText: 'This costs your last heart' }).waitFor();
+  await t.press('Space');
+  await t.on('summary');
+  await t.shot('end-death');
+  await whole('death', '.fate', '.counsel', '.unlocked', '.to-try', '.btn.primary');
+  assert(/Next time/.test(await t.page.locator('.counsel').innerText()), 'it says what to do');
+  assert(/deepest floor yet/.test(await t.page.locator('.unlocked').innerText()), 'and what was new');
+  await t.page.waitForTimeout(600);
+  await t.press('Enter');
+  await t.on('play');
+  const again = await t.state();
+  equal([again.floor.index, again.player.lantern, again.player.relics, again.vigil], [1, player.lantern, [], 0], 'one press, and a new descent has begun');
+  assert(again.seed !== 'e2e first end', 'in other rooms');
+  for (const ending of ['dawn', 'dusk']) {
+    await edit(t, `s.phase = 'won'; s.enemies = []; s.floor.index = 12; s.stats.turns = 1480; s.stats.kills = 90; s.ending = '${ending}';`);
+    await t.page.evaluate(() => {
+      const p = JSON.parse(localStorage['vesperstone.profile']);
+      p.told = ['descent', 'lamplighter', 'sexton', 'drop', 'waterline', 'pair', 'untouched', 'farside', 'dusk'];
+      localStorage['vesperstone.profile'] = JSON.stringify(p);
+      const run = JSON.parse(localStorage['vesperstone.run']); run.met = ['drownedSun']; run.deepest = 11; localStorage['vesperstone.run'] = JSON.stringify(run);
+    });
+    await reload(t);
+    await resume(t, 'summary');
+    await t.page.waitForTimeout(600);
+    await t.shot(`end-${ending}`);
+    await whole(ending, '.ending', '.fate', '.unlocked', '.btn.primary');
+    if (ending === 'dawn') await whole(ending, '.to-try');
+    await t.press('Enter');
+    await t.on('play');
+  }
+  await t.done();
+});
+
+test('progress is taken out as a text on one device and joined with what is on another', 20, async () => {
+  const a = await visit(VIEWPORTS[4]);
+  await descend(a, 'e2e carried');
+  await a.expectAction({ type: 'shutter' }, () => a.page.locator('.verbs').getByText('Shutter').tap());
+  const far = await a.state();
+  await a.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); p.totals.braziers = 40; p.stations = { rest: 7 }; p.killsByKind = { husk: 12 }; localStorage['vesperstone.profile'] = JSON.stringify(p); });
+  await reload(a);
+  await a.click('Settings');
+  await a.click('Carry progress');
+  await a.on('carry');
+  const text = await a.page.getByLabel('Your progress as a text').inputValue();
+  assert(/^VESPERSTONE-1\./.test(text), 'a text that says what it is');
+  await a.done();
+
+  const b = await visit(DESK);
+  await descend(b, 'e2e at home');
+  await b.expectAction({ type: 'wait' }, () => b.press('Space'));
+  const home = await b.state();
+  // In the middle of a descent it can be taken out, but not brought in.
+  await b.press('Escape');
+  await b.click('Settings');
+  await b.click('Carry progress');
+  equal(await b.page.getByLabel('Text to bring in').count(), 0, 'not while playing');
+  await b.press('Escape');
+  await b.press('Escape');
+  await b.click('Save and leave');
+  await b.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); p.totals.braziers = 3; p.stations = { rest: 5 }; p.settings.music = 0.2; localStorage['vesperstone.profile'] = JSON.stringify(p); });
+  await reload(b);
+  const bring = async (what) => {
+    await b.click('Settings');
+    await b.click('Carry progress');
+    await b.page.getByLabel('Text to bring in').fill(what);
+    await b.click('Bring it in');
+  };
+  const kept = () => b.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); return [p.totals.braziers, p.stations, p.killsByKind, p.settings.music]; });
+  await bring(text.slice(0, -40));
+  await b.page.getByText('This text is not whole').waitFor();
+  equal(await kept(), [3, { rest: 5 }, {}, 0.2], 'nothing came of it');
+  await b.press('Escape');
+  await b.press('Escape');
+  await bring(text);
+  await b.on('confirm');
+  await b.click('Keep mine');
+  await b.page.getByText('the better one was kept').waitFor();
+  equal(await kept(), [40, { rest: 5 }, { husk: 12 }, 0.2], 'the better of both, and the settings of this device');
+  await b.shot('carry-joined');
+  await b.press('Escape');
+  await b.press('Escape');
+  await b.on('title');
+  await resume(b);
+  equal(await b.state(), home, 'the descent here was kept');
+  await b.press('Escape');
+  await b.click('Save and leave');
+  await bring(text);
+  await b.on('confirm');
+  await b.click('Take the other');
+  await b.press('Escape');
+  await b.press('Escape');
+  await b.on('title');
+  await resume(b);
+  equal(await b.state(), far, 'the other one goes on here');
+  equal(await b.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']).history.map((r) => [r.seed, r.left])), [['e2e-at-home', true]], 'and the one that was here is in the ledger');
+  await b.done();
 });
 
 test('a descent begun under the rules of before is taken up, and what has changed is said', 20, async () => {

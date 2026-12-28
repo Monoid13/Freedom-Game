@@ -4,7 +4,7 @@
  */
 export type Screen =
   | 'title' | 'offer' | 'lantern' | 'stations' | 'play' | 'boon' | 'path' | 'shrine' | 'summary' | 'replay'
-  | 'solved' | 'fallen' | 'keys' | 'pause' | 'settings' | 'codex' | 'records' | 'credits' | 'confirm';
+  | 'solved' | 'fallen' | 'keys' | 'carry' | 'pause' | 'settings' | 'codex' | 'records' | 'credits' | 'confirm';
 
 /** Which screens may replace the bottom one. */
 const NEXT: Record<string, readonly Screen[]> = {
@@ -35,8 +35,9 @@ const OVER: Record<Screen, readonly Screen[]> = {
   summary: ['records', 'codex'],
   replay: [],
   pause: ['settings', 'codex', 'confirm'],
-  settings: ['confirm', 'keys'],
+  settings: ['confirm', 'keys', 'carry'],
   keys: [],
+  carry: ['confirm'],
   codex: [],
   records: [],
   credits: [],
