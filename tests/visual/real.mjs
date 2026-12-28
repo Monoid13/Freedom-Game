@@ -43,7 +43,7 @@ export async function replay(browser, url, { seed, acts, view, scale = 1, touch 
   });
   const page = await context.newPage();
   page.on('pageerror', (e) => { throw e; });
-  await page.clock.install({ time: 0 });
+  await page.clock.install({ time: Date.now() });
   await page.goto(url);
   const until = async (what) => {
     for (let i = 0; i < 400; i++) { if (await page.evaluate(what)) return; await page.clock.runFor(50); }

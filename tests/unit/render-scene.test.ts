@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EnemyKind, GameEvent, GameState } from '../../src/core/index';
-import { lampDir, newRun } from '../../src/core/index';
+import { GATHER_BITE, lampDir, newRun } from '../../src/core/index';
 import { collect } from '../../src/audio/sfx';
 import type { Plan } from '../../src/render/art/atlas';
 import { Curtain, type GL, program } from '../../src/render/gl';
 import { seedOf } from '../../src/render/noise';
 import { Rest } from '../../src/render/pace';
 import { Scene } from '../../src/render/scene';
+import { heatOf } from '../../src/render/timeline';
 import { Sheet } from '../../src/render/sheet';
 
 const painted = vi.hoisted(() => [] as string[]);
@@ -273,5 +274,15 @@ describe('the turning lamp', () => {
       expect(Math.sin(angle)).toBeCloseTo([-1, 0, 1, 0][dir]!, 2);
       expect(far).toBeLessThan(1.6);
     }
+  });
+});
+
+describe('heat', () => {
+  it('rises with each toll on the last floors only, and is full when tolls wake stone', () => {
+    const at = (index: number, gatherings: number, boss = false): number => heatOf({ index, gatherings, boss });
+    expect([at(8, 20), at(9, 0), at(12, 20, true)]).toEqual([0, 0, 0]);
+    for (let n = 1; n <= GATHER_BITE; n++) expect(at(11, n)).toBeGreaterThan(at(11, n - 1));
+    expect(at(9, GATHER_BITE)).toBe(1);
+    expect(at(9, GATHER_BITE + 9)).toBe(1);
   });
 });
