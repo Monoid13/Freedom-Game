@@ -1,9 +1,9 @@
 /** What a tile means when it is pointed at. Pure: the same answer for mouse, finger, look mode and tests. */
-import { LANTERNS, step, threatenedTiles, TOOLS } from '../core/index';
+import { GATHER_BITE, LANTERNS, step, threatenedTiles, TOOLS } from '../core/index';
 import type { Action, Dir, GameState, Vec } from '../core/index';
 import type { Overlay } from '../render/index';
 import { readingCard, type Card, type Saying } from '../ui/hud';
-import { ahead, cap, DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, previewOf, readEnemy, readTile, same, STUCK, tileAt, type Forecast } from './telling';
+import { ahead, cap, DELTA, DIRS, distance, enemyAt, forecast, nameOf, once, plural, previewOf, readEnemy, readTile, same, STUCK, tileAt, type Forecast } from './telling';
 import { pathTiles, planWalk, type WalkPlan } from './walk';
 
 export const WAIT: Action = { type: 'wait' };
@@ -80,6 +80,22 @@ export const ifYouWait = (s: GameState): Forecast => ({ ...forecast(s, WAIT), ti
 
 const list = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
 
+interface Way { f: Forecast; action: Action; title: string; far: number }
+/** What ends the danger first, then what holds it, then what only gets away; and of equals, the one that leads on. */
+const worth = (w: Way): number => 4 * w.f.preview.kills.length + 2 * Number(!w.f.phrases.some((p) => p.tone === 'bad')) + Number(w.f.phrases.some((p) => p.tone === 'held'));
+const best = (ways: readonly Way[]): Way[] => [...ways].sort((a, b) => worth(b) - worth(a) || a.far - b.far).slice(0, 2);
+const name = (ways: readonly Way[]): string => ways.map((w) => lower(w.title)).join(' or ');
+
+/** After this action nothing hurts yet, but every step and turn after it does. */
+const cornered = once((s: GameState, action: Action): boolean => {
+  const p = previewOf(s, action);
+  if (!p.ok || p.damage > 0 || !p.threatened.length) return false;
+  const next = step(s, action).state;
+  if (next.phase !== 'play' || next.floor.index !== s.floor.index || previewOf(next, WAIT).damage === 0) return false;
+  const all: Action[] = [{ type: 'shutter' }, ...([0, 1, 2, 3] as Dir[]).flatMap((dir): Action[] => [{ type: 'move', dir }, { type: 'face', dir }])];
+  return all.every((a) => { const q = previewOf(next, a); return !q.ok || q.damage > 0; });
+});
+
 /**
  * For whoever plays without pointing: what the key straight ahead does when it is more than a step, and what hurts.
  * `guided` is for the lessons and the first descents: when staying hurts, it also names what does not.
@@ -94,30 +110,76 @@ export function aroundYou(s: GameState, guided = false): string | null {
   const stay = hurts(waiting);
   const front = steps.find((x) => x.dir === s.player.dir)?.f;
   const out: string[] = [];
+  // Of two answers that are as good, the one that leads on: a way out must not lead back and forth.
+  const away = guided ? distances(s) : null;
+  const far = (dir: Dir | null): number => { const v = dir === null ? s.player : ahead(s.player, dir); return away!.get(v.y * s.floor.width + v.x) ?? 99; };
+  const bites = s.floor.gatherings + 1 >= GATHER_BITE;
+  const ways: Way[] = !guided ? [] : [
+    ...steps.map(({ dir, f }) => ({ f, action: { type: 'move', dir } as Action, title: pointed(f.title, dir), far: far(f.preview.verb === 'move' ? dir : null) })),
+    ...turns.map(({ dir, f }) => ({ f, action: { type: 'face', dir } as Action, title: f.title, far: far(null) })),
+    ...(shutter.ok ? [{ f: shutter, action: { type: 'shutter' } as Action, title: shutter.title, far: far(null) }] : []),
+  ];
+  // The dark's own share cannot be dodged: say what it is, not that everything hurts.
+  const share = bites ? step(s, WAIT).events.reduce((n, e) => n + (e.type === 'playerHurt' && e.by === 'other' ? e.amount : 0), 0) : 0;
+  if (share) out.push('The Gathering takes a heart now, unless you take the stair.');
+  else if (bites && s.floor.gatherIn <= 6) out.push('At the next bell the Gathering takes a heart. Go down.');
+  if (share && waiting.preview.damage <= share) return out.join(' ');
   if (stay && guided) {
-    const safe = [...steps.map((x) => ({ ...x.f, title: pointed(x.f.title, x.dir) })), ...turns.map((x) => x.f), ...(shutter.ok ? [shutter] : [])].filter((f) => !hurts(f));
-    // What ends the danger first, then what holds it, then what only gets away.
-    const worth = (f: Forecast): number => 4 * f.preview.kills.length + 2 * Number(!f.phrases.some((p) => p.tone === 'bad')) + Number(f.phrases.some((p) => p.tone === 'held'));
-    const best = safe.sort((a, b) => worth(b) - worth(a)).slice(0, 2).map((f) => lower(f.title));
-    const tools = s.player.tools.some((t) => t.charges > 0);
-    return best.length ? `Not hurt if you ${best.join(' or ')}.` : tools ? 'Every step and turn hurts. A tool may help.' : 'Whatever you do hurts now.';
+    const unhurt = ways.filter((w) => w.f.preview.damage <= share);
+    const open = unhurt.filter((w) => !cornered(s, w.action));
+    const safe = open.length ? open : unhurt;
+    if (safe.length) return [...out, `${share ? 'No other wound' : 'Not hurt'} if you ${name(best(safe))}.`].join(' ');
+    if (s.player.tools.some((t) => t.charges > 0)) return [...out, 'Every step and turn hurts. A tool may help.'].join(' ');
+    const least = Math.min(...ways.map((w) => w.f.preview.damage));
+    const mild = ways.filter((w) => w.f.preview.damage === least);
+    return [...out, least < waiting.preview.damage || mild.some((w) => w.f.preview.kills.length) ? `Whatever you do hurts now, least if you ${name(best(mild).slice(0, 1))}.` : 'Whatever you do hurts now.'].join(' ');
   }
+  // One turn earlier there is still something to be done about it.
+  if (guided && cornered(s, WAIT)) {
+    const free = ways.filter((w) => !hurts(w.f) && !cornered(s, w.action));
+    if (free.length) return [...out, `Waiting corners you. Not cornered if you ${name(best(free))}.`].join(' ');
+  }
+  const trap = guided ? steps.filter((x) => cornered(s, { type: 'move', dir: x.dir })).map((x) => x.dir) : [];
   // An attack that only the light holds back is a trap for whoever stands still: say how to leave it.
   if (guided && waiting.preview.threatened.some((t) => same(t, s.player))) {
-    const clear = steps.filter(({ dir, f }) => f.preview.verb === 'move' && !hurts(f) && !f.preview.threatened.some((t) => same(t, ahead(s.player, dir)))).map((x) => DIRS[x.dir]);
+    const clear = steps.filter(({ dir, f }) => f.preview.verb === 'move' && !hurts(f) && !trap.includes(dir) && !f.preview.threatened.some((t) => same(t, ahead(s.player, dir)))).sort((a, b) => far(a.dir) - far(b.dir)).map((x) => DIRS[x.dir]);
     if (clear.length) out.push(`Clear of the attack if you step ${list(clear)}.`);
   }
-  if (front?.phrases.some((p) => p.text === STUCK)) out.push('What is ahead of you will not budge.');
-  else if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${lower(front.title)}.`);
+  // Whoever has just learned to strike does not yet see at a glance when it can be done.
+  if (guided) for (const { dir, f } of steps) if (dir !== s.player.dir && f.preview.verb === 'strike' && f.preview.kills.length && !hurts(f) && !trap.includes(dir)) { out.push(`You can ${lower(pointed(f.title, dir))}.`); break; }
   const harm = steps.filter((x) => hurts(x.f)).map((x) => DIRS[x.dir]);
-  if (harm.length) out.push(harm.length === steps.length ? 'Every way you can go hurts.' : `Going ${list(harm)} hurts.`);
+  const all = harm.length > 0 && harm.length === steps.length;
+  const warn = [all ? 'every way you can go hurts' : harm.length ? `going ${list(harm)} hurts` : '', trap.length ? `going ${list(trap.map((d) => DIRS[d]))} corners you` : ''].filter(Boolean);
+  if (warn.length) out.push(`${cap(warn.join('. ').replace('. going', '. Going'))}.`);
+  if (front?.phrases.some((p) => p.text === STUCK)) out.push('What is ahead will not budge.');
+  else if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${lower(front.title)}.`);
   // While staying is safe, letting go of what the light holds is the mistake to warn of.
   if (!stay) {
-    const away = turns.filter((x) => hurts(x.f)).map((x) => DIRS[x.dir]);
-    const what = [away.length === turns.length && away.length ? 'Turning away' : away.length ? `Turning ${list(away)}` : '', shutter.ok && hurts(shutter) ? `${s.player.shutterOpen ? 'closing' : 'opening'} the shutter` : ''].filter(Boolean);
+    const lost = turns.filter((x) => hurts(x.f)).map((x) => DIRS[x.dir]);
+    const what = [lost.length === turns.length && lost.length ? 'Turning away' : lost.length ? `Turning ${list(lost)}` : '', shutter.ok && hurts(shutter) ? `${s.player.shutterOpen ? 'closing' : 'opening'} the shutter` : ''].filter(Boolean);
     if (what.length) out.push(`${cap(what.join(' or '))} hurts.`);
   }
-  return out.join(' ') || null;
+  // More than a few sentences are not read in the middle of a fight. The weightiest come first.
+  return out.slice(0, MOST).join(' ') || null;
+}
+const MOST = 3;
+/** Steps from every tile to the nearest thing still to be done, a cold brazier or else the open stair, round whatever cannot be crossed. */
+function distances(s: GameState): Map<number, number> {
+  const { width, height, tiles, stairs, stairsOpen, braziers } = s.floor;
+  const goals = stairsOpen ? [stairs] : braziers.filter((b) => !b.lit);
+  const known = new Map(goals.map((g) => [g.y * width + g.x, 0]));
+  const queue = goals.map((g) => ({ x: g.x, y: g.y }));
+  for (let at = queue.shift(); at; at = queue.shift()) {
+    const here = known.get(at.y * width + at.x)!;
+    for (const dir of [0, 1, 2, 3] as const) {
+      const v = ahead(at, dir);
+      const key = v.y * width + v.x;
+      if (v.x < 0 || v.y < 0 || v.x >= width || v.y >= height || known.has(key) || tiles[key] !== 'floor') continue;
+      known.set(key, here + 1);
+      queue.push(v);
+    }
+  }
+  return known;
 }
 /** Two creatures of one name may stand beside the player: say which. */
 const pointed = (title: string, dir: Dir): string => (title.includes(DIRS[dir]) ? title : `${title} to the ${DIRS[dir]}`);

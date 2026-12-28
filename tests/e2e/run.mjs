@@ -414,7 +414,7 @@ const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|statio
  * What the other engines run: every way of playing, and the layouts at two sizes. Left out: what drives the browser through
  * Chromium's protocol (raw touches, the accessibility tree) or depends on its frame clock and its worker for offline play.
  */
-const ELSEWHERE = /^(lessons: offered|lessons at 360|keyboard|mouse|touch|gamepad|stations|keys|a fatal|a keeper|tools|hints at 360|forecast|choices and endings at (360|1366)|menus at (360|1366)|later floors and bosses at (360|1366)|a whole|settings|damaged|the operating|browser zoom of 200% on a 1366|release)/;
+const ELSEWHERE = /^(lessons: offered|lessons at (360|1280)|lessons at 390x844: a newcomer|robust: (two|a disk)|keyboard|mouse|touch|gamepad|stations|keys|a fatal|a keeper|tools|hints at 360|forecast|choices and endings at (360|1366)|menus at (360|1366)|later floors and bosses at (360|1366)|a whole|settings|damaged|the operating|browser zoom of 200% on a 1366|release)/;
 const DESK = VIEWPORTS[2];
 /** For rules rather than looks: small, because every pixel is drawn in software here. */
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
@@ -1032,10 +1032,12 @@ test('forecast: the longest that real descents produce fits on every small scree
       const key = JSON.stringify([f.title, f.phrases.map((p) => [p.tone, p.text]), hint]);
       said.set(key, f.title.length + f.phrases.reduce((n, p) => n + p.text.length + 4, 0) + (hint?.length ?? 0));
     };
+    // The careless bot sees more of the first floors' long warnings than the one that searches.
+    for (let i = 0; i < 12; i++) playRun('naive', 'hooded', `early${i}`, 0, { depth: 1, width: 1 }, (_before, _action, s) => { if (s.phase === 'play' && s.floor.index <= 3) keep(ifYouWait(s), aroundYou(s, true)); });
     for (const [i, lantern] of ['hooded', 'votive', 'janus', 'bullseye', 'hooded', 'votive'].entries()) {
       playRun('lookahead', lantern, `words${i}`, i % 2 ? 0 : 4, { depth: 2, width: 4 }, (_before, _action, s) => {
         if (s.phase !== 'play') return;
-        keep(ifYouWait(s), aroundYou(s));
+        keep(ifYouWait(s), aroundYou(s, s.floor.index <= 3));
         for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { const m = meaning(s, { x: s.player.x + x, y: s.player.y + y }, false); keep(m.say, m.hint); }
       });
     }
