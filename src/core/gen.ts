@@ -1,6 +1,6 @@
-import type { Brazier, Enemy, EnemyKind, Floor, GameState, LanternId, LightSource, Offer, Pickup, Stratum, Tile, Vec } from './types.ts';
+import type { Brazier, Enemy, EnemyKind, Floor, FloorRule, GameState, LanternId, LightSource, Offer, Pickup, Stratum, Tile, Vec } from './types.ts';
 import { ASH, AWAKE, BRAZIERS, BUDGET, CAST, CROWD, GATHER_FIRST, HP, SPAWN } from './config.ts';
-import { BOSS_TEMPLATES, TEMPLATES, type Template } from './templates.ts';
+import { BOSS_TEMPLATES, SET_PIECES, TEMPLATES, type Template } from './templates.ts';
 import { chance, int, pick, shuffle, stream, weighted, type Rng } from './rng.ts';
 import { dirTo, distSq, DX, DY, manhattan, onRim, same } from './grid.ts';
 import { TOOLS } from './data.ts';
@@ -53,13 +53,14 @@ export interface Layout { floor: Floor; start: Vec; sites: Vec[]; spawns: { char
 export function layout(template: Template, rows: string[], index: number, group: (letter: string) => Tile): Layout {
   const width = rows[0]!.length, height = rows.length, tiles: Tile[] = [], sites: Vec[] = [], spawns: Layout['spawns'] = [];
   const lights: LightSource[] = [], marks: Floor['marks'] = [];
-  let start: Vec = { x: 1, y: 1 }, stairs: Vec = { x: 1, y: 1 };
+  let start: Vec = { x: 1, y: 1 }, stairs: Vec = { x: 1, y: 1 }, lamp: Vec | null = null;
   rows.forEach((row, y) => [...row].forEach((c, x) => {
     let tile: Tile = 'floor';
     if (c === '#') tile = 'wall';
     else if (c === 'o') tile = 'pillar';
     else if (c === 'g') tile = 'glass';
     else if (c === '^') tile = 'pit';
+    else if (c === 'T') { tile = 'pillar'; lamp = { x, y }; }
     else if (c === 'E') { tile = 'stairs'; stairs = { x, y }; }
     else if (c === 'S') start = { x, y };
     else if (c === 'B') sites.push({ x, y });
@@ -73,12 +74,21 @@ export function layout(template: Template, rows: string[], index: number, group:
     index, stratum: stratumOf(index), width, height, tiles, braziers: [], lights, pickups: [], stairs, stairsOpen: false,
     omen: null, boss: false, turn: 0, gatherIn: GATHER_FIRST, gatherings: 0, darks: [], marks, shrineStock: [], name: template.name,
   };
+  if (lamp) floor.lamp = lamp;
   return { floor, start, sites, spawns };
 }
 
 export function setBraziers(f: Floor, sites: Vec[]): void {
   f.braziers = sites.map((v, i): Brazier => ({ id: i + 1, x: v.x, y: v.y, lit: false }));
   for (const v of sites) f.tiles[v.y * f.width + v.x] = 'brazier';
+}
+
+/** Which floor of this descent, if any, has a light of its own. */
+export function setPiece(seed: string): { index: number; rule: FloorRule; template: Template } | null {
+  const r = stream(seed, 'set piece');
+  if (!chance(r, 0.75)) return null;
+  const p = pick(r, SET_PIECES);
+  return { index: pick(r, p.on), rule: p.rule, template: p.template };
 }
 
 function build(seed: string, index: number, omen: string | null, r: Rng): Layout {
@@ -90,7 +100,7 @@ function build(seed: string, index: number, omen: string | null, r: Rng): Layout
     return made;
   }
   const order = shuffle(stream(seed, 'templates', stratum), TEMPLATES[stratum]);
-  const template = order[(index - 1) % 4]!;
+  const piece = setPiece(seed), special = piece?.index === index ? piece : null, template = special?.template ?? order[(index - 1) % 4]!;
   for (let attempt = 0; ; attempt++) {
     const groups = new Map<string, Tile>();
     const palette = omen === 'pits' ? ([...PALETTE[stratum], ['pit', 6]] as const) : PALETTE[stratum];
@@ -102,6 +112,7 @@ function build(seed: string, index: number, omen: string | null, r: Rng): Layout
     };
     const made = layout(template, flip(template.rows, chance(r, 0.5), chance(r, 0.5)), index, group);
     const { floor, start } = made;
+    if (special) floor.rule = special.rule;
     if (chance(r, 0.5)) {
       // Walk it the other way round.
       floor.tiles[floor.stairs.y * floor.width + floor.stairs.x] = 'floor';

@@ -202,7 +202,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
     if (!VERBS.has(what)) return refuse(s0, what);
     verb = what as Verb;
     if (p.dir !== a.dir) { p.dir = a.dir; c.ev.push({ type: 'playerFace', dir: a.dir }); }
-    if (verb === 'move') { arrive(c, to); p.flags.vane = 1; }
+    if (verb === 'move') { arrive(c, to); p.flags.vane = 1; c.stride = a.dir; }
     else if (verb === 'strike') { strike(c, to); p.flags.breath = 0; }
     else if (verb === 'light') lightBrazier(c, to);
     else if (verb === 'shove') {

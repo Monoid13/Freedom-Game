@@ -1,4 +1,4 @@
-import type { EnemyInfo, EnemyKind, LanternId, LanternInfo, OmenInfo, RelicInfo, ToolInfo, TutorialInfo, VigilInfo } from './types.ts';
+import type { FloorRule, EnemyInfo, EnemyKind, LanternId, LanternInfo, OmenInfo, RelicInfo, ToolInfo, TutorialInfo, VigilInfo } from './types.ts';
 import { HP } from './config.ts';
 
 const enemy = (kind: EnemyKind, name: string, blurb: string, shovable = true, opaque = true): EnemyInfo =>
@@ -13,6 +13,8 @@ export const ENEMIES: Record<EnemyKind, EnemyInfo> = {
   eclipse: enemy('eclipse', 'Eclipse', 'No light but a flare survives near it. Moves every other turn. Strikes for 1.'),
   snuffer: enemy('snuffer', 'Snuffer', 'Ignores you and puts out lit braziers. Brazier light does not hold it; your lantern does.'),
   wraith: enemy('wraith', 'Wraith', 'Walks through walls, pillars and glass. Pits do not hold it. Strikes for 2.'),
+  monstrance: enemy('monstrance', 'Monstrance', 'Walks at you like a husk and strikes for 1. While any light falls on it, it is stone and shines 2 tiles around.'),
+  echo: enemy('echo', 'Echo', 'Only moves when you step, and then takes the same step the other way. Strikes for 2.'),
   sexton: enemy('sexton', 'The Sexton', 'Raises husks from graves that lie in the dark. Once hurt, he swings across three tiles for 1, and sinks into the farthest dark grave at every wound. Fires that light a keeper go out.', false),
   saintA: enemy('saintA', 'Saint of the Lance', 'Thrusts three tiles in a line for 2. Light holds only the nearer of the two saints.', false),
   saintB: enemy('saintB', 'Saint of the Censer', 'Strikes all eight tiles around it for 1. A free saint grows wrathful while its twin is held.', false),
@@ -95,6 +97,13 @@ export const LANTERNS: Record<LanternId, LanternInfo> = {
 };
 
 /** Index = vigil level. Every level keeps the rules of the levels below it. */
+/** Rare floors with a light of their own: Floor.rule. */
+export const FLOOR_RULES: Record<FloorRule, { name: string; text: string }> = {
+  lamp: { name: 'The Turning Lamp', text: 'A beam turns about the great pillar: a quarter turn every 2 turns.' },
+  tide: { name: 'The Drowned Choir', text: 'The rule is turned over here: light frees, darkness holds.' },
+  pyre: { name: 'The Field of Candles', text: 'Whatever dies here burns on as a candle for 8 turns.' },
+};
+
 export const VIGILS: VigilInfo[] = [
   { name: 'Vespers', text: 'The descent as it was first walked.' },
   { name: 'Early Gathering', text: 'The bell tolls 14 turns sooner on every floor.' },

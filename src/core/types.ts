@@ -13,7 +13,7 @@ export type Stratum = 'cloister' | 'cistern' | 'undersun';
 export type LanternId = 'hooded' | 'bullseye' | 'votive' | 'janus';
 
 export type EnemyKind =
-  | 'husk' | 'lurcher' | 'moth' | 'cantor' | 'brute' | 'eclipse' | 'snuffer' | 'wraith'
+  | 'husk' | 'lurcher' | 'moth' | 'cantor' | 'brute' | 'eclipse' | 'snuffer' | 'wraith' | 'monstrance' | 'echo'
   | 'sexton' | 'saintA' | 'saintB' | 'drownedSun';
 
 export interface Enemy extends Vec {
@@ -58,7 +58,13 @@ export interface Pickup extends Vec { id: number; kind: 'oil' | 'heart' | 'ash' 
 
 export interface Brazier extends Vec { id: number; lit: boolean }
 
+/** A rare floor with a light of its own. lamp: a beam turns about the pillar at `lamp`; tide: light frees and darkness holds; pyre: the dead burn as candles. */
+export type FloorRule = 'lamp' | 'tide' | 'pyre';
+
 export interface Floor {
+  rule?: FloorRule;
+  /** The pillar whose beam turns, on a 'lamp' floor. */
+  lamp?: Vec;
   index: number; // 1-based depth
   stratum: Stratum;
   width: number;

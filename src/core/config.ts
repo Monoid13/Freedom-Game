@@ -3,6 +3,12 @@ import type { EnemyKind, LanternId } from './types.ts';
 /** Every balance number in one place. tools/balance.ts is the judge of these. */
 export const LAST_FLOOR = 12;
 export const BRAZIER_RADIUS = 2;
+/** Radius of the light a monstrance gives back while any light falls on it. */
+export const MONSTRANCE_RADIUS = 2;
+/** The turning lamp: how far its beam reaches, and for how many turns it points one way. */
+export const LAMP_REACH = 5, LAMP_TURNS = 2;
+/** How many turns the dead burn on a field of candles. */
+export const PYRE_TURNS = 8;
 /** An eclipse swallows light within dx² + dy² <= 4. */
 export const ECLIPSE_REACH_SQ = 4;
 export const START_HP: Record<LanternId, number> = { hooded: 6, bullseye: 6, votive: 5, janus: 5 };
@@ -30,11 +36,11 @@ export const BALK = 3;
 export const CRUMBLE = 10;
 
 export const HP: Record<EnemyKind, number> = {
-  husk: 1, lurcher: 1, moth: 1, cantor: 1, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
+  husk: 1, lurcher: 1, moth: 1, cantor: 1, brute: 3, eclipse: 2, snuffer: 1, wraith: 2, monstrance: 1, echo: 1,
   sexton: 4, saintA: 5, saintB: 5, drownedSun: 20,
 };
 export const ASH: Record<EnemyKind, number> = {
-  husk: 1, lurcher: 1, moth: 1, cantor: 2, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
+  husk: 1, lurcher: 1, moth: 1, cantor: 2, brute: 3, eclipse: 2, snuffer: 1, wraith: 2, monstrance: 2, echo: 2,
   sexton: 6, saintA: 4, saintB: 4, drownedSun: 0,
 };
 /** Spawn budget cost, first floor it appears on, and weight. */
@@ -44,8 +50,10 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'moth', cost: 1, from: 3, weight: 2 },
   { kind: 'cantor', cost: 2, from: 3, weight: 2 },
   { kind: 'brute', cost: 2.5, from: 3, weight: 1 },
-  { kind: 'snuffer', cost: 1, from: 6, weight: 1.5 },
+  { kind: 'monstrance', cost: 2, from: 5, weight: 2 },
+  { kind: 'echo', cost: 2, from: 6, weight: 2 },
   { kind: 'eclipse', cost: 2, from: 7, weight: 1.5 },
+  { kind: 'snuffer', cost: 1, from: 7, weight: 1.5 },
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */

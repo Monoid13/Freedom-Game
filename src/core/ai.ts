@@ -170,6 +170,10 @@ export function act(c: Ctx, e: Enemy): void {
       if (!melee(c, e, damage) && stepToward(c, e, [p])) melee(c, e, damage);
       return;
     }
+    case 'monstrance':
+      if (!melee(c, e) && stepToward(c, e, [p])) melee(c, e);
+      return;
+    case 'echo': echo(c, e); return;
     case 'moth':
       if (!melee(c, e, 0)) stepToward(c, e, [p]);
       return;
@@ -196,6 +200,16 @@ export function act(c: Ctx, e: Enemy): void {
     case 'saintA': case 'saintB': saint(c, e); return;
     case 'drownedSun': sun(c, e); return;
   }
+}
+
+/** It has no will of its own: it answers each of the player's steps with the opposite one. */
+function echo(c: Ctx, e: Enemy): void {
+  if (melee(c, e, 2) || c.stride === undefined) return;
+  const { s } = c, d = turn(c.stride, 2), to = ahead(e, d);
+  e.dir = d;
+  if (!canStand(s.floor, e.kind, to.x, to.y) || enemyAt(s, to.x, to.y) || same(to, s.player) || s.floor.marks.some((m) => m.kind === 'salt' && same(m, to))) return;
+  moveEnemy(c, e, to);
+  melee(c, e, 2);
 }
 
 function drain(c: Ctx, e: Enemy): void {
