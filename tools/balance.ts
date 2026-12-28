@@ -1,6 +1,7 @@
 /**
- * npm run balance -- [--runs 60] [--learner 100] [--naive 200] [--procs 2] [--vigil 0] [--lantern hooded] [--depth 5] [--width 8] [--seed b] [--json file]
+ * npm run balance -- [--runs 60] [--learner 100] [--naive 200] [--procs 2] [--vigil 0] [--lantern hooded] [--depth 5] [--width 8] [--seed b] [--start 0] [--json file]
  * Plays many runs with all three bots on every lantern and prints the evidence used to tune src/core/config.ts.
+ * --start is the first seed suffix. For instance --seed trial --start 20 --runs 10 plays trial20 through trial29 for lookahead.
  * A tally of every lantern is printed as runs finish. Stopping it early (Ctrl+C or a plain kill) prints the full report of what is done.
  */
 import { cpus } from 'node:os';
@@ -23,10 +24,12 @@ function arg(name: string, fallback: string): string {
 
 async function main(): Promise<void> {
   const runs = Number(arg('runs', '60')), naive = Number(arg('naive', '200')), learner = Number(arg('learner', '100')), vigil = Number(arg('vigil', '0')), seed = arg('seed', 'b');
+  const start = Number(arg('start', '0'));
+  if (!Number.isSafeInteger(start) || start < 0) throw new RangeError('--start must be a non-negative integer');
   const search = { depth: Number(arg('depth', '5')), width: Number(arg('width', '8')) };
   const lanterns = arg('lantern', 'hooded,bullseye,votive,janus').split(',') as LanternId[], jobs: Job[] = [];
   for (const [bot, n] of [['lookahead', runs], ['learner', learner], ['naive', naive]] as const) {
-    for (let i = 0; i < n; i++) for (const lantern of lanterns) jobs.push({ bot, lantern, seed: `${seed}${i}`, vigil, search });
+    for (let i = 0; i < n; i++) for (const lantern of lanterns) jobs.push({ bot, lantern, seed: `${seed}${start + i}`, vigil, search });
   }
   // Mix the bots, so that a run cut short has seen some of each.
   const place = new Map(jobs.map((j) => [j, 0]));
@@ -41,7 +44,7 @@ async function main(): Promise<void> {
   };
   const finish = (): void => {
     if (file) writeFileSync(file, JSON.stringify(logs));
-    console.log(`seed prefix ${JSON.stringify(seed)}, lanterns ${lanterns.join(', ')}, requested per lantern: naive ${naive}, learner ${learner}, lookahead ${runs}`);
+    console.log(`seed prefix ${JSON.stringify(seed)}, first suffix ${start}, lanterns ${lanterns.join(', ')}, requested per lantern: naive ${naive}, learner ${learner}, lookahead ${runs}`);
     console.log(`vigil ${vigil}, lookahead depth ${search.depth} width ${search.width}, ${logs.length} of ${total} runs in ${Math.round((Date.now() - t0) / 1000)} s`);
     for (const bot of ['naive', 'learner', 'lookahead'] as const) report(bot, logs.filter((l) => l.bot === bot));
   };
