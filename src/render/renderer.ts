@@ -183,7 +183,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     for (const t of ['glass', 'shrine'] as const) if (f.tiles.includes(t)) yield t;
     if (f.marks.some((m) => m.kind === 'grave')) yield 'grave';
     // Any keeper may leave one, and the last blow is no moment to paint it.
-    if (f.boss) yield 'shade';
+    if (f.boss || s.shades) yield 'shade';
     for (const p of f.pickups) yield p.kind;
     for (const l of f.lights) if (l.kind !== 'moon') yield l.kind === 'sun' ? 'sunDisc' : l.kind;
     for (const e of s.enemies) for (const pose of ['idle', 'windup'] as const) for (const st of [false, true]) yield creatureKey(e.kind, pose, st);
@@ -653,6 +653,18 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const after = clamp01((now - p.moveAt - p.moveDur) / 200);
     const dead = p.deadAt > 0 || scene.state!.phase === 'dead' ? clamp01((now - p.deadAt) / 1300) : 0;
     const y = p.y + FOOT + 0.01;
+    // Each shade that was taken goes along as one shadow too many.
+    if (!mirror) for (let i = 0; i < s.shades; i++) {
+      const side = i ? -p.flip : p.flip;
+      freshSprite(p.x + 0.5 - side * 0.44, p.y + 0.84 + 0.02 * Math.sin(time * 1.3 + i * 2));
+      sp.flat = FLAT;
+      sp.flip = side;
+      sp.scale = 0.62;
+      sp.alpha = 0.9 * (1 - dead);
+      sp.rr = sp.rg = sp.rb = 0;
+      const shadow = prop('shade');
+      putSprite(g, shadow, shadow);
+    }
     freshSprite(p.x + 0.5 + p.lungeX * lunge + p.hurtX * knock, y + p.lungeY * lunge + p.hurtY * knock);
     sp.seed = BEARER_SEED;
     sp.flip = p.flip;
@@ -1228,7 +1240,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.disable(gl.BLEND);
   }
   /** What the dark round the board turns into as the bell of the last floors goes on. */
-  const HEAT: RGB = [0.5, 0.13, 0.07];
+  const HEAT: RGB = [0.42, 0.11, 0.065];
   const fog = [0, 0, 0];
   const SLASH: RGB = [1.1, 0.85, 0.55];
 
