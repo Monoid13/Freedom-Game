@@ -14,9 +14,9 @@ The lead updates this section whenever responsibilities change.
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
 | Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Integration, playable preview builds, round planning |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 3: creatures instead of the clock as the danger, expert pressure, dusk as a choice, Station ids and solutions, new rooms |
-| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-audio` | Round 5: the pause at start-up, first floor sooner, reduced motion, creatures readable at a glance, sound cues |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-app` | Round 5: play as a newcomer, accessibility, robustness, faster browser tests |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 4: a use for ash and a fairer late game, two creatures, new rooms and set pieces, vigils that keep the rule of light, relics |
+| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-audio` | Round 7: the new rules seen in play, tension on the late floors, pictures for a release page |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-round7` | Round 7: texts for the coming creatures, the story read as a whole, the end of a descent, saving progress as text |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.
