@@ -52,6 +52,8 @@ export function evaluate(s: GameState, compass: Compass): number {
   const here = f.braziers.filter((b) => b.lit).length, states = creatureStates(s);
   if (f.boss) {
     for (const e of s.enemies) if (BOSSES.has(e.kind)) v -= e.hp * 70 + Math.min(9, near(e, p)) * 3 * hurry;
+    // What every lesson teaches: a lantern that shines all round has to be closed for the blow.
+    if (p.lantern === 'votive' && p.shutterOpen && s.enemies.some((e) => BOSSES.has(e.kind) && near(e, p) <= 3)) v -= 30;
     v += here * 3;
     if (f.stairsOpen) v += 200 - compass.field(s)[p.y * f.width + p.x]! * 4;
   } else v += here * 70 * hurry + (f.stairsOpen ? 80 * hurry : 0) - compass.field(s)[p.y * f.width + p.x]! * 4 * hurry;

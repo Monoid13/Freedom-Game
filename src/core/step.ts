@@ -2,8 +2,8 @@ import type { Action, GameEvent, Offer, GameState, NewRunOptions, Preview, StepR
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
-import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, tendShade, type Ctx } from './engine.ts';
-import { ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
+import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, tendShade, openStairs, type Ctx } from './engine.ts';
+import { manhattan, ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
 import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
 import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
 import { boonOffers, declineBoon, giveTool, pathOffers, shrineOffers, takeOffer } from './offers.ts';
@@ -381,8 +381,18 @@ function gather(c: Ctx): void {
     s.rng = roll;
     raise(c, count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!).data.called = 1;
   }
+  if (!f.boss && count >= K.GATHER_SPARK) spark(c);
   if (count >= K.GATHER_DOOM) hurtPlayer(c, 1, 'other', true);
   f.gatherIn = Math.max(K.GATHER_MIN, K.GATHER_NEXT - count);
+}
+
+/** The bell lights the cold brazier nearest to the player. It is no work of the player's, so no relic answers. */
+function spark(c: Ctx): void {
+  const { s } = c, f = s.floor, b = f.braziers.filter((o) => !o.lit).sort((a, o) => manhattan(a, s.player) - manhattan(o, s.player))[0];
+  if (!b) return;
+  b.lit = true;
+  c.ev.push({ type: 'brazier', id: b.id, lit: true, at: at(b) });
+  if (f.braziers.every((o) => o.lit)) openStairs(c);
 }
 
 function descend(c: Ctx, to: Vec): void {

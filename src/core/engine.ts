@@ -1,5 +1,5 @@
 import type { Dir, Enemy, EnemyKind, GameEvent, GameState, LightSource, Vec } from './types.ts';
-import { ASH, KILL_OIL, LAST_FLOOR } from './config.ts';
+import { ASH, KEEPER_MEND, KILL_OIL, LAST_FLOOR } from './config.ts';
 import { ENEMIES } from './data.ts';
 import { ahead, at, DX, DY, enemyAt, inside, onRim, same, tileAt } from './grid.ts';
 import { isStoneIn } from './light.ts';
@@ -136,6 +136,7 @@ export function killEnemy(c: Ctx, e: Enemy, cause: Cause): void {
   } else {
     for (const o of s.enemies) c.ev.push({ type: 'enemyDeath', id: o.id, kind: o.kind, at: at(o), cause: 'other' });
     s.enemies = [];
+    heal(c, KEEPER_MEND);
     openStairs(c);
   }
 }

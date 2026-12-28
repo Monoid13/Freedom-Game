@@ -5,11 +5,13 @@ export const LAST_FLOOR = 12;
 export const BRAZIER_RADIUS = 2;
 /** An eclipse swallows light within dx² + dy² <= 4. */
 export const ECLIPSE_REACH_SQ = 4;
-export const START_HP: Record<LanternId, number> = { hooded: 5, bullseye: 6, votive: 5, janus: 5 };
+export const START_HP: Record<LanternId, number> = { hooded: 6, bullseye: 6, votive: 5, janus: 5 };
 export const DESCEND_OIL = 8;
 export const KILL_OIL = 3;
 export const FLASK_OIL = 15;
 export const DECLINE_ASH = 2;
+/** A fallen keeper gives back this many hearts. */
+export const KEEPER_MEND = 2;
 /** Each keeper's shade you carry brings the Gathering this many turns sooner on every later floor. */
 export const SHADE_TOLL = 6;
 export const MAX_TOOLS = 3;
@@ -18,6 +20,8 @@ export const GATHER_NEXT = 10;
 export const GATHER_MIN = 3;
 /** From this toll on (on a keeper's floor from the first), light holds nothing for one turn after the bell. */
 export const GATHER_BITE = 7;
+/** From this toll on each also shakes a spark into a cold brazier: whoever holds out so long is let through. */
+export const GATHER_SPARK = 12;
 /** From this toll on each also takes a heart. Nobody should get here: it only ends what would never end. */
 export const GATHER_DOOM = 20;
 /** Turns a creature hesitates at the edge of fixed light before it walks in. */
@@ -39,7 +43,7 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'lurcher', cost: 1.5, from: 2, weight: 3 },
   { kind: 'moth', cost: 1, from: 3, weight: 2 },
   { kind: 'cantor', cost: 2, from: 3, weight: 2 },
-  { kind: 'brute', cost: 2.5, from: 3, weight: 1.4 },
+  { kind: 'brute', cost: 2.5, from: 3, weight: 1 },
   { kind: 'snuffer', cost: 1, from: 6, weight: 1.5 },
   { kind: 'eclipse', cost: 2, from: 7, weight: 1.5 },
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
