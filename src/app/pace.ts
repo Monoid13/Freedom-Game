@@ -14,6 +14,8 @@ const LATE = 24;
 const WINDOW = 40;
 const WINDOW_MS = 2500;
 const WINDOW_MIN = 8;
+/** Pictures as late as this need no second look. */
+const HOPELESS = 90;
 /** Longer gaps are pauses, not frames. */
 const PAUSE = 1000;
 /** Milliseconds of smooth play before more detail is tried again. Doubled whenever that fails, so it cannot swing to and fro. */
@@ -47,7 +49,8 @@ export class Governor {
     if (gap <= 0 || gap > PAUSE) return false;
     this.gaps.push(gap);
     this.spent += gap;
-    if (this.gaps.length < WINDOW && (this.spent < WINDOW_MS || this.gaps.length < WINDOW_MIN)) return false;
+    const { length } = this.gaps;
+    if (length < WINDOW && (length < WINDOW_MIN || (this.spent < WINDOW_MS && (this.level === this.last || !this.gaps.every((g) => g > HOPELESS))))) return false;
     const typical = median(this.gaps);
     const { spent } = this;
     this.gaps = [];

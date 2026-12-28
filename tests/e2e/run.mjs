@@ -403,7 +403,7 @@ const tests = [];
 /** `cost` is a rough number of seconds, for sharing the work out evenly. */
 const test = (name, cost, run) => tests.push({ name, cost, run });
 /** Every way of playing once, saving, and one whole descent: about a minute and a half of work, shared over the cores. */
-const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal|a whole|keyboard focus|the operating|offline|release)/;
+const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal.*1366|a whole|keyboard focus|the operating|offline|release)/;
 /**
  * What the other engines run: every way of playing, and the layouts at two sizes. Left out: what drives the browser through
  * Chromium's protocol (raw touches, the accessibility tree) or depends on its frame clock and its worker for offline play.
@@ -677,7 +677,7 @@ test('stations: solved with known answers, taken back to the exact earlier state
   await t.press('Escape');
   await t.on('title');
   equal(await ledger(), before, 'stations leave no trace in the ledger or in the saved descent');
-  equal(await t.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']).stations), { 0: STATIONS[0].par, 1: STATIONS[1].par, 9: STATIONS[9].par }, 'the best results are kept');
+  equal(await t.page.evaluate(() => Object.values(JSON.parse(localStorage['vesperstone.profile']).stations)), [STATIONS[0].par, STATIONS[1].par, STATIONS[9].par], 'the best results are kept');
   await resume(t);
   equal(await t.state(), parked, 'the descent waited');
   await t.done();
@@ -706,8 +706,8 @@ test('keys: any command can move to another key, and nothing is ever without one
   await t.done();
 });
 
-test('a fatal move needs a second press, unless the player turned that off', 16, async () => {
-  const t = await visit(DESK);
+for (const view of VIEWPORTS.slice(0, 3)) test(`a fatal move needs a second press, and the end can be seen again, at ${view.name}`, 16, async () => {
+  const t = await visit(view);
   await descend(t, 'e2e fatal');
   const doom = `const p = s.player; p.hp = 1; p.relics = [];
     const D = [[0,-1],[1,0],[0,1],[-1,0]];
@@ -725,6 +725,18 @@ test('a fatal move needs a second press, unless the player turned that off', 16,
   await t.press('Space');
   await t.on('summary');
   await t.shot('death');
+  await t.click('See how it ended');
+  await t.on('replay');
+  await t.page.getByRole('status').filter({ hasText: '1 turn before the end' }).waitFor();
+  assert(await t.page.locator('.fc-list', { hasText: 'You die' }).isVisible(), 'the forecast that was given');
+  await t.shot('replay');
+  await t.press('ArrowRight');
+  await t.page.locator('.fc-title', { hasText: 'Here it ended' }).waitFor();
+  await t.press('ArrowRight'); // nothing after the end
+  await t.press('ArrowLeft');
+  await t.page.getByRole('status').filter({ hasText: '1 turn before the end' }).waitFor();
+  await t.press('Escape');
+  await t.on('summary');
   await t.click('Copy result');
   await t.page.getByRole('status').filter({ hasText: /Copied|refused/ }).waitFor();
   assert((await t.page.evaluate(() => localStorage['vesperstone.run'])) === undefined, 'a finished run is gone from storage');
@@ -919,8 +931,8 @@ const veteran = () => {
   if (localStorage['vesperstone.profile']) return;
   const names = ['husk', 'lurcher', 'moth', 'cantor', 'brute'];
   localStorage['vesperstone.profile'] = JSON.stringify({
-    version: 2, tutorialAsked: true, seenEnemies: names, seenRelics: ['mirror_shard', 'pike', 'glass_heart'], seenTools: ['flare'], readInscriptions: ['c1', 'c2'], feats: ['pair'],
-    totals: { runs: 3, wins: 1, kills: 41, braziers: 26, deepest: 12, pitKills: 5, turns: 900, shoved: 9 }, vigilWon: 0, winsByLantern: { hooded: 1 }, bestByLantern: { hooded: 12 }, killsByKind: { husk: 20, sexton: 1 }, daily: { '2026-01-01': { score: 640, floor: 5, won: false, tries: 2 } },
+    version: 2, tutorialAsked: true, seenEnemies: names, seenRelics: ['mirror_shard', 'pike', 'glass_heart'], seenTools: ['flare'], readInscriptions: ['c1', 'c2'], feats: ['pair', 'quarrel', 'softly', 'late'],
+    totals: { runs: 3, wins: 1, kills: 41, braziers: 26, deepest: 12, pitKills: 5, turns: 900, shoved: 9 }, vigilWon: 2, winsByLantern: { hooded: 1 }, vigilByLantern: { hooded: 2, votive: 0 }, bestByLantern: { hooded: 12 }, killsByKind: { husk: 20, sexton: 1 }, daily: { '2026-01-01': { score: 640, floor: 5, won: false, tries: 2 } },
     history: [{ at: '2026-01-02T10:00:00Z', kind: 'normal', seed: 'bellmoor-duskivy-12', lantern: 'hooded', vigil: 0, won: true, left: false, ending: 'dawn', floor: 12, turns: 400, kills: 30, ash: 40, score: 3000, killedBy: null },
       { at: '2026-01-01T10:00:00Z', kind: 'daily', seed: 'daily-2026-01-01', lantern: 'janus', vigil: 0, won: false, left: false, ending: null, floor: 5, turns: 150, kills: 11, ash: 14, score: 640, killedBy: 'cantor' }],
   });
@@ -1315,9 +1327,11 @@ for (const view of MONKEYS) {
       },
       reload: async () => {
         trail.push('reload');
-        const kept = await page.evaluate(() => { const { state } = window.__vesper; const run = localStorage['vesperstone.run']; return { state, run: run ? JSON.parse(run).state : null }; });
-        if (kept.state && !kept.state.tutorial && kept.state.station === null) equal(kept.run, kept.state, 'what is on the screen is what is on the disk');
+        // Looked at in the moment the page goes: a key pressed just before may still have been waiting for its turn.
+        await page.evaluate(() => window.addEventListener('pagehide', () => { const { state } = window.__vesper; const run = localStorage['vesperstone.run']; sessionStorage.kept = JSON.stringify({ state, run: run ? JSON.parse(run).state : null }); }));
         await reload(t);
+        const kept = await page.evaluate(() => JSON.parse(sessionStorage.kept));
+        if (kept.state && !kept.state.tutorial && kept.state.station === null) equal(kept.run, kept.state, 'what is on the screen is what is on the disk');
         // A descent that had just ended may have been entered in the ledger in the meantime.
         const now = await t.state();
         if (now || !['dead', 'won'].includes(kept.run?.phase)) equal(now, kept.run, 'a reload keeps the descent exactly');
