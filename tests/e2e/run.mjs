@@ -1787,6 +1787,7 @@ for (const view of [VIEWPORTS[4], VIEWPORTS[2]]) test(`the end at ${view.name}: 
   const { player } = await t.state();
   await t.press('Space');
   await t.page.locator('.fc-hint', { hasText: 'This costs your last heart' }).waitFor();
+  await drawOnce(t.page); // a press made before the warning could be seen does not count
   await t.press('Space');
   await t.on('summary');
   await t.shot('end-death');
@@ -2075,8 +2076,11 @@ test('robust: two tabs on one descent, which belongs to the tab that played last
   await front(b);
   await b.page.waitForFunction(() => ![...document.querySelectorAll('.title button')].some((e) => /^Continue/.test(e.textContent)));
   await b.click('Settings');
-  await b.page.locator('#set-contrast').click();
-  await b.page.locator('#set-contrast').click();
+  // Browsers tell the other tab a moment later, and a covered one gets no frames to look with.
+  for (const on of [false, true]) {
+    await b.page.locator('#set-contrast').click();
+    await a.page.waitForFunction((want) => document.documentElement.classList.contains('contrast') === want, on, { polling: 50 });
+  }
   const kept = await a.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); return [p.history.length, p.settings.contrast, localStorage['vesperstone.run'] ?? null, document.documentElement.classList.contains('contrast')]; });
   equal(kept, [1, true, null, true], 'one entry in the ledger, the setting kept in both, no descent left');
   await b.done();
