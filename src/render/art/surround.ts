@@ -1,6 +1,6 @@
 /** What lies beyond the board: the church above it and the undercroft below. Seen dimly, mostly on tall screens. */
 import type { Stratum } from '../../core/index';
-import { rng } from '../noise';
+import { rng, seedOf } from '../noise';
 import { PALETTES } from '../palette';
 import { type Ctx, INK, circle, darker, lighter, makeCanvas } from './ink';
 
@@ -87,7 +87,7 @@ function below(_c: Ctx, st: Stratum, put: Brush, r: () => number): void {
 export function paintSurround(st: Stratum): HTMLCanvasElement {
   const { canvas, ctx: c } = makeCanvas(SURROUND.w * SURROUND.px, SURROUND.h * 2 * SURROUND.px);
   const k = SURROUND.px / 100;
-  const r = rng(st.length * 131);
+  const r = rng(seedOf(st));
   const put: Brush = (d, fill, ink) => {
     const p = new Path2D(d);
     if (fill) { c.fillStyle = fill; c.fill(p, 'evenodd'); }

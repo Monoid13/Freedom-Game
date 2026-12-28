@@ -1,4 +1,4 @@
-import type { GameEvent, Vec } from '../core/index';
+import type { EnemyKind, GameEvent, Vec } from '../core/index';
 
 /** One event placed in time. `at` is when it starts, `dur` how long its main motion takes, both in ms. */
 export interface Cue { at: number; dur: number; ev: GameEvent }
@@ -8,6 +8,9 @@ export interface Cue { at: number; dur: number; ev: GameEvent }
  * game, and an entrance is cut short as soon as the player acts. Picture and sound both read these, in ms.
  */
 export const BOSS = { enterAfter: 450, enter: 1700, emerge: 460, change: 1300, death: 2300, blast: 0.46 } as const;
+
+/** Who is left behind when one of a pair dies. No other boss has anyone to mourn it. */
+export const TWIN: Partial<Record<EnemyKind, EnemyKind>> = { saintA: 'saintB', saintB: 'saintA' };
 
 /** Hard ceiling for a turn. */
 export const TURN_MS = 340;
@@ -60,7 +63,7 @@ export function schedule(events: readonly GameEvent[]): Cue[] {
         effect = SHOVE_AT + slideMs(tilesBetween(ev.from, ev.to));
         put(SHOVE_AT, effect - SHOVE_AT, ev);
         // Whoever answers waits for the crash, near enough.
-        enemyStart = Math.max(ENEMY_START, effect - 50);
+        enemyStart = Math.max(enemyStart, effect - 50);
         break;
       case 'enemyFrozen': case 'enemyFreed':
         put(enemies ? 230 : 70, 200, ev);

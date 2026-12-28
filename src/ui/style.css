@@ -592,3 +592,6 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 /* The one row that scrolls sideways, and only while there is something to scroll: at its end the swipe stays inside. */
 .relics.long, .relics.long * { touch-action: pan-x pinch-zoom; }
 .relics { overscroll-behavior: contain; }
+
+/* below 16px a phone zooms into the field, and stays there */
+.touch :is(input[type='text'], textarea) { font-size: max(16px, 1rem); }
