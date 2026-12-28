@@ -142,12 +142,12 @@ export function aroundYou(s: GameState, guided = false): string | null {
     return [...out, least < waiting.preview.damage || mild.some((w) => w.f.preview.kills.length) ? `Whatever you do hurts now, least if you ${name(best(mild).slice(0, 1))}.` : 'Whatever you do hurts now.'].join(' ');
   }
   // First the way out of this turn, then what the bell brings.
-  if (bell?.bites && !share) out.push('At the next bell the Gathering takes a heart. Go down.');
+  if (bell?.bites && !share) out.push('The next bell takes a heart. Go down.');
   else if (bell?.wakes && guided) out.push('At the next bell no light holds for a turn.');
   // One turn earlier there is still something to be done about it.
   if (guided && cornered(s, WAIT)) {
     const free = ways.filter((w) => !hurts(w.f) && !cornered(s, w.action));
-    if (free.length) return [...out, `Waiting corners you. Not cornered if you ${name(best(free))}.`].join(' ');
+    if (free.length) return [...out, `You will be cornered unless you ${name(best(free))}.`].join(' ');
   }
   const trap = guided ? steps.filter((x) => cornered(s, { type: 'move', dir: x.dir })).map((x) => x.dir) : [];
   // An attack that only the light holds back is a trap for whoever stands still: say how to leave it.

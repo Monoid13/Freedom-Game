@@ -439,7 +439,7 @@ describe('a way out for beginners', () => {
       const tip = aroundYou(s, true) ?? '';
       const still = step(s, wait);
       expect(/Waiting corners you/.test(tip) && !shut(still.state), `${seed} ${s.stats.turns}: ${tip}`).toBe(false);
-      const ways = /Not cornered if you ([^.]*)\./.exec(tip)?.[1];
+      const ways = /cornered unless you ([^.]*)\./.exec(tip)?.[1];
       if (ways) {
         named++;
         const good = legalActions(s).filter((a) => a.type !== 'tool' && a.type !== 'wait' && !hurts(step(s, a)) && !shut(step(s, a).state)).map((a) => forecast(s, a).title.toLowerCase());
@@ -463,7 +463,7 @@ describe('a way out for beginners', () => {
       #.@..#
       ######`, { dir: E });
     const late = (gatherIn: number): GameState => ({ ...s, floor: { ...s.floor, gatherings: DOOM - 1, gatherIn } });
-    expect(aroundYou(late(5))).toMatch(/At the next bell the Gathering takes a heart/);
+    expect(aroundYou(late(5))).toMatch(/The next bell takes a heart/);
     expect(aroundYou(late(1))).toMatch(/takes a heart now, unless you take the stair/);
     expect(forecast(late(1), wait).phrases[0]!.text).toBe('You lose 1 heart to the Gathering.');
     expect(step(late(1), wait).events.some((e) => e.type === 'playerHurt' && e.by === 'other')).toBe(true);

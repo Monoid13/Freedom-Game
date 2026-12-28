@@ -506,7 +506,7 @@ for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }
     const go = (dir) => act({ type: 'move', dir });
     /** Do what a tip says: "Not hurt if you strike the husk to the east or turn to face south." */
     const obey = async (tip) => {
-      const first = /(?:Not hurt|Not cornered|Clear of the attack) if you (.*?)( or |\.|, )/.exec(tip)?.[1];
+      const first = /(?:(?:Not hurt|Clear of the attack) if|cornered unless) you (.*?)( or |\.|, )/.exec(tip)?.[1];
       const dir = DIRS.findIndex((d) => first?.includes(d));
       assert(first, `the tip says what to do: ${tip}`);
       await act(/shutter/.test(first) ? { type: 'shutter' } : /turn to face/.test(first) ? { type: 'face', dir } : { type: 'move', dir });
@@ -567,7 +567,7 @@ for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }
     let over = false;
     for (let i = 0; !over && i < 60; i++) {
       const { tip } = await read();
-      if (/(Not hurt|Not cornered|Clear of the attack) if/.test(tip)) { await obey(tip); continue; }
+      if (/((Not hurt|Clear of the attack) if|cornered unless) you/.test(tip)) { await obey(tip); continue; }
       const s = await t.state();
       const strike = /You can strike [^.]* (north|east|south|west)\./.exec(tip)?.[1];
       const dir = strike ? DIRS.indexOf(strike) : /Ahead of you: strike/.test(tip) ? s.player.dir : toward(s);
