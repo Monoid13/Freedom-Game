@@ -145,6 +145,21 @@ describe('rooms', () => {
       }
     }
   });
+  it('nothing laid on a floor has the colour of danger', () => {
+    // Marks of a coming blow are red, at about 8 degrees. A newcomer must not have to tell a carpet from one.
+    for (const name of roomNames()) {
+      const { cloth, trim } = roomOf({ name, stratum: 'cloister' });
+      for (const c of [cloth, trim]) {
+        const [r, g, b] = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16) / 255) as [number, number, number];
+        const top = Math.max(r, g, b);
+        const span = top - Math.min(r, g, b);
+        if (span / top < 0.35) continue; // grey and dull brown
+        const hue = 60 * (top === r ? ((g - b) / span + 6) % 6 : top === g ? (b - r) / span + 2 : (r - g) / span + 4);
+        expect(Math.abs(((hue - 8 + 540) % 360) - 180), `${name} ${c}`).toBeGreaterThan(25);
+      }
+    }
+  });
+
   it('are all about as bright', () => {
     for (const name of roomNames()) {
       const { air } = roomOf({ name, stratum: 'cloister' });

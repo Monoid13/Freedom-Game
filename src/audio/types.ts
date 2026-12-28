@@ -1,6 +1,8 @@
 import type { GameEvent, GameState, Stratum } from '../core/index';
 
-export type UiSound = 'hover' | 'click' | 'back' | 'open' | 'deny' | 'boon';
+export type UiSound = 'hover' | 'click' | 'back' | 'open' | 'deny' | 'boon'
+  /** The action under the pointer would be the last one. */
+  | 'doom';
 export type MusicScene = 'title' | Stratum | 'boss' | 'dead'
   /** The two endings: a dawn that never moves on, and an evening. */
   | 'won' | 'dusk';
