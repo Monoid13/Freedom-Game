@@ -5,12 +5,12 @@ import { PALETTES } from '../palette';
 
 export type PropId =
   | 'brazier' | 'brazierLit' | 'shrine' | 'glass' | 'oil' | 'heart' | 'ash' | 'tool' | 'flare' | 'candle'
-  | 'grave' | 'stairsClosed' | 'stairsOpen' | 'moon' | 'sunDisc'
+  | 'grave' | 'shade' | 'stairsClosed' | 'stairsOpen' | 'moon' | 'sunDisc'
   | `pillar_${Stratum}`;
 
 export const PROPS: readonly PropId[] = [
   'brazier', 'brazierLit', 'shrine', 'glass', 'oil', 'heart', 'ash', 'tool', 'flare', 'candle',
-  'grave', 'stairsClosed', 'stairsOpen', 'moon', 'sunDisc', 'pillar_cloister', 'pillar_cistern', 'pillar_undersun',
+  'grave', 'shade', 'stairsClosed', 'stairsOpen', 'moon', 'sunDisc', 'pillar_cloister', 'pillar_cistern', 'pillar_undersun',
 ];
 
 const IRON = '#5f6068';
@@ -143,6 +143,19 @@ function grave(k: Ink): void {
   });
 }
 
+/** What a dead keeper leaves: its shadow without its body, thin and long-armed, lying across the stones. Centred on the tile. */
+function shade(k: Ink): void {
+  const line = '#b48cff';
+  const body = 'M0,-45C11,-45 15,-34 11,-24L9,-19C20,-17 30,-26 40,-38L43,-33C37,-18 26,-6 14,-4C13,10 17,28 25,42L13,37L8,46L0,38L-8,46L-13,37L-25,42C-17,28 -13,10 -14,-4C-26,-6 -37,-18 -43,-33L-40,-38C-30,-26 -20,-17 -9,-19L-11,-24C-15,-34 -11,-45 0,-45Z';
+  // Aslant, as shadows fall: nothing that stands is drawn so.
+  k.at(0, 0, 0.62, 1, () => {
+    k.fill(body, '#1c1034', { to: '#0c0618', ink: 0, shade: 0, alpha: 0.94 });
+    k.glowLine(body, 2.2, line, 8, 0.62);
+    for (const x of [-5, 5]) k.glow(ellipse(x, -33, 3.4, 1.7), '#efe2ff', 7);
+    k.glowLine('M0,-14C-4,0 3,14 -2,28M-6,8L-13,27M7,6L15,26', 1.6, line, 5, 0.4);
+  });
+}
+
 function pickup(k: Ink, kind: 'oil' | 'heart' | 'ash' | 'tool'): void {
   if (kind === 'oil') {
     k.fill('M-14,-34C-22,-26 -22,-6 -14,0H14C22,-6 22,-26 14,-34L7,-38V-46H-7V-38Z', '#a86a2a', { ink: 3.2, y0: -46, y1: 0 });
@@ -177,6 +190,7 @@ export function drawProp(k: Ink, id: PropId): void {
     case 'glass': glass(k); break;
     case 'oil': case 'heart': case 'ash': case 'tool': pickup(k, id); break;
     case 'grave': grave(k); break;
+    case 'shade': shade(k); break;
     case 'stairsClosed': stairs(k, false); break;
     case 'stairsOpen': stairs(k, true); break;
     case 'flare':
