@@ -213,3 +213,11 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-28 | Worker B | The lessons' red carpet read as a danger mark, and ten other rooms had cloth or trim near that red | New colours, and a test that keeps floor colours 25 degrees of hue away from the marks. In simulated protanopia and deuteranopia the marks still stand out by frame, claws and brightness | Colour alone must not carry a warning, but it must not lie either |
 | 2026-12-28 | Worker B | Pictures of all creatures in three conditions at 390x844 and 1366x768. Weakest: a resting moth had the red edge of a waking one, a flying moth looked like harmless stone, a striker looked like its neighbours | Red edges only on what can act; strikers burn orange under a larger sign that no longer covers the moth and the eclipse | One sign, one meaning |
 | 2026-12-28 | Worker B | Woken stone sounded like stone leaving the light, the last turns before the Gathering had no sound, and a deadly forecast shared the sound of a refusal | `crack`; one, two, then three strokes of a small bell in the last three turns; `ui('doom')`, two heartbeats, for the app to call | Three warnings that ask for three different answers |
+
+## Lead: findings of the complete selection on round 5 of the interface
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Lead | "Gamepad alone" failed once in CI: a slider moved two steps on one press, because a slow frame passed the 320 ms after which a held direction repeats | One look adds at most 100 ms to the time a direction counts as held | A hitch must never turn one step into two; in this game that can end a run |
+| 2026-12-28 | Lead | WebKit: brightness of five pictures of a still title 5.6, 41.8, 41.8, 41.8, 41.8 | The tests wait two frames after drawing before they take a picture | Drawn is not yet shown; the game stood still |
+| 2026-12-28 | Lead | Firefox warned about memory that was never cleared, only while the tests held drawing back | The tests let through clears of off-screen memory | The game clears it; the rig had swallowed the call |

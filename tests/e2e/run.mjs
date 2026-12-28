@@ -117,8 +117,11 @@ let url;
 const drawOnce = (page) => page.evaluate(async () => {
   window.__drawn = false;
   window.__draw = true;
-  while (!window.__drawn) await new Promise((r) => requestAnimationFrame(r));
+  const frame = () => new Promise((r) => requestAnimationFrame(r));
+  while (!window.__drawn) await frame();
   window.__draw = false;
+  // Drawn is not yet shown: WebKit photographs the picture before until the next frame has begun.
+  for (let i = 0; i < 2; i++) await frame();
 });
 
 /** What every page of a context gets before its own scripts run. */
@@ -131,7 +134,9 @@ async function prepare(context, options) {
     const gl = WebGL2RenderingContext.prototype;
     for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear']) {
       const real = gl[name];
-      gl[name] = function (...a) { if (window.__draw) { window.__drawn ||= name !== 'clear'; real.apply(this, a); } };
+      // New texture memory is cleared through a framebuffer, once. Without that the browser has to do it, and says so.
+      const always = name === 'clear' ? (c) => c.getParameter(c.FRAMEBUFFER_BINDING) : () => false;
+      gl[name] = function (...a) { if (window.__draw || always(this)) { window.__drawn ||= window.__draw && name !== 'clear'; real.apply(this, a); } };
     }
   });
   if (options.init) await context.addInitScript(options.init);

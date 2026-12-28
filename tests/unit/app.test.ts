@@ -243,8 +243,18 @@ describe('input', () => {
     expect(pad.read(frame([2]), 16)).toEqual([]);
     expect(pad.read(frame([]), 32)).toEqual([]);
     expect(pad.read(frame([15]), 100)).toEqual([{ type: 'dir', dir: 1, turn: false }]);
-    expect(pad.read(frame([15]), 200)).toEqual([]);
-    expect(pad.read(frame([15, 4]), 500)).toEqual([{ type: 'dir', dir: 1, turn: true }]);
+    for (let t = 116; t < 420; t += 16) expect(pad.read(frame([15]), t)).toEqual([]);
+    expect(pad.read(frame([15, 4]), 420)).toEqual([{ type: 'dir', dir: 1, turn: true }]);
+    for (let t = 436; t < 590; t += 16) expect(pad.read(frame([15]), t)).toEqual([]);
+    expect(pad.read(frame([15]), 590)).toEqual([{ type: 'dir', dir: 1, turn: false }]);
+  });
+  test('a gamepad tapped once during a hitch is one step, not two', () => {
+    const pad = new PadReader();
+    const frame = (...pressed: number[]) => ({ axes: [0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })) });
+    expect(pad.read(frame(15), 1000)).toHaveLength(1);
+    expect(pad.read(frame(15), 1900)).toEqual([]);
+    expect(pad.read(frame(), 1916)).toEqual([]);
+    expect(pad.read(frame(15), 1932)).toHaveLength(1);
   });
 });
 
