@@ -11,13 +11,14 @@ export const STRATA: Record<Stratum, { name: string; epigraph: string }> = {
 export interface Inscription { id: string; stratum: Stratum; text: string; where: string; from?: number }
 
 export const INSCRIPTIONS: readonly Inscription[] = [
-  { id: 'c0', stratum: 'cloister', from: 3, text: 'If the sexton must be put down, do it with your lamp shut and no fire near. What dies in the light stays where it is. What dies in the dark can follow you out.', where: 'Chalk, on the stair above the garden' },
+  { id: 'c0', stratum: 'cloister', from: 3, text: 'The old sexton died at night, with the lamps shut. Something was left lying on the stones, like a coat. The novice held up a candle to see what it was, and then it was nothing.', where: 'Chalk, on the stair above the garden' },
   { id: 'c1', stratum: 'cloister', text: 'Fill the lamp at four. Trim it at five. Light it at six. At seven, do not look up.', where: 'Rule of the lamplighters, painted by the stair' },
   { id: 'c2', stratum: 'cloister', text: 'To the masons, for moving one figure from the nave to the yard: nine pence. To the masons, next morning, for the same figure: nine pence.', where: 'Account book, nailed to a door' },
   { id: 'c3', stratum: 'cloister', text: 'Brother Anselm asked whom the statues commemorate. Nobody liked to tell him that we did not carve them.', where: 'Chapter minutes, the last page' },
   { id: 'c4', stratum: 'cloister', text: 'Candles do not keep them out. Candles keep them where they are. Please teach the novices the difference.', where: 'Notice in the vestry' },
   { id: 'c5', stratum: 'cloister', text: 'The sexton has asked for a second spade. He says the first one is being used.', where: 'Account book, in a different hand' },
   { id: 'c6', stratum: 'cloister', text: 'I have turned my back on it four times and counted its steps each time. It is always nearer than the number.', where: 'Charcoal, low on the wall' },
+  { id: 's0', stratum: 'cistern', from: 6, text: 'How to pick up a shadow. Shut the lamp. Stand where it lies. Then do nothing at all, until it gets up with you.', where: 'A child\u2019s hand, very neat, under the pencil marks' },
   { id: 's1', stratum: 'cistern', text: 'The water came up through the floor on a clear day. It was as warm as a bath, and it was orange.', where: 'Scratched along the high-water mark' },
   { id: 's2', stratum: 'cistern', text: 'We let down a lamp on a chain to learn the depth. The chain came back. The lamp is still burning. We can see it from here.', where: 'Cut into the well-head' },
   { id: 's3', stratum: 'cistern', text: 'The twins were cut from one block. Neither has forgiven the other the missing half.', where: 'Mason\u2019s note, under a plinth' },
@@ -28,7 +29,7 @@ export const INSCRIPTIONS: readonly Inscription[] = [
   { id: 'u2', stratum: 'undersun', text: 'The first evening it did not set, people danced. By the fourth they had nailed blankets over the windows.', where: 'Parish record' },
   { id: 'u3', stratum: 'undersun', text: 'They came out from under things: beds, eaves, cupped hands. We had left the night nowhere else to be.', where: 'Parish record, unsigned' },
   { id: 'u4', stratum: 'undersun', text: 'It is not angry. It is tired, the way a child is tired, and it is the size of a county.', where: 'Gouged into bone' },
-  { id: 'u5', stratum: 'undersun', from: 11, text: 'Nothing can set while it is being watched. Come with the lamp lit and you will win what we won: a very long afternoon. Come with the sexton and both sisters walking behind you, and let the last blow fall in the dark.', where: 'Engraved on a link of the chain' },
+  { id: 'u5', stratum: 'undersun', from: 11, text: 'Nothing can set while it is being watched. Come alone and you will win what we won: a very long afternoon. Come with the one who dug and the one who sang, and when the fires go out, sit with it.', where: 'Engraved on a link of the chain' },
 ];
 
 /** The next inscription to show: unread ones first, and the one that points at the other ending when it matters. */
@@ -56,8 +57,10 @@ export const LETTERS = {
   late: 'I counted wrong. I thought there were seven evenings\u2019 worth of oil left in the world and there were eight. So I went down once more with everything against me, and it was the same stair. Whoever you are: it was always the same stair. I am leaving you the good boots.',
 } as const;
 
-/** Shown when a keeper falls in darkness. */
-export const SHADE = { title: 'A shade follows you', text: 'It fell in the dark, and there was nothing to hold it there.' } as const;
+/** Shown when the player has taken what a keeper left behind. It has a price, and says so. */
+export const SHADE = { title: 'A shade follows you', text: 'It weighs nothing. From now on the bell will find you sooner.' } as const;
+/** The last choice, when enough of them have come along. */
+export const LAST_SHADE = { title: 'The fires go out', text: 'It has stopped burning. What is left of it lies on the stones in the dark.' } as const;
 
 export const BOSS_LINES: Partial<Record<EnemyKind, { arrive: string; fall: string }>> = {
   sexton: { arrive: 'He has dug a place for everyone in the parish, and he sends them up one at a time. He will not lift the spade himself until something hurts him.', fall: 'The spade stands up by itself for a moment.' },
@@ -110,14 +113,14 @@ export const ENDINGS = {
 export const RULES: readonly [string, string][] = [
   ['Light', 'A creature in light is stone: held, safe from your blade, easy to shove. In darkness it is flesh: free, and mortal.'],
   ['Your lantern', 'It shines the way you face, and you face the way you move. Turning in place takes a turn, and so does the shutter.'],
-  ['Oil', 'An open lantern burns 1 oil a turn, a closed one none. Without oil it is dark. Kills, flasks and each new floor give more.'],
+  ['Oil', 'An open lantern burns 1 oil a turn. Empty, it lights only the tile you face. Kills, flasks and each new floor give more.'],
   ['Shadows', 'Walls, pillars and most stone creatures stop light. Whatever stands behind them is free.'],
   ['A turn', 'You act. The light falls anew. Then every creature it does not hold acts, all by that same light.'],
   ['Attacks', 'A creature marks tiles, and strikes them a turn later. Light only delays a raised attack. Shoving the creature away ends it.'],
   ['Shoving', 'Shoved stone slides until something stops it. Against another creature, both are hurt. In a pit it is gone, and pays double ash.'],
-  ['Braziers', 'Light them all to open the stair. After ten turns in their light stone falls to dust, for no ash. A keeper puts out fires.'],
-  ['The Gathering', 'At zero something new crawls out of the dark, and sooner each time. While your lantern is dark the bell counts two a turn.'],
-  ['Keepers', 'On floors 4, 8 and 12 only the keeper\u2019s death opens the stair.'],
+  ['Braziers', 'Light them all to open the stair. Their light holds a creature for ten turns, then wakes it. A keeper puts out fires.'],
+  ['The Gathering', 'At zero something new crawls out of the dark, and sooner each time. A closed shutter makes the bell count two a turn.'],
+  ['Keepers', 'On floors 4, 8 and 12 only the keeper\u2019s death opens the stair. There the bell calls nobody, but wakes the keeper for one turn.'],
   ['Ash', 'Kills leave ash. Shrines take it for hearts, oil and relics. After a floor, one more boon can be bought with it.'],
 ];
 
