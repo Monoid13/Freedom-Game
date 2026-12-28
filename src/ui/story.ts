@@ -115,7 +115,7 @@ export const RULES: readonly [string, string][] = [
   ['A turn', 'You act. The light falls anew. Then every creature it does not hold acts, all by that same light.'],
   ['Attacks', 'A creature marks tiles, and strikes them a turn later. Light only delays a raised attack. Shoving the creature away ends it.'],
   ['Shoving', 'Shoved stone slides until something stops it. Against another creature, both are hurt. In a pit it is gone, and pays double ash.'],
-  ['Braziers', 'Light them all to open the stair. After ten turns in their light stone falls to dust, for no ash. A keeper puts out fires.'],
+  ['Braziers', 'Light them all to open the stair. Stone that stands ten turns in their light falls to dust and pays nothing. A keeper puts out fires.'],
   ['The Gathering', 'At zero something new crawls out of the dark, and sooner each time. While your lantern is dark the bell counts two a turn.'],
   ['Keepers', 'On floors 4, 8 and 12 only the keeper\u2019s death opens the stair.'],
   ['Ash', 'Kills leave ash. Shrines take it for hearts, oil and relics. After a floor, one more boon can be bought with it.'],
