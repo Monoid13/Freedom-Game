@@ -2,7 +2,7 @@
  * Three players. The naive one walks at the goal and hits what is in reach. The learner looks two turns ahead and
  * misjudges what it sees. The lookahead one searches several turns and does not.
  */
-import { creatureStates, legalActions, newRun, step, threatenedTiles, type Action, type GameState, type LanternId } from '../src/core/index.ts';
+import { ALTAR_COLD, creatureStates, legalActions, newRun, step, threatenedTiles, TOOLS, type Action, type GameState, type LanternId, type StepResult } from '../src/core/index.ts';
 import { stream, int, pick, type Rng } from '../src/core/rng.ts';
 
 export type BotName = 'naive' | 'learner' | 'lookahead';
@@ -45,6 +45,8 @@ export function evaluate(s: GameState, compass: Compass): number {
   // Someone who has heard the bell a dozen times would rather bleed than wait.
   let v = p.hp * Math.max(15, 65 - 5 * Math.max(0, f.gatherings - 12)) + Math.min(p.oil, 20) * 1.5 + Math.min(p.oil, 40) * 0.4 + p.oil * 0.1 + f.gatherIn + p.ash * 5 - f.gatherings * 12 - f.turn * 0.6;
   for (const t of p.tools) v += t.charges * 14;
+  // From vigil 6 on a late floor leaves no boon, and the player knows it.
+  if (s.vigil >= 6 && !f.boss) v -= f.gatherings >= ALTAR_COLD ? 80 : f.gatherings * 6;
   v += f.index * 15000;
   if (s.phase === 'boon' || s.phase === 'path') return v + 9000;
   const hurry = compass.hurry, stale = compass.visits.get(p.y * f.width + p.x) ?? 0;
@@ -143,20 +145,32 @@ function pickOffer(s: GameState, r: Rng): Action {
   return { type: 'choose', index: boons.length ? pick(r, boons) : -1 };
 }
 
+/** One kind of creature in one run: how many came near, how many of those light held, the player pushed or the run saw die, hearts they took, and the floor of the first meeting. */
+export interface Seen { met: number; held: number; pushed: number; died: number; hurt: number; first: number }
+/** Near enough to matter: within this many steps. */
+const NEAR = 5;
+
 export interface RunLog {
   bot: BotName; lantern: LanternId; seed: string; won: boolean; floor: number; killedBy: string | null; turns: number; ms: number; steps: number;
   floors: { index: number; turns: number; hp: number; oil: number; ash: number; closed: number; gatherings: number; omen: string | null; cast: number; crowd: number; hurtBy: Record<string, number> }[];
   relics: string[]; tools: string[]; stalled: boolean; stats: GameState['stats']; actions: Record<string, number>; causes: Record<string, number>; shades: number;
+  seen: Record<string, Seen>;
+  /** Floors with a rule of their own that this run walked. */
+  rules: string[];
   /** What ended a lost run: hearts the bell took, a creature the bell called, or one that belonged to the floor. */
   end: 'bell' | 'called' | 'creature' | null;
 }
 
-export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, watch?: (before: GameState, a: Action, after: GameState) => void, maxTurns = 4000, gift = ''): RunLog {
+export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, watch?: (before: GameState, a: Action, after: StepResult) => void, maxTurns = 4000, gift: { relics: string[]; tools: string[] } = { relics: [], tools: [] }): RunLog {
   const r = stream(seed, 'bot', bot), compass = new Compass();
   let s = newRun({ seed, lantern, vigil }).state, steps = 0;
-  if (gift) s.player.relics.push(gift);
+  s.player.relics.push(...gift.relics);
+  for (const id of gift.tools) s.player.tools.push({ id, charges: TOOLS[id]!.charges, maxCharges: TOOLS[id]!.charges });
   const floors: RunLog['floors'] = [], tools = new Set<string>(), relics = new Set<string>(), actions: Record<string, number> = {}, t0 = performance.now();
-  const causes: Record<string, number> = {};
+  const causes: Record<string, number> = {}, seen: Record<string, Seen> = {}, marks = new Set<string>(), rules = new Set<string>();
+  const note = (kind: string): Seen => (seen[kind] ??= { met: 0, held: 0, pushed: 0, died: 0, hurt: 0, first: s.floor.index });
+  /** Counts each creature once for each thing. */
+  const once = (what: 'met' | 'held' | 'pushed', e: { id: number; kind: string }): void => { if (!marks.has(`${what}${e.id}`)) { marks.add(`${what}${e.id}`); note(e.kind)[what]++; } };
   let end: RunLog['end'] = null;
   let cast = s.enemies.length, crowd = cast, closed = 0, hurtBy: Record<string, number> = {}, visited = -1;
   while (s.phase !== 'dead' && s.phase !== 'won' && s.stats.turns < maxTurns && steps < 3 * maxTurns) {
@@ -168,10 +182,19 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
       else a = bot === 'naive' || (bot === 'learner' && int(r, CARELESS) === 0) ? naive(s, compass, r) : lookahead(s, compass, r, bot === 'learner' ? LEARNER : search);
     }
     const res = step(s, a);
-    watch?.(s, a, res.state);
+    watch?.(s, a, res);
     if (!res.ok) throw new Error(`bot made an illegal move: ${JSON.stringify([a, res.events])}`);
+    if (s.phase === 'play') {
+      if (s.floor.rule) rules.add(s.floor.rule);
+      const states = creatureStates(s);
+      for (const e of s.enemies) if (near(e, s.player) <= NEAR) { once('met', e); if (states[e.id]!.held) once('held', e); }
+    }
     if (s.phase === 'play') { actions[a.type] = (actions[a.type] ?? 0) + 1; if (!res.state.player.shutterOpen) closed++; }
     for (const e of res.events) {
+      const whom = 'id' in e ? e.id : 'target' in e ? e.target : -1, creature = s.enemies.find((o) => o.id === whom);
+      if (e.type === 'shove' && creature && e.result !== 'blocked') once('pushed', creature);
+      if (e.type === 'enemyDeath' && creature) note(creature.kind).died++;
+      if (e.type === 'playerHurt' && e.by !== 'pit' && e.by !== 'other') note(e.by).hurt += e.amount;
       if (e.type === 'playerHurt') hurtBy[e.by] = (hurtBy[e.by] ?? 0) + e.amount;
       if (e.type === 'enemyDeath') causes[e.cause] = (causes[e.cause] ?? 0) + 1;
     }
@@ -197,7 +220,7 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
   }
   return {
     bot, lantern, seed, won: s.phase === 'won', floor: s.floor.index, killedBy: s.stats.killedBy, turns: s.stats.turns, ms: performance.now() - t0, steps,
-    floors, relics: [...relics], tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions, causes, shades: s.shades, end,
+    floors, relics: [...relics], tools: [...tools], stalled: s.phase !== 'won' && s.phase !== 'dead', stats: s.stats, actions, causes, shades: s.shades, end, seen, rules: [...rules],
   };
 }
 

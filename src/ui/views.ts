@@ -29,18 +29,18 @@ function sheet(title: string, cls: string, body: (Node | null)[], close?: () => 
 // ---------------------------------------------------------------- title
 
 export function titleView(o: {
-  resume: { floor: number; lantern: LanternId } | null; daily: { day: string; best: number | null }; notice: string | null;
+  resume: { floor: number; lantern: LanternId } | null; daily: { day: string; best: number | null }; notice: string | null; next: string | null;
   go: (to: 'resume' | 'new' | 'daily' | 'tutorial' | 'stations' | 'codex' | 'records' | 'settings' | 'credits') => void;
 }): HTMLElement {
   const r = o.resume;
   return h('main', { class: 'screen title', 'aria-labelledby': 'game-name' },
     h('div', { class: 'title-block' },
       h('h1', { id: 'game-name' }, 'Vesperstone'), rule(),
-      h('p', { class: 'motto' }, 'Light holds them. Only darkness lets you end them.')),
+      o.next ? h('p', { class: 'motto next' }, h('b', {}, 'Next: '), o.next) : h('p', { class: 'motto' }, 'Light holds them. Only darkness lets you end them.')),
     h('nav', { class: 'title-menu', 'aria-label': 'Main menu' },
       r ? button('Continue', () => o.go('resume'), 'primary', `Floor ${r.floor}, ${LANTERNS[r.lantern].name}`) : null,
       button(r ? 'New descent' : 'Descend', () => o.go('new'), r ? '' : 'primary'),
-      button('Daily descent', () => o.go('daily'), '', o.daily.best === null ? o.daily.day : `Best today: ${o.daily.best}`),
+      button('Daily descent', () => o.go('daily'), '', o.daily.best === null ? 'The same for everyone today' : `Best today: ${o.daily.best}`),
       h('div', { class: 'title-row' }, button('Lessons', () => o.go('tutorial'), 'minor'), button('Stations', () => o.go('stations'), 'minor'), button('Codex', () => o.go('codex'), 'minor'), button('Ledger', () => o.go('records'), 'minor'),
         button('Settings', () => o.go('settings'), 'minor'), button('Credits', () => o.go('credits'), 'minor'))),
     o.notice ? h('p', { class: 'notice', role: 'status' }, o.notice) : null);
@@ -136,7 +136,7 @@ export function lanternView(o: { profile: Profile; start: (lantern: LanternId, v
   return sheet('Choose a lantern', 'lantern-select', [
     grid,
     h('div', { class: 'run-options' },
-      h('div', { class: 'vigil' }, h('span', { class: 'label' }, 'Vigil'), h('div', { class: 'stepper' }, down, vName, up),
+      !max ? null : h('div', { class: 'vigil' }, h('span', { class: 'label' }, 'Vigil'), h('div', { class: 'stepper' }, down, vName, up),
         vList, h('p', { class: 'hint' }, max < 8 ? `Each vigil adds a rule against you. Reach an ending at vigil ${max} to open vigil ${max + 1}.` : 'Every vigil is open.')),
       h('div', { class: 'seed' }, h('label', { class: 'label', for: 'seed' }, 'Seed'), seed, h('p', { class: 'hint' }, 'The same seed and lantern give the same descent.'))),
     h('div', { class: 'row' }, button('Descend', () => o.start(chosen, vigil, seed.value), 'primary'), button('Back', o.back)),
@@ -165,7 +165,7 @@ export function offerText(o: Offer, s: GameState): OfferText {
     const m = OMENS[o.id];
     return { name: m?.name ?? o.id, text: m?.text ?? '', flavour: '', kicker: 'Omen', icon: hasIcon(o.id) ? o.id : 'omen', tone: 'portent' };
   }
-  if (o.id === 'mend') return { name: 'Mend', text: `Recover ${plural(MEND_HEARTS, 'heart')}, and still take a boon. Dearer each time.`, flavour: '', kicker: 'Beside your boon', icon: 'heart', tone: 'mercy' };
+  if (o.id === 'mend') return { name: 'Mend for ash', text: `Recover ${plural(MEND_HEARTS, 'heart')} and still take a boon. Dearer each time.`, flavour: '', kicker: 'Beside your boon', icon: 'heart', tone: 'mercy' };
   const plain = {
     heal: ['Mend', 'Recover 2 hearts.', 'heart'], oil: ['Refill', 'Add 30 oil to your lantern.', 'oil'], maxhp: ['Fortify', 'One more heart, for the rest of the descent. It comes full.', 'heart'],
   }[o.type];
@@ -182,7 +182,7 @@ export function choiceView(o: {
   const kind = state.phase as 'boon' | 'path' | 'shrine';
   const p = state.player;
   const words = {
-    boon: ['A boon', state.offers.some((x) => x.id === 'mend') ? 'Take one thing with you. Before that, ash can mend you.' : 'Take one thing with you.'],
+    boon: ['A boon', state.offers.some((x) => x.id === 'mend') ? 'Take one. Ash can mend you first.' : 'Take one thing with you.'],
     path: ['Two ways down', 'Each has something wrong with it.'],
     shrine: ['The shrine', `You carry ${p.ash} ash.`],
   }[kind];
@@ -458,7 +458,7 @@ function calendar(profile: Profile, today: string): HTMLElement {
 export function summaryView(o: {
   record: RunRecord; state: GameState; line: string; deeds: Deed[]; day: string | null; vigilOpened: number | null;
   /** A deed worth trying next. */
-  toTry: Deed | null;
+  toTry: string;
   /** Creatures met for the first time, and the deepest floor before this descent. */
   met: readonly string[]; deepest: number | null;
   again: () => void; title: () => void;
@@ -482,7 +482,7 @@ export function summaryView(o: {
   const next = r.won || r.left ? null : counsel(r.killedBy);
   // Whoever has reached the end knows how deep it was.
   const news = r.won ? [] : [
-    o.met.length ? `Met for the first time: ${listed(o.met.map((k) => nameOf(k)))}.` : '',
+    o.met.length > 3 ? `Met for the first time: ${o.met.length} creatures. The codex tells of them.` : o.met.length ? `Met for the first time: ${listed(o.met.map((k) => nameOf(k)))}.` : '',
     o.deepest !== null && r.floor > o.deepest && r.floor > 1 ? (o.deepest ? `Your deepest floor yet. It was ${o.deepest}.` : 'Your deepest floor yet.') : '',
   ].filter(Boolean);
   const stat = (name: string, value: string | number, label: string): HTMLElement => h('div', { class: 'tally' }, icon(name), h('b', {}, String(value)), h('span', {}, label));
@@ -492,7 +492,7 @@ export function summaryView(o: {
     next ? h('p', { class: 'counsel' }, h('b', {}, 'Next time: '), next) : null,
     o.deeds.length || o.vigilOpened !== null || news.length ? h('section', { class: 'unlocked' }, h('h2', { class: 'sr' }, 'New'), h('ul', {}, news.map((t) => h('li', {}, icon('star'), h('span', {}, t))), o.deeds.map((d) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, d.name), `: ${d.gives}${d.letter ? ', to read in the ledger' : ''}`))),
       o.vigilOpened !== null ? h('li', {}, icon('check'), h('span', {}, h('strong', {}, `Vigil ${o.vigilOpened}`), ` is open: ${VIGILS[o.vigilOpened]?.name ?? ''}`)) : null)) : null,
-    end?.note ? h('p', { class: 'hint to-try' }, end.note) : o.toTry ? h('p', { class: 'hint to-try' }, `Something to try: ${o.toTry.how}`) : null,
+    end?.note ? h('p', { class: 'hint to-try' }, end.note) : h('p', { class: 'hint to-try' }, h('b', {}, 'Next: '), o.toTry),
     h('div', { class: 'tallies' }, stat('stair', r.floor, 'floor'), stat('wait', r.turns, 'turns'), stat('sword', r.kills, 'kills'), stat('brazier', state.stats.braziersLit, 'braziers'), stat('ash', r.ash, 'ash'), stat('omen', r.score, 'score')),
     state.player.relics.length ? h('ul', { class: 'relics', 'aria-label': 'Relics carried' }, state.player.relics.map((id) => h('li', { class: 'relic', title: RELICS[id]?.name ?? id }, icon(hasIcon(id) ? id : 'relic'), h('span', { class: 'sr' }, RELICS[id]?.name ?? id)))) : null,
     o.replay ? h('div', { class: 'look-back' }, button('See how it ended', o.replay)) : null,

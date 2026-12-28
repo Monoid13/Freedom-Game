@@ -22,6 +22,8 @@ const LAST_LOOK = { won: 2100, dead: 700 } as const;
 const HINT_ACTIONS = { wide: 6, small: 2 } as const;
 const HINT_MS = 5000;
 const UNSAVED = { id: 'unsaved', icon: 'close', text: 'The browser no longer lets the game save, perhaps because its storage is full. Closing the page loses what you do now.' } as const;
+/** Some vigils lead straight from the stair to a keeper. What was carved there is not lost. */
+const COPIED = { id: 'copied', icon: 'relic', text: 'You copied a carving on the stair. It is kept in your codex.' } as const;
 /** A keeper's death, as the renderer plays it. */
 const DEATH_MS = 2400;
 
@@ -111,7 +113,7 @@ export class Play {
     }
     // The floor's own banner comes first.
     if (this.hintLeft || newFloor || !profile.settings.hints) return;
-    const h = nextHint(this.state, profile.hinted);
+    const h = nextHint(this.state, profile.hinted, profile.tutorialDone);
     if (!h) return;
     this.session.save({ hinted: [...profile.hinted, h.id] });
     this.tell(h);
@@ -223,6 +225,7 @@ export class Play {
     } else this.dropHint();
     if (state.player.tools.length !== before.player.tools.length || state.player.relics.length !== before.player.relics.length || newFloor) this.stage.layout();
     if (newFloor || state.phase !== 'play') this.shadeAt = null;
+    if (newFloor && before.phase === 'play' && !state.tutorial && session.carving(before)) this.tell(COPIED);
     if (again) { hud.banner('The lesson begins again', this.wound ?? '', 'You fell'); this.wound = null; }
     else if (newFloor && state.phase === 'play') this.floorBanner();
     else if (state.phase === 'play' && (state.shades > before.shades || (lastChoice(state) && !lastChoice(before)))) {
@@ -263,6 +266,13 @@ export class Play {
     return this.state.tutorial || (settings.hints && this.state.floor.index <= 3 && totals.runs < 6);
   }
 
+  /** Whoever comes back to a descent: where this is, and what is still to be done. */
+  returnBanner(): void {
+    const { floor, tutorial, station } = this.state;
+    if (tutorial || station !== null) return;
+    const cold = floor.braziers.filter((b) => !b.lit).length;
+    this.hud.banner(floor.name, floor.stairsOpen ? 'The stair is open.' : floor.boss ? 'Its keeper is still alive.' : `${plural(cold, 'brazier')} still to light.`, `${STRATA[floor.stratum].name}, floor ${floor.index}`);
+  }
   floorBanner(): void {
     const s = this.state;
     if (s.tutorial || s.station !== null) return;

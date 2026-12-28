@@ -145,13 +145,15 @@ async function prepare(context, options) {
     }
   });
   if (options.init) await context.addInitScript(options.init);
-  if (!options.detail) await context.addInitScript(() => {
+  // Whoever has never played (`fresh`) is offered the lessons and has no lantern to choose. Everyone else has been down once.
+  await context.addInitScript(({ fresh, detail }) => {
     try {
       const profile = JSON.parse(localStorage['vesperstone.profile'] ?? '{"version":2}');
-      if (profile.settings) return;
-      localStorage['vesperstone.profile'] = JSON.stringify({ ...profile, settings: { quality: 'low', motion: 'reduced' } });
+      if (!fresh && !profile.totals) Object.assign(profile, { tutorialAsked: true, totals: { runs: 1 } });
+      if (!detail) profile.settings ??= { quality: 'low', motion: 'reduced' };
+      localStorage['vesperstone.profile'] = JSON.stringify(profile);
     } catch { /* storage is blocked or damaged on purpose */ }
-  });
+  }, { fresh: !!options.fresh, detail: !!options.detail });
 }
 
 async function visit(view, options = {}) {
@@ -186,9 +188,10 @@ async function visit(view, options = {}) {
       const p = await page.evaluate((q) => window.__vesper.tile(q.x, q.y), v);
       return { x: p.x, y: p.y, size: p.size };
     },
-    async shot(name) {
+    /** `behind`: only what lies above the scene has changed, so the picture of it that was drawn last still stands. */
+    async shot(name, behind = false) {
       await page.waitForFunction(() => window.__vesper.ready);
-      if (!options.drawn) await drawOnce(page);
+      if (!options.drawn && !behind) await drawOnce(page);
       await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => !(a.effect?.target?.closest?.('.banner'))).map((a) => a.finished.catch(() => 0))));
       await page.screenshot({ path: join(shots, `${view.name}-${name}.png`) });
       await t.fits(name);
@@ -232,7 +235,7 @@ async function visit(view, options = {}) {
      * Contrast of every text (4.5, or 3 when large) and icon (3) against the pixels that are really behind it: the page
      * is photographed with its letters and icons gone, and the worst tenth of the ground under each one must still do.
      */
-    async readable(name) {
+    async readable(name, behind = false) {
       await page.waitForFunction(() => window.__vesper.ready);
       await page.evaluate(() => Promise.all(document.getAnimations().filter((x) => !x.effect?.target?.closest?.('.banner')).map((x) => x.finished.catch(() => 0))));
       const items = await page.evaluate(() => {
@@ -269,7 +272,7 @@ async function visit(view, options = {}) {
         return out;
       });
       const style = await page.addStyleTag({ content: '*, *::placeholder { color: transparent !important; transition: none !important; animation: none !important; } svg.icon, .banner { visibility: hidden !important; }' });
-      if (!options.drawn) await drawOnce(page);
+      if (!options.drawn && !behind) await drawOnce(page);
       const picture = (await page.screenshot({ scale: 'css' })).toString('base64');
       await style.evaluate((e) => e.remove());
       const bad = await page.evaluate(async ([b64, list]) => {
@@ -342,9 +345,10 @@ const WASD = ['w', 'd', 's', 'a'];
 async function descend(t, seed) {
   await t.click(/^Descend/);
   if ((await t.screen()) === 'offer') await t.click('Skip them');
-  await t.on('lantern');
-  if (seed) await t.page.fill('#seed', seed);
-  await t.click('Descend');
+  if ((await t.screen()) === 'lantern') {
+    if (seed) await t.page.fill('#seed', seed);
+    await t.click('Descend');
+  } else assert(!seed, 'the very first descent begins at once, and has no seed to choose');
   await t.on('play');
 }
 
@@ -430,7 +434,7 @@ const DESK = VIEWPORTS[2];
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
 
 test('lessons: offered once, playable to the end with the keyboard', 45, async () => {
-  const t = await visit(SMALL);
+  const t = await visit(SMALL, { fresh: true });
   await t.press('Enter');
   await t.on('offer');
   await t.press('Enter');
@@ -447,6 +451,14 @@ test('lessons: offered once, playable to the end with the keyboard', 45, async (
   await t.on('title');
   assert(await t.page.getByText('The lessons are done').isVisible(), 'a word on finishing');
   await t.press('Enter');
+  await t.on('play');
+  equal((await t.state()).floor.index, 1, 'the first descent begins at once');
+  await t.press('Escape');
+  await t.click('Abandon this descent');
+  await t.click('Abandon');
+  await t.on('summary');
+  await t.click('Title');
+  await t.click(/^Descend/);
   await t.on('lantern');
   await t.done();
 });
@@ -481,7 +493,7 @@ async function walkTo(act, t) {
  */
 for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }, VIEWPORTS[4]]) {
   test(`lessons at ${view.name}: a newcomer who only follows the words on the screen gets through, unhurt`, 35, async () => {
-    const t = await visit(view);
+    const t = await visit(view, { fresh: true });
     const { page } = t;
     await t.click(/^Descend/);
     await t.on('offer');
@@ -727,9 +739,6 @@ test('gamepad: menus and turns', 8, async () => {
     await set(true);
     await set(false);
   };
-  await push(0);
-  await t.on('offer');
-  await push(15);
   await push(0);
   await t.on('lantern');
   await push(1);
@@ -1120,9 +1129,9 @@ test('forecast: the longest that real descents produce fits on every small scree
       said.set(key, f.title.length + f.phrases.reduce((n, p) => n + p.text.length + 4, 0) + (hint?.length ?? 0));
     };
     // The careless bot sees more of the first floors' long warnings than the one that searches.
-    for (let i = 0; i < 12; i++) playRun('naive', 'hooded', `early${i}`, 0, { depth: 1, width: 1 }, (_before, _action, s) => { if (s.phase === 'play' && s.floor.index <= 3) keep(ifYouWait(s), aroundYou(s, true)); });
+    for (let i = 0; i < 12; i++) playRun('naive', 'hooded', `early${i}`, 0, { depth: 1, width: 1 }, (_before, _action, { state: s }) => { if (s.phase === 'play' && s.floor.index <= 3) keep(ifYouWait(s), aroundYou(s, true)); });
     for (const [i, lantern] of ['hooded', 'votive', 'janus', 'bullseye', 'hooded', 'votive', 'hooded'].entries()) {
-      playRun('lookahead', lantern, `words${i}`, [4, 0, 4, 0, 4, 0, 8][i], { depth: 2, width: 4 }, (_before, _action, s) => {
+      playRun('lookahead', lantern, `words${i}`, [4, 0, 4, 0, 4, 0, 8][i], { depth: 2, width: 4 }, (_before, _action, { state: s }) => {
         if (s.phase !== 'play') return;
         keep(ifYouWait(s), aroundYou(s, s.floor.index <= 3));
         for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { const m = meaning(s, { x: s.player.x + x, y: s.player.y + y }, false); keep(m.say, m.hint); }
@@ -1193,17 +1202,17 @@ for (const view of VIEWPORTS) {
       await t.on(screen);
       for (const tab of await page.getByRole('tab').all()) {
         await (view.touch ? tab.tap() : tab.click());
-        await t.shot(`${screen}-${(await tab.innerText()).toLowerCase()}`);
+        await t.shot(`${screen}-${(await tab.innerText()).toLowerCase()}`, true);
       }
       await closed();
     }
     await t.click('Settings');
-    await t.shot('settings');
+    await t.shot('settings', true);
     await t.click('Change keys');
-    await t.shot('keys');
+    await t.shot('keys', true);
     await t.press('Escape');
     await t.click('Carry progress');
-    await t.shot('carry');
+    await t.shot('carry', true);
     await t.press('Escape');
     await closed();
     await t.click('Stations');
@@ -1224,7 +1233,7 @@ for (const view of VIEWPORTS) {
     await t.press('Escape');
     await t.on('title');
     await t.click('Credits');
-    await t.shot('credits');
+    await t.shot('credits', true);
     await t.click('Back');
     await t.on('title');
     await t.done();
@@ -1264,6 +1273,8 @@ for (const view of VIEWPORTS) {
     const mend = page.locator('.offer-card', { hasText: 'Mend' });
     assert((await mend.innerText()).includes('15 ash'), 'the price is shown');
     await t.shot('boon-mend');
+    const hidden = await page.evaluate(() => { const b = document.querySelector('.sheet-body').getBoundingClientRect(); return [...document.querySelectorAll('.offer-card, .choice .row button')].filter((e) => { const r = e.getBoundingClientRect(); return r.top < b.top - 1 || r.bottom > b.bottom + 1; }).map((e) => e.innerText); });
+    equal(hidden, [], `${view.name}: every card and "Take nothing" are seen without scrolling`);
     await t.expectAction({ type: 'choose', index: 3 }, () => (view.touch ? mend.tap() : mend.click()));
     await t.on('boon');
     equal((await t.state()).player.hp, 2 + MEND_HEARTS, 'mended');
@@ -1343,7 +1354,7 @@ test('a whole descent, from the first floor to the ending', 18, async () => {
   equal(actions.length, log.steps, 'every step of the bot was recorded');
   assert(log.won, 'the bot found no win: the balance has changed, choose other seeds');
   const t = await visit(SMALL, { init: () => {
-    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { deepest: 12, pitKills: 8 } });
+    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { runs: 1, deepest: 12, pitKills: 8 } });
   } });
   await descend(t, log.seed);
   const seen = await t.page.evaluate(async (list) => {
@@ -1398,29 +1409,29 @@ for (const view of [DESK, VIEWPORTS[0], VIEWPORTS[1]]) {
     const t = await visit(view, { init: veteran });
     const { page } = t;
     const faults = [];
-    const look = async (name) => { for (const check of ['spoken', 'readable']) await t[check](name).catch((e) => faults.push(e.message)); };
+    const look = async (name, behind) => { for (const check of ['spoken', 'readable']) await t[check](name, behind).catch((e) => faults.push(e.message)); };
     const leave = async (to) => { await t.press('Escape'); await t.on(to); };
     await look('title');
     for (const [name, screen] of [['Codex', 'codex'], ['Ledger', 'records']]) {
       await t.click(name);
       await t.on(screen);
-      for (const tab of await page.getByRole('tab').all()) { await (view.touch ? tab.tap() : tab.click()); await look(`${screen} ${await tab.innerText()}`); }
+      for (const tab of await page.getByRole('tab').all()) { await (view.touch ? tab.tap() : tab.click()); await look(`${screen} ${await tab.innerText()}`, true); }
       await leave('title');
     }
     await t.click('Settings');
-    await look('settings');
+    await look('settings', true);
     await t.click('Change keys');
-    await look('keys');
+    await look('keys', true);
     await leave('settings');
     await t.click('Carry progress');
-    await look('carry');
+    await look('carry', true);
     await leave('settings');
     await leave('title');
     await t.click('Credits');
-    await look('credits');
+    await look('credits', true);
     await leave('title');
     await t.click('Stations');
-    await look('stations');
+    await look('stations', true);
     await page.getByRole('button', { name: /^10\. / }).click();
     await t.on('play');
     await look('station');
@@ -1743,13 +1754,13 @@ test('damaged saves are explained, set aside and survived', 25, async () => {
   assert(await t.page.getByRole('status').isVisible(), 'the player is told');
   await t.shot('damaged');
   equal(await t.page.evaluate(() => localStorage['vesperstone.profile.unreadable']), '\u0000garbage', 'the old text is kept');
-  await descend(t, 'e2e damaged');
+  await descend(t);
   await edit(t, 's.player.x = 900;');
   await reload(t);
   assert((await t.page.getByRole('button', { name: /^Continue/ }).count()) === 0, 'an impossible run is not offered');
   await t.done();
   const blocked = await visit(DESK, { init: () => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } }); } });
-  await descend(blocked, 'e2e blocked');
+  await descend(blocked);
   await blocked.expectAction({ type: 'shutter' }, () => blocked.press('f'));
   await blocked.done();
 });
@@ -1914,13 +1925,14 @@ for (const view of [VIEWPORTS[2], VIEWPORTS[4], VIEWPORTS[1], VIEWPORTS[0]]) tes
 
 test('a descent begun under the rules of before is taken up, and what has changed is said', 20, async () => {
   const read = (name) => JSON.parse(readFileSync(new URL(`../unit/fixtures/${name}.json`, import.meta.url), 'utf8'));
-  const saves = { ...read('old-saves-2'), ...read('old-saves') };
+  const saves = { ...read('old-saves-3'), ...read('old-saves-2'), ...read('old-saves') };
   const t = await visit(VIEWPORTS[4]);
   for (const [name, said, screen] of [
     ['the Sexton, hurt', /The rules have changed since you left your descent\. It goes on under the new ones\.$/, 'play'],
     ['vigil 5, floor 5', /free of its vigil\. An ending still counts for vigil 5\.$/, 'play'],
     ['vigil 2, floor 3', /under the new ones\.$/, 'play'],
     ['vigil 4, the Sexton', /free of its vigil\. An ending still counts for vigil 4\.$/, 'play'],
+    ['vigil 6, floor 2', /free of its vigil\. An ending still counts for vigil 6\.$/, 'play'],
     ['a second boon on offer', /under the new ones\.$/, 'boon'],
   ]) {
     await t.page.evaluate((text) => { localStorage['vesperstone.run'] = text; }, JSON.stringify(saves[name]));
@@ -2370,9 +2382,6 @@ test('release: one file plays from disk, and in a sandbox without storage', 14, 
       await frame.getByRole('button', { name: /^Descend/ }).click();
       await on('offer');
       await frame.getByRole('button', { name: 'Skip them' }).click();
-      await on('lantern');
-      await page.keyboard.press('Enter');
-      await frame.getByRole('button', { name: 'Descend' }).click();
       await on('play');
       const want = step(await state(), { type: 'shutter' }).state;
       await page.keyboard.press('f');

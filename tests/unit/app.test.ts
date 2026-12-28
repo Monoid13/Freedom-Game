@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, tally, topVigil, toTry, withTurn } from '../../src/app/deeds';
+import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, nextGoal, tally, topVigil, toTry, withTurn } from '../../src/app/deeds';
 import { cleanSeed, dailyLantern, hash, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
 import { CURSED_HINT, HINTS, nextHint } from '../../src/app/hints';
 import { isOver, join, pack, unpack } from '../../src/app/carry';
@@ -15,7 +15,7 @@ import { actionFor, aroundYou, meaning } from '../../src/app/point';
 import { bellHurried, forecast, narrate, readEnemy, readTile, same, woundLine } from '../../src/app/telling';
 import { Session } from '../../src/app/session';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
-import { creatureStates, ENEMIES, FLOOR_RULES, legalActions, MEND_HEARTS, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type Action, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
+import { ALTAR_COLD, creatureStates, ENEMIES, FLOOR_RULES, legalActions, MEND_HEARTS, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type Action, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
 import { floorRule } from '../../src/app/rule';
 import { offerText } from '../../src/ui/views';
 import { hasIcon } from '../../src/ui/icons';
@@ -25,6 +25,7 @@ import { explore } from '../../tools/solve';
 import { playRun } from '../../tools/bots';
 import oldSaves from './fixtures/old-saves.json';
 import laterSaves from './fixtures/old-saves-2.json';
+import thirdSaves from './fixtures/old-saves-3.json';
 import { E, scene, S, wait, W } from './core-scene';
 import { counsel, deathLine, INSCRIPTIONS, nextInscription, RULES } from '../../src/ui/story';
 
@@ -472,7 +473,10 @@ describe('a way out for beginners', () => {
       ######`, { dir: E });
     const late = (gatherIn: number): GameState => ({ ...s, floor: { ...s.floor, gatherings: DOOM - 1, gatherIn } });
     expect(aroundYou(late(5))).toMatch(/The next bell takes a heart/);
-    expect(aroundYou(late(1))).toMatch(/takes a heart now, unless you take the stair/);
+    expect(aroundYou(late(1))).toBe('The Gathering takes a heart now.');
+    const open = (gatherIn: number): GameState => ({ ...late(gatherIn), floor: { ...late(gatherIn).floor, stairsOpen: true } });
+    expect(aroundYou(open(1)), 'the stair is named only when it can be taken').toMatch(/takes a heart now, unless you take the stair/);
+    expect(aroundYou(open(5))).toMatch(/takes a heart\. Go down\./);
     expect(forecast(late(1), wait).phrases[0]!.text).toBe('You lose 1 heart to the Gathering.');
     expect(step(late(1), wait).events.some((e) => e.type === 'playerHurt' && e.by === 'other')).toBe(true);
     expect(aroundYou({ ...s, floor: { ...s.floor, gatherIn: 5 } })).toBeNull();
@@ -484,13 +488,13 @@ describe('a way out for beginners', () => {
 });
 
 describe('hints', () => {
-  test('every creature but the husk is introduced once, and every hint has a drawing', () => {
+  test('every creature whose rule cannot be seen is introduced once, and every hint has a drawing', () => {
     const s = start('hints');
-    const given: string[] = ['goal'];
+    const given: string[] = ['goal', 'stone'];
     for (const kind of Object.keys(ENEMIES) as EnemyKind[]) {
       const met: GameState = { ...s, floor: { ...s.floor, tiles: s.floor.tiles.map((t) => (t === 'pit' || t === 'shrine' ? 'floor' : t)) }, enemies: [{ ...s.enemies[0]!, kind }] };
       const h = nextHint(met, given);
-      if (kind === 'husk' || kind === 'saintB') { expect(h, kind).toBeNull(); continue; }
+      if (kind === 'husk' || kind === 'lurcher' || kind === 'saintB') { expect(h, kind).toBeNull(); continue; }
       expect(h, kind).not.toBeNull();
       given.push(h!.id);
       expect(nextHint(met, given), kind).toBeNull();
@@ -506,6 +510,13 @@ describe('hints', () => {
   });
   test('whoever skipped the lessons is told what the floor wants', () => {
     expect(nextHint(start(), [])?.id).toBe('goal');
+    const met = scene(`
+      #######
+      #@.h..#
+      #######`, { dir: E });
+    expect(nextHint(met, ['goal'])?.id, 'the one rule, once there is something in the light').toBe('stone');
+    expect(nextHint(met, ['goal'], true), 'the lessons have taught it').toBeNull();
+    expect(nextHint({ ...met, player: { ...met.player, dir: W } }, ['goal'])).toBeNull();
   });
   test('lessons and stations are left alone', () => {
     expect(nextHint(newRun({ seed: 'x', lantern: 'hooded', tutorial: true }).state, [])).toBeNull();
@@ -613,6 +624,17 @@ describe('deeds that ask for another way to play', () => {
       winsByLantern: { hooded: 1, bullseye: 1, votive: 1, janus: 1 }, stations: Object.fromEntries(STATIONS.map((_, i) => [stationId(i), 9])) };
     expect(DEEDS.filter((d) => !isDone(d, all)).map((d) => d.id)).toEqual(['dusk']);
     expect(toTry(all, 0)).toBeNull();
+  });
+  test('after an ending every kind of goal comes round, and there is one even when all is done', () => {
+    const base = defaultProfile();
+    expect(nextGoal(base)).toBe(toTry(base, 0)!.how);
+    const won = (runs: number): Profile => ({ ...base, vigilWon: 0, winsByLantern: { hooded: 1 }, feats: ['dawn'], totals: { ...base.totals, runs, wins: 1, deepest: 12 } });
+    const goals = new Set(Array.from({ length: 5 }, (_, i) => nextGoal(won(i))));
+    expect(goals.size).toBe(5);
+    for (const what of [/other ending/, /^Vigil 1, /, /Bullseye/, /^Station 1, /]) expect([...goals].some((g) => what.test(g)), String(what)).toBe(true);
+    const all: Profile = { ...base, vigilWon: 8, feats: ['pair', 'untouched', 'dawn', 'dusk', 'quarrel', 'softly', 'clean', 'shut', 'empty'], totals: { ...base.totals, deepest: 12, braziers: 99, pitKills: 9 }, killsByKind: { sexton: 1 },
+      winsByLantern: { hooded: 1, bullseye: 1, votive: 1, janus: 1 }, stations: Object.fromEntries(STATIONS.map((_, i) => [stationId(i), 9])) };
+    expect(nextGoal(all)).toMatch(/Today/);
   });
   test('vigils are kept for each lantern, and read off the ledger of an older profile', () => {
     const p = recordRun(recordRun(defaultProfile(), record({ won: true, vigil: 2 }), null), record({ won: true, vigil: 1 }), null);
@@ -770,17 +792,28 @@ describe('progress carried as a text', () => {
 
 /**
  * Written by the page of round 6, before the rules of round 3 of the simulation, and by the page of round 7, before
- * those of its round 4. The names say where each was left. Of the vigils of round 3 the first two are what they were.
+ * those of its round 4. The names say where each was left. Of the vigils of round 3 the first two are what they were,
+ * and of those of round 4 the first five.
  */
 type OldSave = { rules?: number; state: GameState };
 const before: [string, OldSave, number][] = [
   ...Object.entries(oldSaves).map(([name, old]): [string, OldSave, number] => [`first rules, ${name}`, old as unknown as OldSave, 0]),
   ...Object.entries(laterSaves).map(([name, old]): [string, OldSave, number] => [`second rules, ${name}`, old as unknown as OldSave, old.state.vigil > 2 ? 0 : old.state.vigil]),
+  ...Object.entries(thirdSaves).filter(([, old]) => old.state.vigil > 5).map(([name, old]): [string, OldSave, number] => [`third rules, ${name}`, old as unknown as OldSave, 0]),
 ];
 describe('a descent begun under the rules of before', () => {
   test('the second rules are really in the second set', () => {
     expect(Object.values(laterSaves).every((x) => x.rules === 2)).toBe(true);
-    expect(RUN_RULES).toBe(3);
+    expect(Object.values(thirdSaves).every((x) => x.rules === 3)).toBe(true);
+    expect(RUN_RULES).toBe(4);
+  });
+  for (const [name, old] of Object.entries(thirdSaves).filter(([, x]) => x.state.vigil < 6)) test(`third rules, ${name}: nothing has changed, so nothing is said, and its last turns can still be looked at`, () => {
+    const store = memoryStore();
+    store.set(RUN_KEY, JSON.stringify(old));
+    const session = new Session(store);
+    expect(session.notice).not.toMatch(/rules/);
+    expect(session.run!.state).toEqual(old.state);
+    expect(session.run!.trail === null).toBe(old.trail === null);
   });
   for (const [name, old, kept] of before) test(`${name}: goes on, and the player is told`, () => {
     const store = memoryStore();
@@ -855,6 +888,31 @@ describe('rules that came with round 4 of the simulation', () => {
     expect(loadRun(store, () => {}).run!.state).toEqual(once);
     expect(step(once, { type: 'choose', index: 0 }).state.player.relics).toContain('pike');
   });
+  test('from vigil 6 the last bell before the boon is gone is announced, and it is then gone', () => {
+    const s = scene(`
+      ######
+      #....#
+      #.@..#
+      ######`, { dir: E, vigil: 6 });
+    const at = (gatherings: number, more: Partial<GameState['floor']> = {}): GameState => ({ ...s, floor: { ...s.floor, gatherings, gatherIn: 1, ...more } });
+    expect(aroundYou(at(ALTAR_COLD - 1))).toMatch(/boon is gone/);
+    for (const other of [at(ALTAR_COLD - 2), at(ALTAR_COLD), at(ALTAR_COLD - 1, { boss: true }), { ...at(ALTAR_COLD - 1), vigil: 5 }]) expect(aroundYou(other) ?? '').not.toMatch(/boon/);
+    const down = (gatherings: number): string => step({ ...at(gatherings, { gatherIn: 9, stairsOpen: true, stairs: { x: 3, y: 2 }, tiles: s.floor.tiles.map((t, i) => (i === 2 * s.floor.width + 3 ? 'stairs' : t)) }) }, { type: 'move', dir: E }).state.phase;
+    expect([down(ALTAR_COLD - 1), down(ALTAR_COLD)]).toEqual(['boon', 'path']);
+  });
+  test('no carving is lost where a vigil leaves no boon', () => {
+    const session = new Session(memoryStore());
+    session.begin('normal', 'hooded', 7, 'carved', null);
+    const at = (index: number, phase: GameState['phase']): GameState => ({ ...session.run!.state, phase, floor: { ...session.run!.state.floor, index, stratum: index < 5 ? 'cloister' : index < 9 ? 'cistern' : 'undersun' } });
+    const found = session.carving(at(2, 'path'));
+    expect(found?.id, 'no boon, so it is found on the way').toBe('s0');
+    expect(session.carving(at(2, 'path')), 'and is still there after a break').toEqual(found);
+    const boon = session.carving(at(4, 'boon'));
+    expect(boon).not.toBeNull();
+    expect(session.carving(at(4, 'path')), 'one to a floor').toBeNull();
+    expect(session.carving(at(11, 'play'))?.id, 'from the stair straight to the last keeper').toBe('u5');
+    expect(session.profile.readInscriptions).toEqual(['s0', boon!.id, 'u5']);
+  });
   test('a floor that leaves no boon counts all the same', () => {
     const s = { ...start(), vigil: 7 };
     const floor3: GameState = { ...s, floor: { ...s.floor, index: 3 } };
@@ -889,7 +947,6 @@ describe('rules that came with round 4 of the simulation', () => {
     });
     expect(freed).toBeGreaterThan(20);
     expect(told).toBeGreaterThan(20);
-    expect(nextHint({ ...start(), vigil: 8 }, ['goal'])?.id).toBe('longnight');
   });
   test('a lit moth with its back to a wall changes places, and that is what is said', () => {
     const s = scene(`
@@ -1045,9 +1102,10 @@ describe('rules that came with round 3 of the simulation', () => {
     expect(readEnemy(s, s.enemies[0]!)).toMatchObject({ traits: [] });
     expect(readEnemy(awake, awake.enemies[0]!).traits).toEqual(['Awake: nothing holds it']);
     expect(readEnemy(awake, awake.enemies[0]!).state).toMatch(/^Flesh.*free to act/);
-    const late = (gatherings: number): GameState => ({ ...s, floor: { ...s.floor, gatherings, gatherIn: 4 } });
+    const late = (gatherings: number, gatherIn = 2): GameState => ({ ...s, floor: { ...s.floor, gatherings, gatherIn } });
     expect(aroundYou(late(0), true) ?? '').not.toMatch(/bell/);
-    expect(aroundYou(late(8), true)).toMatch(/At the next bell nothing is held for a turn/);
+    for (const guided of [true, false]) expect(aroundYou(late(8), guided)).toMatch(/At the next bell nothing is held for a turn/);
+    expect(aroundYou(late(8, 3), true) ?? '', 'late bells come every third turn: not said all the time').not.toMatch(/bell/);
   });
 });
 

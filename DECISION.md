@@ -336,6 +336,23 @@ Vigil 0 measured on the committed rules, seed `fin4`: 300 learner and 100 lookah
 | 2026-12-28 | Worker A | Weaker hearts, heavier blows, restless keepers and a quicker lurcher left the lookahead at 60 to 69% from vigil 4 to 7 | Fewer boons from vigil 6 on: every second floor, then keepers only | Vigil 2 85%, 4 66%, 6 35%, 8 19%. Targets: about 60% at 4 and at most 25% at 8 |
 | 2026-12-28 | Worker A | Two tests that measure stations again came near 5 s on a busy machine; the state of a search told apart memories the rules read alike, and followed players up to 62 actions from a start 13 from its goal | Stations 0 to 5 are still each measured again. A search ends at one and a half pars from the start, and alike memories are one state. `npm run stations` measures all 24 and fails on a difference | The slowest of the six went from 5 s to 0.6 s. The bound changes the measure a little, so 13 weights were written anew and The Narrow Vestry now stands before The Ringer at the Door |
 
+## Round 9 — Worker C: played by a newcomer, someone who comes back and someone who has won
+
+Played by hand and by a script that follows only the words on the screen, at 390x844 and 1366x768.
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Worker C | The first descent asked for a lantern when only one was open, for a vigil when there was none, and for a seed | It begins at once. The choice comes from the second descent on, and vigils when the first is open | Nothing to choose, so nothing to ask |
+| 2026-12-28 | Worker C | Whoever skipped the lessons was never told that light holds and darkness kills. On floor 2 the script stood for 50 turns before creatures held by its own light | One hint says so, the first time something stands in the light. Who has done the lessons does not get it | It is the one rule of the game |
+| 2026-12-28 | Worker C | 23 hints, each in place of the forecast on a phone | Six are gone (pits, the open stair, the Lurcher, firelight, late bells, The Long Night): the board, the forecast, the log or the vigil itself says the same. Two are shorter | Fewer words, and the forecast is seen more often |
+| 2026-12-28 | Worker C | "Go down" was said while the stair was shut; the warning of late bells stood there on every turn, as they come every third | The stair is named when it is open; the warning comes two turns before | Advice must be possible, and rare enough to be read |
+| 2026-12-28 | Worker C | Two cards called "Mend", one free and one for ash | "Mend for ash" | One name, one thing |
+| 2026-12-28 | Worker C | Coming back to a saved descent said nothing | The name of the floor and what is left to do on it stand there for a moment | After a week nobody remembers |
+| 2026-12-28 | Worker C | After an ending nothing on the title said what is left | One line in place of the motto: the other ending, the next vigil, a lantern, a station or a deed, another after each descent; the end screen says the same | There is always a next goal |
+| 2026-12-28 | Worker C | At 360x640 the fourth card of a boon began at the lower edge | On an upright phone the kind stands beside the name and the flavour is left out: six cards and "Take nothing" fit. Tested at every size with four | A choice is between things one can see |
+| 2026-12-28 | Worker C | From vigil 6 floors without a boon showed no carving, floor 11 among them, which has the last word on the other ending | It is found on the way after such a floor. Where the stair leads straight to a keeper it goes into the codex, and that is said | Nobody is cut off |
+| 2026-12-28 | Worker C | Vigils 6 and 7 changed | RUN_RULES is 4. Descents at vigil 6 and above go on free of their vigil; for all others nothing changed, so nothing is said and the last turns can still be looked at. Six saves of the page of today are kept as test data. The bell that takes the boon away is announced | A notice that is not true is worse than none |
+| 2026-12-28 | Worker C | Drawing one picture in software takes 0.3 to 1.4 s at 1366x768, and the tests of the menus drew the scene again for every tab above it | They draw it once for each scene. The two largest: 97 s before, 78 s after | The same is checked, the same picture is not made twice |
 ## Round 8 — Worker B: the feel of a turn, slow machines, voices of the late floors
 
 | Date | Agent | Data | Decision | Reasoning |

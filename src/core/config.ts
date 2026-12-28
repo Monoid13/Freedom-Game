@@ -28,6 +28,8 @@ export const GATHER_MIN = 3;
 export const GATHER_BITE = 7;
 /** From this toll on each also shakes a spark into a cold brazier: whoever holds out so long is let through. */
 export const GATHER_SPARK = 14;
+/** From vigil 6 on, a floor that has heard this many tolls leaves no boon. */
+export const ALTAR_COLD = 5;
 /** From this toll on each also takes a heart. Nobody should get here: it only ends what would never end. */
 export const GATHER_DOOM = 20;
 /** Turns a creature hesitates at the edge of fixed light before it walks in. */

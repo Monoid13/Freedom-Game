@@ -8,7 +8,7 @@ import { deathLine } from '../ui/story';
 import * as views from '../ui/views';
 import { plural } from './telling';
 import { cleanSeed, dailyLantern, dailySeed, hash, randomSeed, utcDay } from './daily';
-import { topVigil, toTry } from './deeds';
+import { nextGoal, topVigil } from './deeds';
 import { CURSED_HINT } from './hints';
 import { keyIntent, PadReader, type Intent } from './input';
 import { Play } from './play';
@@ -165,13 +165,14 @@ export class App {
         return views.titleView({
           resume: run ? { floor: run.state.floor.index, lantern: run.state.player.lantern } : null,
           daily: { day: today, best: this.session.profile.daily[today]?.score ?? null }, notice,
+          next: run || !this.session.profile.totals.runs ? null : nextGoal(this.session.profile),
           go: (to) => this.fromTitle(to),
         });
       }
       case 'offer': return views.offerView(() => this.begin('tutorial', 'hooded', 0, 'lessons'), () => {
         this.session.save({ tutorialAsked: true });
         this.go('title');
-        this.chooseLantern();
+        this.firstOrChoose();
       });
       case 'lantern': return views.lanternView({
         profile: this.session.profile, first: this.session.lastLantern, vigil: this.session.lastVigil,
@@ -254,7 +255,7 @@ export class App {
       if (to === 'tutorial') this.begin('tutorial', 'hooded', 0, 'lessons');
       else if (to === 'daily') { const day = utcDay(new Date()); this.begin('daily', dailyLantern(day), 0, dailySeed(day), day); }
       else if (!this.session.profile.tutorialAsked && !this.session.profile.tutorialDone) this.go('offer');
-      else this.chooseLantern();
+      else this.firstOrChoose();
     };
     if (!this.state || to === 'tutorial') { start(); return; }
     this.ask({ title: 'Leave the other descent?', text: `You have a descent waiting on floor ${this.state.floor.index}. Beginning another ends it, and it goes into the ledger as it stands.`, yes: 'End it', no: 'Keep it' }, (yes) => {
@@ -263,6 +264,11 @@ export class App {
       if (this.session.run) this.session.finish(true, false);
       start();
     });
+  }
+  /** Before the first descent there is nothing to choose between yet. */
+  private firstOrChoose(): void {
+    const { totals } = this.session.profile;
+    if (totals.runs || topVigil(this.session.profile)) this.chooseLantern(); else this.begin('normal', 'hooded', 0, randomSeed(Math.random));
   }
   private chooseLantern(): void { this.session.lastVigil = Math.min(this.session.lastVigil, topVigil(this.session.profile)); this.go('lantern'); }
 
@@ -308,6 +314,7 @@ export class App {
     this.play.refresh();
     this.stage.layout();
     this.hud.log(run.log);
+    if (this.screen === 'play') this.play.returnBanner();
   }
 
   private endLessons(done: boolean): void {
@@ -353,7 +360,7 @@ export class App {
   private summary({ run, record, deeds, vigilOpened }: Outcome): HTMLElement {
     const shown = performance.now();
     return views.summaryView({
-      record, state: run.state, deeds, toTry: toTry(this.session.profile, this.session.profile.totals.runs), day: run.day, vigilOpened, line: deathLine(record.killedBy, hash(record.seed) + record.turns),
+      record, state: run.state, deeds, toTry: nextGoal(this.session.profile), day: run.day, vigilOpened, line: deathLine(record.killedBy, hash(record.seed) + record.turns),
       met: run.met, deepest: run.deepest,
       // The same lantern and vigil, one press away. Not for a press that was still meant for the board.
       again: () => {
@@ -399,7 +406,7 @@ export class App {
     const warn = settings.hints && !hinted.includes(CURSED_HINT.id) && s.offers.some((o) => RELICS[o.id]?.rarity === 'cursed');
     if (warn) this.session.save({ hinted: [...hinted, CURSED_HINT.id] });
     return views.choiceView({
-      state: s, hint: warn ? CURSED_HINT.text : null, inscription: s.phase === 'boon' ? this.session.carving() : null, decline: s.phase === 'boon' ? 'Gives 2 ash' : '',
+      state: s, hint: warn ? CURSED_HINT.text : null, inscription: s.phase === 'shrine' ? null : this.session.carving(s), decline: s.phase === 'boon' ? 'Gives 2 ash' : '',
       describe: (o) => views.offerText(o, s),
       refusal: (index) => {
         if (s.offers[index]!.cost > s.player.ash) return 'too dear';

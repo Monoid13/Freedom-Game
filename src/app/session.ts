@@ -227,16 +227,15 @@ export class Session {
     return { run, record, deeds, vigilOpened: after > before ? after : null };
   }
 
-  /** The inscription found with this floor's boon: chosen once, then remembered. */
-  carving(): Inscription | null {
+  /** The inscription found on the stair of a floor: with its boon, or, where a vigil leaves none, on the way after it. Chosen once, then remembered. */
+  carving({ floor, seed, phase }: GameState): Inscription | null {
     const run = this.run!;
-    const { floor, seed } = run.state;
     const key = `${floor.index}:`;
-    const known = run.inscriptions.find((i) => i.startsWith(key));
-    if (known) return INSCRIPTIONS.find((i) => i.id === known.slice(key.length)) ?? null;
+    const known = run.inscriptions.find((i) => i.startsWith(key))?.split(':');
+    if (known) return known[2] === 'path' || phase !== 'path' ? INSCRIPTIONS.find((i) => i.id === known[1]) ?? null : null;
     const found = nextInscription(floor.stratum, floor.index, run.inscriptions.map((i) => i.split(':')[1]!), this.profile.readInscriptions, hash(`${seed}${floor.index}`));
     if (!found) return null;
-    run.inscriptions = [...run.inscriptions, key + found.id];
+    run.inscriptions = [...run.inscriptions, key + found.id + (phase === 'path' ? ':path' : '')];
     this.persist();
     this.profile = see(this.profile, { inscriptions: [found.id] });
     this.save();
