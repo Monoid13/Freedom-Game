@@ -76,7 +76,7 @@ keepers strike for 1 more heart and raise lurchers; a wraith on every floor with
 up to 3 more creatures awake.
 
 ## The Stations
-24 fixed puzzles outside the descent, in rising difficulty. One heart, no chance, no Gathering, no oil burned, no crumbling. The goal is to
+24 fixed puzzles outside the descent, in rising difficulty. One heart, no chance, no Gathering, no oil burned, and nothing wakes. The goal is to
 leave nothing standing, to light every brazier, or to reach the stair. Par is the fewest actions possible, proven by exhaustive search
 (`tools/solve.ts`). For each station the tests also forbid the turns that use its idea and prove that it then cannot be finished.
 

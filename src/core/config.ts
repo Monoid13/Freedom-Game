@@ -22,7 +22,7 @@ export const GATHER_BITE = 7;
 export const GATHER_DOOM = 20;
 /** Turns a creature hesitates at the edge of fixed light before it walks in. */
 export const BALK = 3;
-/** Turns a creature can stand as stone in fixed light before it crumbles. Its count is data.bask. */
+/** Turns a creature can stand as stone in fixed light before it wakes for good. Its count is data.bask. */
 export const CRUMBLE = 10;
 
 export const HP: Record<EnemyKind, number> = {
