@@ -8,10 +8,12 @@ import { hash2 } from './noise';
 import { PALETTES } from './palette';
 import { Particles } from './particles';
 import { FX } from './shaders';
-import { BOSS, heatOf, soulAt, type Cue, ENEMY_IMPACT, endOf, schedule, slideMs, tilesBetween, TWIN } from './timeline';
+import { BOSS, heatOf, soulAt, type Cue, ENEMY_IMPACT, endOf, schedule, SHOVE_LEAD, slideMs, tilesBetween, TWIN } from './timeline';
 
 /** Where feet stand inside a tile. */
 export const FOOT = 0.8;
+/** How much faster the clock runs while a hit-stop is made up. */
+const CATCH_UP = 0.5;
 const STONE_CHIP = [0.62, 0.6, 0.56] as const;
 const EMBER = [1.6, 0.62, 0.16] as const;
 const FLARE_SPRAY = [1.8, 1.2, 0.6] as const;
@@ -126,6 +128,10 @@ export class Scene {
   private cueStart = 0;
   private cueEnd = 0;
   private stop = 0;
+  /** Time held back by hit-stops and not yet made up. */
+  private owed = 0;
+  /** When the cue being handled was due. A picture may come up to a frame later; a blow must not. */
+  private due = 0;
   private maskNow = new Float32Array(4);
   private maskTo = new Float32Array(4);
   private predictKey: unknown = null;
@@ -147,6 +153,7 @@ export class Scene {
     this.cueAt = 0;
     this.cueEnd = 0;
     this.stop = 0;
+    this.owed = 0;
     this.state = state;
     this.actors.clear();
     this.ghosts.length = 0;
@@ -201,11 +208,13 @@ export class Scene {
   /** Play whatever is left at once, so that the next turn starts from the truth. */
   private finish(): void {
     if (!this.cues.length) return;
+    this.due = this.now;
     while (this.cueAt < this.cues.length) this.handle(this.cues[this.cueAt++]!.ev, 1);
     this.land(Infinity);
     this.cues = [];
     this.cueAt = 0;
     this.stop = 0;
+    this.owed = 0;
     this.sync(false);
   }
 
@@ -543,7 +552,8 @@ export class Scene {
         const dy = ev.at.y - p.toY;
         this.lungePlayer(dx, dy);
         this.aim(dx, dy, -1);
-        this.slashAt = this.now + 25;
+        // The blade is half way through its arc when the blow lands, and the hit-stop holds it there.
+        this.slashAt = this.due + 5;
         this.slash.x = ev.at.x + 0.5;
         this.slash.y = ev.at.y + 0.35;
         this.slash.a = Math.atan2(dy, dx);
@@ -552,7 +562,8 @@ export class Scene {
       case 'shove': {
         const dx = Math.sign(ev.to.x - ev.from.x) || Math.sign(ev.from.x - p.toX);
         const dy = Math.sign(ev.to.y - ev.from.y) || Math.sign(ev.from.y - p.toY);
-        this.lungePlayer(dx, dy);
+        // Hands first: the bearer is already leaning when the stone gives way.
+        this.lungePlayer(dx, dy, SHOVE_LEAD);
         this.aim(dx, dy, ev.target);
         const a = this.actors.get(ev.target);
         const [x, y] = mid(ev.from);
@@ -902,9 +913,9 @@ export class Scene {
     if (hard === 1) this.ring(x - Math.cos(back) * 0.4, y - 0.3 - Math.sin(back) * 0.4, 0.9, 280, [0.9, 0.7, 0.45]);
   }
 
-  private lungePlayer(dx: number, dy: number): void {
+  private lungePlayer(dx: number, dy: number, lead = 0): void {
     const p = this.player;
-    p.lungeAt = this.now;
+    p.lungeAt = this.due - lead;
     p.lungeX = dx * 0.42;
     p.lungeY = dy * 0.42;
     if (Math.abs(dx) + Math.abs(dy) > 0.9) this.faceTo(dx > 0 ? 1 : dx < 0 ? 3 : dy > 0 ? 2 : 0);
@@ -918,13 +929,22 @@ export class Scene {
     if (this.stop > 0) {
       const used = Math.min(this.stop, dtMs);
       this.stop -= used;
+      this.owed += used;
       dtMs -= used;
     }
+    // Sound does not stop with the picture: what a hit-stop held back is made up at once.
+    const extra = Math.min(this.owed, dtMs * CATCH_UP);
+    this.owed -= extra;
+    dtMs += extra;
     this.now += dtMs;
     const dt = this.dt = dtMs / 1000;
     const t = this.now - this.cueStart;
     if (this.pendingLight && t >= 30) this.lightTargets(false);
-    while (this.cueAt < this.cues.length && this.cues[this.cueAt]!.at <= t && this.stop <= 0) this.handle(this.cues[this.cueAt++]!.ev, 0);
+    while (this.cueAt < this.cues.length && this.cues[this.cueAt]!.at <= t && this.stop <= 0) {
+      const cue = this.cues[this.cueAt++]!;
+      this.due = this.cueStart + cue.at;
+      this.handle(cue.ev, 0);
+    }
     if (this.cues.length && this.cueAt >= this.cues.length && this.now >= this.cueEnd) {
       this.cues = [];
       this.cueAt = 0;
@@ -946,7 +966,7 @@ export class Scene {
       a.x = lerp(a.fromX, a.toX, at);
       a.y = lerp(a.fromY, a.toY, at);
       if (a.slide) this.grindAlong(a, m);
-      const step = dt * 4.6;
+      const step = dt * 6;
       a.stone = a.stoneTo > a.stone ? Math.min(a.stoneTo, a.stone + step) : Math.max(a.stoneTo, a.stone - step * 1.2);
       a.lit += (a.litTo - a.lit) * approach(16, dt);
     }

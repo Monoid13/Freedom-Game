@@ -70,9 +70,19 @@ export async function replay(browser, url, { seed, acts, view, scale = 1, touch 
       await page.evaluate(() => { window.__show = false; });
       return shot;
     },
+    /** Every picture of the next `ms`, one for each frame of 60 a second. */
+    async film(ms, more = {}) {
+      await page.evaluate(() => { window.__show = true; });
+      const shots = [];
+      for (let t = 0; t < ms; t += 1000 / 60) { await page.clock.runFor(Math.round(t + 1000 / 60) - Math.round(t)); shots.push(await page.screenshot({ timeout: 90_000, ...more })); }
+      await page.evaluate(() => { window.__show = false; });
+      return shots;
+    },
     close: () => context.close(),
   };
   await until("window.__vesper?.screen === 'title' && window.__vesper.ready");
+  // From here on time stands still unless it is told to go on, however long a photograph takes.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
   if (seed === undefined) return run;
   await button(/^Descend/).click();
   await until("window.__vesper.screen === 'lantern'");
