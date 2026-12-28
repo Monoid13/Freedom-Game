@@ -1,9 +1,9 @@
 /** What a tile means when it is pointed at. Pure: the same answer for mouse, finger, look mode and tests. */
-import { LANTERNS, previewAction, step, threatenedTiles, TOOLS } from '../core/index';
+import { LANTERNS, step, threatenedTiles, TOOLS } from '../core/index';
 import type { Action, Dir, GameState, Vec } from '../core/index';
 import type { Overlay } from '../render/index';
 import { readingCard, type Card, type Saying } from '../ui/hud';
-import { cap, DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, readEnemy, readTile, same, STUCK, tileAt, type Forecast } from './telling';
+import { cap, DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, previewOf, readEnemy, readTile, same, STUCK, tileAt, type Forecast } from './telling';
 import { pathTiles, planWalk, type WalkPlan } from './walk';
 
 export const WAIT: Action = { type: 'wait' };
@@ -27,7 +27,7 @@ export function actionFor(s: GameState, v: Vec, turning: boolean): Action | { ty
   if (distance(v, s.player) === 1) {
     const dir = towards(s.player, v);
     const move: Action = { type: 'move', dir };
-    if (previewAction(s, move).ok) return move;
+    if (previewOf(s, move).ok) return move;
     return dir === s.player.dir ? null : { type: 'face', dir };
   }
   const plan = planWalk(s, v);

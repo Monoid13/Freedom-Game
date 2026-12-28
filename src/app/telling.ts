@@ -88,11 +88,25 @@ export const toolName = (s: GameState, slot: number): string => {
 /** With so much to say already, only changes are told. */
 const CROWDED = 3;
 export const STUCK = 'It does not budge. The turn is spent.';
-export function forecast(state: GameState, action: Action): Forecast {
-  const preview = previewAction(state, action);
+/** A state never changes, so what an action would do in it is worked out once, however often it is pointed at. */
+function once<T>(work: (state: GameState, action: Action) => T): (state: GameState, action: Action) => T {
+  const known = new WeakMap<GameState, Map<string, T>>();
+  return (state, action) => {
+    let of = known.get(state);
+    if (!of) known.set(state, of = new Map());
+    const key = JSON.stringify(action);
+    let found = of.get(key);
+    if (found === undefined) of.set(key, found = work(state, action));
+    return found;
+  };
+}
+export const previewOf = once(previewAction);
+export const forecast = once(foretell);
+function foretell(state: GameState, action: Action): Forecast {
+  const preview = previewOf(state, action);
   const phrases: Phrase[] = [];
   if (!preview.ok) return { ok: false, title: titleOf(state, action, preview), phrases, preview, fatal: false };
-  const now = previewAction(state, { type: 'wait' });
+  const now = previewOf(state, { type: 'wait' });
   const say = (tone: Tone, ids: number[], one: string, many: string): void => {
     if (!ids.length) return;
     const { names, count } = group(state, ids);
@@ -143,7 +157,7 @@ export interface Reading { name: string; state: string; does: string; next: stri
 export function readEnemy(state: GameState, e: Enemy): Reading {
   const info = ENEMIES[e.kind];
   const wait: Action = { type: 'wait' };
-  const free = previewAction(state, wait).freed.includes(e.id);
+  const free = previewOf(state, wait).freed.includes(e.id);
   const now = creatureStates(state)[e.id] ?? { stone: false, held: false };
   const traits: string[] = [];
   if (!info.shovable) traits.push('Cannot be shoved');

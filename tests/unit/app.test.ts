@@ -234,35 +234,44 @@ describe('input', () => {
 });
 
 describe('telling', () => {
-  test('the forecast is what then happens, in every state of several runs', () => {
+  /** Thousands of small comparisons: a plain one costs nothing, and what is wrong is told at the end all the same. */
+  const claims = (): { claim: (ok: boolean, what: () => string) => void; faults: string[] } => {
+    const faults: string[] = [];
+    return { faults, claim: (ok, what) => { if (!ok && faults.length < 10) faults.push(what()); } };
+  };
+  test.each([0, 10, 20, 30])('the forecast is what then happens, in every state of ten runs from f%i', (first) => {
     let hurt = 0;
     let checked = 0;
-    for (const seed of Array.from({ length: 40 }, (_, i) => `f${i}`)) {
+    const { claim, faults } = claims();
+    for (const seed of Array.from({ length: 10 }, (_, i) => `f${first + i}`)) {
       for (const s of states(seed, 200)) {
         if (s.phase !== 'play') continue;
         for (const a of legalActions(s).slice(0, 6)) {
           const f = forecast(s, a);
           const after = step(s, a);
-          expect(f.ok).toBe(true);
-          expect(f.title).toBeTruthy();
-          expect(f.fatal).toBe(after.state.phase === 'dead');
+          const where = (what: string) => () => `${seed}, turn ${s.stats.turns}, ${JSON.stringify(a)}: ${what}`;
+          claim(f.ok && !!f.title, where('has a title'));
+          claim(f.fatal === (after.state.phase === 'dead'), where('says when it is the end'));
           const lost = after.events.reduce((n, e) => n + (e.type === 'playerHurt' ? e.amount : 0), 0);
-          expect(f.phrases.some((p) => /You lose|You die/.test(p.text))).toBe(lost > 0);
+          claim(f.phrases.some((p) => /You lose|You die/.test(p.text)) === lost > 0, where('says when it hurts'));
           checked++;
           if (lost) hurt++;
           narrate(s, after.events, after.state);
         }
-        for (const e of s.enemies) expect(readEnemy(s, e).next).toMatch(/^If you wait: .+\.$/);
+        for (const e of s.enemies) claim(/^If you wait: .+\.$/.test(readEnemy(s, e).next), () => `${seed}: ${e.kind} has no next move`);
       }
     }
-    expect(hurt).toBeGreaterThan(50);
-    expect(checked).toBeGreaterThan(1500);
+    expect(faults).toEqual([]);
+    expect(hurt).toBeGreaterThan(13);
+    expect(checked).toBeGreaterThan(400);
   });
   test('pointing at any tile names what a click there really does', () => {
     const kinds = new Set<string>();
+    const { claim, faults } = claims();
     for (const seed of ['p1', 'p2', 'p3', 'p4']) {
       for (const s of states(seed, 120)) {
         if (s.phase !== 'play') continue;
+        const legal = new Map<string, boolean>();
         for (let y = 0; y < s.floor.height; y++) {
           for (let x = 0; x < s.floor.width; x++) {
             const v = { x, y };
@@ -270,26 +279,29 @@ describe('telling', () => {
               const m = meaning(s, v, turning);
               const a = actionFor(s, v, turning);
               const { title } = m.say;
-              expect(title).not.toMatch(/^If you wait/);
-              if (!a) { expect(title).toMatch(/^(Nothing to do here|You already face that way)$/); expect(m.hint).toBeTruthy(); kinds.add('nothing'); continue; }
+              const where = (what: string) => () => `${seed}, turn ${s.stats.turns}, ${x},${y}, "${title}": ${what}`;
+              claim(!/^If you wait/.test(title), where('is about the tile'));
+              if (!a) { claim(/^(Nothing to do here|You already face that way)$/.test(title) && !!m.hint, where('says why nothing happens')); kinds.add('nothing'); continue; }
               if (a.type !== 'walk') {
-                expect(step(s, a).ok).toBe(true);
-                expect(title).toBe(forecast(s, a).title);
+                const key = JSON.stringify(a);
+                if (!legal.has(key)) legal.set(key, step(s, a).ok);
+                const real = forecast(s, a);
+                claim(legal.get(key)! && title === real.title, where(`does "${real.title}"`));
                 kinds.add(title.split(' ')[0]!);
                 continue;
               }
               const { plan } = a;
-              if (!plan.safe) { expect(title).toMatch(/^No safe way/); kinds.add('unsafe'); continue; }
-              expect(title).toMatch(new RegExp(`^Walk .+: ${plan.turns} turns?$`));
-              expect(plan.turns).toBeGreaterThan(0);
+              if (!plan.safe) { claim(/^No safe way/.test(title), where('is not safe')); kinds.add('unsafe'); continue; }
+              claim(new RegExp(`^Walk .+: ${plan.turns} turns?$`).test(title) && plan.turns > 0, where(`takes ${plan.turns}`));
               kinds.add(plan.ends);
             }
           }
         }
       }
     }
+    expect(faults).toEqual([]);
     for (const k of ['nothing', 'Wait', 'Step', 'Turn', 'Shove', 'on', 'light', 'beside', 'unsafe']) expect([...kinds]).toContain(k);
-  }, 30_000);
+  });
   test('the bell is shown to count two a turn exactly when it does', () => {
     for (const lantern of ['hooded', 'votive'] as const) {
       let s = newRun({ seed: 'bell', lantern }).state;
@@ -592,8 +604,8 @@ describe('words for a crowd', () => {
   test('of more kinds only the two most pressing are named, and none is lost from the count', () => {
     const s = crowd(['husk', 'wraith', 'cantor', 'brute', 'lurcher', 'husk']);
     expect(free(s)).toBe('2 husks, the wraith and 3 more are free to act.');
-    s.enemies[4]!.windup = { tiles: [{ x: 9, y: 9 }], damage: 1 };
-    expect(free(s)).toMatch(/^The lurcher, 2 husks and 3 more/);
+    const raised = { ...s, enemies: s.enemies.map((e, i) => (i === 4 ? { ...e, windup: { tiles: [{ x: 9, y: 9 }], damage: 1 } } : e)) };
+    expect(free(raised)).toMatch(/^The lurcher, 2 husks and 3 more/);
   });
   test('the Twins are one name', () => {
     expect(free(crowd(['saintB', 'saintA']))).toBe('The Twin Saints are free to act.');
