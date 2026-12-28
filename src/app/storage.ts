@@ -19,16 +19,20 @@ export const memoryStore = (): Store => {
 
 export function openStore(raw: () => Storage): Store {
   let native: Storage;
+  let durable = true;
   try {
     native = raw();
-    native.setItem('vesperstone.probe', '1');
-    native.removeItem('vesperstone.probe');
+    native.getItem('vesperstone.probe');
   } catch {
     return memoryStore();
   }
+  // A disk that is full takes nothing new, but what is on it can still be read.
+  try {
+    native.setItem('vesperstone.probe', '1');
+    native.removeItem('vesperstone.probe');
+  } catch { durable = false; }
   // A write that fails (quota) keeps the newest value in memory, so the session itself stays consistent.
   const shadow = new Map<string, string>();
-  let durable = true;
   return {
     get durable() { return durable; },
     get(key) {
@@ -40,7 +44,7 @@ export function openStore(raw: () => Storage): Store {
       try {
         native.setItem(key, value);
         shadow.delete(key);
-        durable = true;
+        durable = !shadow.size;
       } catch {
         shadow.set(key, value);
         durable = false;

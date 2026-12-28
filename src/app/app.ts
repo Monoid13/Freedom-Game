@@ -13,7 +13,7 @@ import { keyIntent, PadReader, type Intent } from './input';
 import { Play } from './play';
 import { WAIT } from './point';
 import { listenToPointer } from './pointer';
-import type { RunKind } from './profile';
+import { PROFILE_KEY, type RunKind } from './profile';
 import { frames, type Frame } from './replay';
 import { back, base, go, open, top, type Screen, type Stack } from './screens';
 import { Session, type Outcome } from './session';
@@ -44,6 +44,10 @@ export class App {
   private bestBefore: number | null = null;
   private confirmBox: { title: string; text: string; yes: string; no: string; then: (yes: boolean) => void } | null = null;
   private dead = false;
+  /** When the present input was made: a busy page may hear of it much later. */
+  private inputAt = 0;
+  /** Something changed on the disk while the title was covered. */
+  private stale = false;
 
   constructor(root: HTMLElement) {
     this.hud = createHud((c) => this.command(c));
@@ -60,6 +64,7 @@ export class App {
       enterPhase: () => this.enterPhase(),
       chooseAgain: () => this.show(),
       music: () => this.music(),
+      pressedAt: () => this.inputAt,
       restart: () => this.beginStation(this.state!.station!),
     });
     this.applySettings();
@@ -106,6 +111,7 @@ export class App {
     const under = this.layers.lastElementChild as HTMLElement | null;
     if (under) under.inert = false;
     this.hud.root.inert = this.screen !== 'play';
+    if (this.stale && this.stack.length === 1) { this.returnFocus = []; if (this.screen === 'title') this.show(); else this.go('title'); return; }
     const focus = this.returnFocus.pop();
     if (focus?.isConnected && focus !== document.body) focusOn(focus);
     else this.focusFirst();
@@ -114,6 +120,7 @@ export class App {
   /** Rebuild from the bottom of the stack. */
   private show(): void {
     const screen = this.screen;
+    this.stale = false;
     this.layers.replaceChildren();
     const inRun = IN_RUN.includes(screen);
     document.documentElement.dataset.screen = screen;
@@ -226,7 +233,7 @@ export class App {
     this.ask({ title: 'Leave the other descent?', text: `You have a descent waiting on floor ${this.state.floor.index}. Beginning another ends it, and it goes into the ledger as it stands.`, yes: 'End it', no: 'Keep it' }, (yes) => {
       this.close();
       if (!yes) return;
-      this.session.finish(true, false);
+      if (this.session.run) this.session.finish(true, false);
       start();
     });
   }
@@ -358,7 +365,7 @@ export class App {
     const warn = settings.hints && !hinted.includes(CURSED_HINT.id) && s.offers.some((o) => RELICS[o.id]?.rarity === 'cursed');
     if (warn) this.session.save({ hinted: [...hinted, CURSED_HINT.id] });
     return views.choiceView({
-      state: s, hint: warn ? CURSED_HINT.text : null, inscription: s.phase === 'boon' ? this.session.carving() : null, decline: s.phase === 'boon' && !s.offers.some((o) => o.cost) ? 'Gives 2 ash' : '',
+      state: s, hint: warn ? CURSED_HINT.text : null, inscription: s.phase === 'boon' ? this.session.carving() : null, decline: s.phase === 'boon' ? 'Gives 2 ash' : '',
       describe: (o) => views.offerText(o, s),
       refusal: (index) => {
         if (s.offers[index]!.cost > s.player.ash) return 'too dear';
@@ -382,15 +389,33 @@ export class App {
 
   private listen(): void {
     const { play } = this;
+    for (const type of ['keydown', 'pointerdown', 'pointerup', 'click']) window.addEventListener(type, (e) => { this.inputAt = e.timeStamp; }, { capture: true });
     window.addEventListener('keydown', (e) => this.key(e));
     window.addEventListener('pointerdown', (e) => { this.audio.unlock(); if (this.stage.setTouch(e.pointerType === 'touch')) play.forgetPointer(); }, { capture: true });
     // A finger wakes the sound when it is lifted: before that, most browsers do not count it as a wish of the player's.
     window.addEventListener('pointerup', () => this.audio.unlock(), { capture: true });
     document.addEventListener('visibilitychange', () => (document.hidden ? this.audio.suspend() : this.audio.resume()));
+    window.addEventListener('storage', (e) => this.elsewhere(e));
     listenToPointer(this.hud.board, {
       tileAt: (x, y): Vec | null => this.stage.tileAt(x, y),
       click: (v, turn) => play.click(v, turn), tap: (v, dir) => play.tap(v, dir), hold: (v) => play.hold(v), pointAt: (v) => play.pointAt(v),
     });
+  }
+
+  /** Two tabs, one descent: it belongs to the tab that played last. The other one steps back and can take it up again. */
+  private elsewhere(e: StorageEvent): void {
+    try { if (e.storageArea !== window.localStorage) return; } catch { return; }
+    const before = this.state?.floor.index;
+    const playing = !this.session.aside && ['play', 'boon', 'path', 'shrine'].includes(base(this.stack));
+    const taken = this.session.elsewhere(e.key);
+    if (e.key === PROFILE_KEY || e.key === null) this.applySettings();
+    if (taken && playing) {
+      this.play.clear();
+      this.session.notice = this.session.run ? 'This descent went on in another tab. Continue takes it up where it stands now.' : 'This descent was ended in another tab.';
+      this.go('title');
+    } else if (this.state?.floor.index !== before && ['title', 'lantern', 'offer'].includes(base(this.stack))) {
+      if (this.stack.length > 1) this.stale = true; else if (this.screen === 'title') this.show(); else this.go('title');
+    }
   }
 
   private key(e: KeyboardEvent): void {
@@ -425,11 +450,6 @@ export class App {
     if (el instanceof HTMLInputElement && el.type === 'range' && (intent.dir === 1 || intent.dir === 3)) {
       if (e.code.startsWith('Arrow')) return;
     }
-    if (el?.getAttribute('role') === 'tabpanel' && (intent.dir === 0 || intent.dir === 2)) {
-      const down = intent.dir === 2;
-      const more = down ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0;
-      if (more) { e.preventDefault(); el.scrollBy({ top: down ? 80 : -80 }); return; }
-    }
     e.preventDefault();
     this.menuIntent(intent);
   }
@@ -439,6 +459,17 @@ export class App {
     if (this.screen === 'replay' && i.type === 'dir' && i.dir % 2) { this.look(i.dir === 1 ? 1 : -1); return; }
     if (i.type === 'undo' && this.screen === 'fallen') { this.close(); this.play.undo(); return; }
     if (i.type === 'restart' && (this.screen === 'fallen' || this.screen === 'solved')) { this.beginStation(this.state!.station!); return; }
+    const el = document.activeElement;
+    // The same for letters and for a gamepad, which the browser itself does not know how to use on these.
+    if (i.type === 'dir' && el instanceof HTMLInputElement && el.type === 'range' && i.dir % 2) {
+      if (i.dir === 1) el.stepUp(); else el.stepDown();
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (i.type === 'dir' && el?.getAttribute('role') === 'tabpanel' && !(i.dir % 2)) {
+      const down = i.dir === 2;
+      if (down ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) { el.scrollBy({ top: down ? 80 : -80 }); return; }
+    }
     if (i.type === 'dir' && layer) {
       const d = [[0, -1], [1, 0], [0, 1], [-1, 0]][i.dir]!;
       moveFocus(layer, d[0]!, d[1]!);
@@ -484,7 +515,7 @@ export class App {
     requestAnimationFrame(this.frame);
     for (const pad of gamepads()) {
       if (!pad?.connected || pad.mapping !== 'standard') continue;
-      for (const i of this.pad.read(pad, now)) { this.audio.unlock(); this.intent(i); }
+      for (const i of this.pad.read(pad, now)) { this.inputAt = performance.now(); this.audio.unlock(); this.intent(i); }
       break;
     }
     const covered = this.layers.lastElementChild?.classList.contains('title') === false && !this.play.waiting;

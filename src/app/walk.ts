@@ -1,7 +1,7 @@
 /** Auto-walk: one step at a time, giving up the moment anything on the floor becomes more dangerous. */
-import { previewAction, threatenedTiles } from '../core/index';
+import { threatenedTiles } from '../core/index';
 import type { Action, Dir, GameEvent, GameState, Vec } from '../core/index';
-import { ahead, distance, enemyAt, same, tileAt } from './telling';
+import { ahead, distance, enemyAt, previewOf, same, tileAt } from './telling';
 
 /** Shortest safe route. The goal itself may be something you act on (a brazier, a creature, the stair). */
 export function route(state: GameState, goal: Vec): Dir[] | null {
@@ -63,11 +63,11 @@ export function pathTiles(from: Vec, dirs: readonly Dir[]): Vec[] {
 }
 
 const WAIT: Action = { type: 'wait' };
-const freeNow = (s: GameState): number[] => previewAction(s, WAIT).freed;
+const freeNow = (s: GameState): number[] => previewOf(s, WAIT).freed;
 
 /** May the walk take this step at all? */
 export function safeStep(state: GameState, dir: Dir): boolean {
-  const p = previewAction(state, { type: 'move', dir });
+  const p = previewOf(state, { type: 'move', dir });
   if (!p.ok || p.damage > 0 || p.verb !== 'move') return false;
   const to = ahead(state.player, dir);
   return !p.threatened.some((t) => same(t, to));

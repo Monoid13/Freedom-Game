@@ -88,22 +88,28 @@ export function swipe(dx: number, dy: number, min = 24): Dir | null {
 export interface PadLike { buttons: readonly { pressed: boolean }[]; axes: readonly number[] }
 const REPEAT_FIRST = 320;
 const REPEAT_NEXT = 170;
+/** The most that one look can add to how long a direction was held. In a hitch nobody saw whether it was let go. */
+const LOOK_MOST = 100;
 
 /** Turns the polled state of a standard gamepad into presses, with key-like repeat for directions. */
 export class PadReader {
   private held = new Set<number>();
   private dir: Dir | null = null;
-  private repeatAt = 0;
+  /** Milliseconds of holding until the next press. */
+  private wait = 0;
+  private last = 0;
 
   read(pad: PadLike | null, now: number): Intent[] {
+    this.wait -= Math.min(LOOK_MOST, now - this.last);
+    this.last = now;
     if (!pad) { this.held.clear(); this.dir = null; return []; }
     const out: Intent[] = [];
     const down = (i: number): boolean => pad.buttons[i]?.pressed ?? false;
     const [x = 0, y = 0] = pad.axes;
     let dir: Dir | null = down(12) ? 0 : down(15) ? 1 : down(13) ? 2 : down(14) ? 3 : null;
     if (dir === null && Math.max(Math.abs(x), Math.abs(y)) > 0.55) dir = Math.abs(x) > Math.abs(y) ? (x > 0 ? 1 : 3) : y > 0 ? 2 : 0;
-    if (dir !== null && (dir !== this.dir || now >= this.repeatAt)) {
-      this.repeatAt = now + (dir !== this.dir ? REPEAT_FIRST : REPEAT_NEXT);
+    if (dir !== null && (dir !== this.dir || this.wait <= 0)) {
+      this.wait = dir !== this.dir ? REPEAT_FIRST : REPEAT_NEXT;
       out.push({ type: 'dir', dir, turn: down(4) });
     }
     this.dir = dir;

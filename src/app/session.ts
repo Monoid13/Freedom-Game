@@ -6,12 +6,15 @@ import { stationId, stuck, wayOut } from './stations';
 import { INSCRIPTIONS, nextInscription, type Inscription } from '../ui/story';
 import { hash, score } from './daily';
 import { lockedIds, newFloorLog, news, topVigil, type Deed } from './deeds';
-import { defaultProfile, loadProfile, recordRun, saveProfile, see, solved, type Profile, type RunKind, type RunRecord } from './profile';
-import { clearRun, loadRun, RUN_VERSION, saveRun, type Run } from './runsave';
+import { defaultProfile, loadProfile, PROFILE_KEY, recordRun, saveProfile, see, solved, type Profile, type RunKind, type RunRecord } from './profile';
+import { clearRun, loadRun, RUN_KEY, RUN_RULES, RUN_VERSION, saveRun, type Run } from './runsave';
 import type { Store } from './storage';
 
 /** What there is to tell about a descent that is over. */
 export interface Outcome { run: Run; record: RunRecord; deeds: Deed[]; vigilOpened: number | null }
+
+/** A saved state that the simulation itself cannot work with is no use. */
+const playable = (s: GameState): void => { previewAction(s, { type: 'wait' }); computeLight(s); };
 
 export class Session {
   profile: Profile;
@@ -28,15 +31,34 @@ export class Session {
   constructor(private store: Store) {
     const loaded = loadProfile(store);
     this.profile = loaded.profile;
-    const saved = loadRun(store, (s) => { previewAction(s, { type: 'wait' }); computeLight(s); });
+    const saved = loadRun(store, playable);
     this.run = saved.run;
     if (loaded.damaged) this.notice = 'Your saved progress could not be read. It has been set aside and a new record begun.';
     else if (saved.damaged) this.notice = 'The descent you left could not be read and has been set aside. Everything else is intact.';
-    else if (!store.durable) this.notice = 'This page may not save anything here. You can play, but nothing is kept when it closes.';
+    else if (saved.run && saved.older) {
+      const { vow } = saved.run;
+      this.notice = `The rules have changed since you left your descent. It goes on under the new ones${vow ? `, but free of its vigil. An ending still counts for vigil ${vow}` : ''}.`;
+    } else if (!store.durable) this.notice = 'This page may not save anything here. You can play, but nothing is kept when it closes.';
     if (this.run) this.lastLantern = this.run.state.player.lantern;
+    // Said once.
+    if (saved.older) this.persist();
   }
 
   get durable(): boolean { return this.store.durable; }
+
+  /**
+   * Another tab has written to the disk: what it wrote is newer than what is held here. True when the descent that is
+   * being played here is no longer this tab's to play.
+   */
+  elsewhere(key: string | null): boolean {
+    if (key === PROFILE_KEY || key === null) this.profile = loadProfile(this.store).profile;
+    if (key !== RUN_KEY && key !== null) return false;
+    const { run } = loadRun(this.store, playable);
+    if (this.aside) { this.parked = run; return false; }
+    const was = this.run;
+    this.run = run;
+    return !!was;
+  }
 
   // ------------------------------------------------------------ profile
 
@@ -73,7 +95,7 @@ export class Session {
     const locked = kind === 'normal' || kind === 'seeded' ? lockedIds(this.profile) : [];
     const { state, events } = newRun({ seed, lantern, vigil, tutorial, locked });
     if (tutorial) this.park();
-    this.run = { version: RUN_VERSION, kind, day, state, floorLog: newFloorLog(state), inscriptions: [], log: [], trail: null };
+    this.run = { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind, day, state, floorLog: newFloorLog(state), inscriptions: [], log: [], trail: null };
     if (kind === 'normal' || kind === 'seeded') { this.lastLantern = lantern; this.lastVigil = vigil; }
     this.save({ tutorialAsked: true });
     this.persist();
@@ -96,7 +118,7 @@ export class Session {
     if (this.trying.station !== index) this.trying = { station: index, actions: 0, since: performance.now(), helped: false };
     this.park();
     this.past = [];
-    this.run = { version: RUN_VERSION, kind: 'station', day: null, state, floorLog: newFloorLog(state), inscriptions: [], log: [], trail: null };
+    this.run = { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'station', day: null, state, floorLog: newFloorLog(state), inscriptions: [], log: [], trail: null };
     return events;
   }
 
@@ -148,7 +170,7 @@ export class Session {
   }
 
   private recordOf(run: Run, left: boolean): RunRecord {
-    const s = run.state;
+    const s = run.vow === null ? run.state : { ...run.state, vigil: run.vow };
     return {
       at: new Date().toISOString(), kind: run.kind, seed: s.seed, lantern: s.player.lantern, vigil: s.vigil, won: s.phase === 'won', left,
       ending: s.ending, floor: s.floor.index, turns: s.stats.turns, kills: s.stats.kills, ash: s.stats.ashEarned,

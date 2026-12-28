@@ -1,22 +1,27 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, tally, topVigil, toTry } from '../../src/app/deeds';
 import { cleanSeed, dailyLantern, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
 import { CURSED_HINT, HINTS, nextHint } from '../../src/app/hints';
+import { listenToPointer, type PointerHost } from '../../src/app/pointer';
 import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type KeyChoice } from '../../src/app/input';
 import { defaultProfile, loadProfile, PROFILE_KEY, PROFILE_VERSION, readProfile, recordRun, saveProfile, solved, type RunRecord } from '../../src/app/profile';
 import { extend, frames, leadsTo, TRAIL_TURNS, type Trail } from '../../src/app/replay';
-import { loadRun, RUN_KEY, RUN_VERSION, saveRun, validState, type Run } from '../../src/app/runsave';
+import { loadRun, RUN_KEY, RUN_RULES, RUN_VERSION, saveRun, validState, type Run } from '../../src/app/runsave';
 import { back, canGo, go, open, top, type Screen, type Stack } from '../../src/app/screens';
 import { due, FULL, Governor, interval, ladder } from '../../src/app/pace';
 import { memoryStore, openStore } from '../../src/app/storage';
-import { actionFor, meaning } from '../../src/app/point';
-import { bellHurried, forecast, narrate, readEnemy, readTile, same } from '../../src/app/telling';
+import { actionFor, aroundYou, meaning } from '../../src/app/point';
+import { bellHurried, forecast, narrate, readEnemy, readTile, same, woundLine } from '../../src/app/telling';
+import { Session } from '../../src/app/session';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
-import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
+import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type Action, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
 import { hasIcon } from '../../src/ui/icons';
 import '../../src/ui/icons-things';
 import { stationId, wayOut } from '../../src/app/stations';
 import { explore } from '../../tools/solve';
+import { playRun } from '../../tools/bots';
+import oldSaves from './fixtures/old-saves.json';
+import { E, scene, S, wait, W } from './core-scene';
 import { deathLine, INSCRIPTIONS, nextInscription, RULES } from '../../src/ui/story';
 
 const start = (seed = 'test'): GameState => newRun({ seed, lantern: 'hooded' }).state;
@@ -54,6 +59,21 @@ describe('screens', () => {
 });
 
 describe('storage', () => {
+  test('a full disk can still be read, and is durable again only when everything has been written', () => {
+    const disk = new Map([['old', 'kept']]);
+    let full = true;
+    const store = openStore(() => ({ getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => { if (full && v.length > 1 || full && k === 'vesperstone.probe') throw new Error('full'); disk.set(k, v); }, removeItem: (k: string) => { disk.delete(k); } }) as unknown as Storage);
+    expect(store.durable).toBe(false);
+    expect(store.get('old')).toBe('kept');
+    store.set('run', 'too long');
+    store.set('small', '1');
+    expect(store.durable, 'one of the two is not on the disk').toBe(false);
+    expect(store.get('run')).toBe('too long');
+    full = false;
+    store.set('run', 'too long');
+    expect(store.durable).toBe(true);
+    expect(disk.get('run')).toBe('too long');
+  });
   test('a browser without storage falls back to memory', () => {
     const s = openStore(() => { throw new Error('blocked'); });
     s.set('a', '1');
@@ -117,7 +137,7 @@ describe('profile', () => {
 });
 
 describe('run save', () => {
-  const run = (state: GameState): Run => ({ version: RUN_VERSION, kind: 'normal', day: null, state, floorLog: { damage: 1, kills: 2, blade: 0, opened: true }, inscriptions: ['1:c1'], log: ['x'], trail: null });
+  const run = (state: GameState): Run => ({ version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state, floorLog: { damage: 1, kills: 2, blade: 0, opened: true }, inscriptions: ['1:c1'], log: ['x'], trail: null });
   const probe = (s: GameState): void => void previewAction(s, { type: 'wait' });
   test('every state of a run is accepted and comes back identical', () => {
     for (const seed of Array.from({ length: 12 }, (_, i) => `s${i}`)) {
@@ -226,68 +246,88 @@ describe('input', () => {
     expect(pad.read(frame([2]), 16)).toEqual([]);
     expect(pad.read(frame([]), 32)).toEqual([]);
     expect(pad.read(frame([15]), 100)).toEqual([{ type: 'dir', dir: 1, turn: false }]);
-    expect(pad.read(frame([15]), 200)).toEqual([]);
-    expect(pad.read(frame([15, 4]), 500)).toEqual([{ type: 'dir', dir: 1, turn: true }]);
+    for (let t = 116; t < 420; t += 16) expect(pad.read(frame([15]), t)).toEqual([]);
+    expect(pad.read(frame([15, 4]), 420)).toEqual([{ type: 'dir', dir: 1, turn: true }]);
+    for (let t = 436; t < 590; t += 16) expect(pad.read(frame([15]), t)).toEqual([]);
+    expect(pad.read(frame([15]), 590)).toEqual([{ type: 'dir', dir: 1, turn: false }]);
+  });
+  test('a gamepad tapped once during a hitch is one step, not two', () => {
+    const pad = new PadReader();
+    const frame = (...pressed: number[]) => ({ axes: [0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })) });
+    expect(pad.read(frame(15), 1000)).toHaveLength(1);
+    expect(pad.read(frame(15), 1900)).toEqual([]);
+    expect(pad.read(frame(), 1916)).toEqual([]);
+    expect(pad.read(frame(15), 1932)).toHaveLength(1);
   });
 });
 
 describe('telling', () => {
-  test('the forecast is what then happens, in every state of several runs', () => {
+  /** Thousands of small comparisons: a plain one costs nothing, and what is wrong is told at the end all the same. */
+  const claims = (): { claim: (ok: boolean, what: () => string) => void; faults: string[] } => {
+    const faults: string[] = [];
+    return { faults, claim: (ok, what) => { if (!ok && faults.length < 10) faults.push(what()); } };
+  };
+  test.each([0, 10, 20, 30])('the forecast is what then happens, in every state of ten runs from f%i', (first) => {
     let hurt = 0;
     let checked = 0;
-    for (const seed of Array.from({ length: 40 }, (_, i) => `f${i}`)) {
+    const { claim, faults } = claims();
+    for (const seed of Array.from({ length: 10 }, (_, i) => `f${first + i}`)) {
       for (const s of states(seed, 200)) {
         if (s.phase !== 'play') continue;
         for (const a of legalActions(s).slice(0, 6)) {
           const f = forecast(s, a);
           const after = step(s, a);
-          expect(f.ok).toBe(true);
-          expect(f.title).toBeTruthy();
-          expect(f.fatal).toBe(after.state.phase === 'dead');
+          const where = (what: string) => () => `${seed}, turn ${s.stats.turns}, ${JSON.stringify(a)}: ${what}`;
+          claim(f.ok && !!f.title, where('has a title'));
+          claim(f.fatal === (after.state.phase === 'dead'), where('says when it is the end'));
           const lost = after.events.reduce((n, e) => n + (e.type === 'playerHurt' ? e.amount : 0), 0);
-          expect(f.phrases.some((p) => /You lose|You die/.test(p.text))).toBe(lost > 0);
+          claim(f.phrases.some((p) => /You lose|You die/.test(p.text)) === lost > 0, where('says when it hurts'));
           checked++;
           if (lost) hurt++;
           narrate(s, after.events, after.state);
         }
-        for (const e of s.enemies) expect(readEnemy(s, e).next).toMatch(/^If you wait: .+\.$/);
+        for (const e of s.enemies) claim(/^If you wait: .+\.$/.test(readEnemy(s, e).next), () => `${seed}: ${e.kind} has no next move`);
       }
     }
-    expect(hurt).toBeGreaterThan(50);
-    expect(checked).toBeGreaterThan(1500);
+    expect(faults).toEqual([]);
+    expect(hurt).toBeGreaterThan(13);
+    expect(checked).toBeGreaterThan(400);
   });
-  test('pointing at any tile names what a click there really does', () => {
+  test.each(['p2', 'p3', 'p5', 'p6', 'p7', 'p8'])('pointing at any tile names what a click there really does, in run %s', (seed) => {
     const kinds = new Set<string>();
-    for (const seed of ['p1', 'p2', 'p3', 'p4']) {
-      for (const s of states(seed, 120)) {
-        if (s.phase !== 'play') continue;
-        for (let y = 0; y < s.floor.height; y++) {
-          for (let x = 0; x < s.floor.width; x++) {
-            const v = { x, y };
-            for (const turning of [false, true]) {
-              const m = meaning(s, v, turning);
-              const a = actionFor(s, v, turning);
-              const { title } = m.say;
-              expect(title).not.toMatch(/^If you wait/);
-              if (!a) { expect(title).toMatch(/^(Nothing to do here|You already face that way)$/); expect(m.hint).toBeTruthy(); kinds.add('nothing'); continue; }
-              if (a.type !== 'walk') {
-                expect(step(s, a).ok).toBe(true);
-                expect(title).toBe(forecast(s, a).title);
-                kinds.add(title.split(' ')[0]!);
-                continue;
-              }
-              const { plan } = a;
-              if (!plan.safe) { expect(title).toMatch(/^No safe way/); kinds.add('unsafe'); continue; }
-              expect(title).toMatch(new RegExp(`^Walk .+: ${plan.turns} turns?$`));
-              expect(plan.turns).toBeGreaterThan(0);
-              kinds.add(plan.ends);
+    const { claim, faults } = claims();
+    for (const s of states(seed, 120)) {
+      if (s.phase !== 'play') continue;
+      const legal = new Map<string, boolean>();
+      for (let y = 0; y < s.floor.height; y++) {
+        for (let x = 0; x < s.floor.width; x++) {
+          const v = { x, y };
+          for (const turning of [false, true]) {
+            const m = meaning(s, v, turning);
+            const a = actionFor(s, v, turning);
+            const { title } = m.say;
+            const where = (what: string) => () => `${seed}, turn ${s.stats.turns}, ${x},${y}, "${title}": ${what}`;
+            claim(!/^If you wait/.test(title), where('is about the tile'));
+            if (!a) { claim(/^(Nothing to do here|You already face that way)$/.test(title) && !!m.hint, where('says why nothing happens')); kinds.add('nothing'); continue; }
+            if (a.type !== 'walk') {
+              const key = JSON.stringify(a);
+              if (!legal.has(key)) legal.set(key, step(s, a).ok);
+              const real = forecast(s, a);
+              claim(legal.get(key)! && title === real.title, where(`does "${real.title}"`));
+              kinds.add(title.split(' ')[0]!);
+              continue;
             }
+            const { plan } = a;
+            if (!plan.safe) { claim(/^No safe way/.test(title), where('is not safe')); kinds.add('unsafe'); continue; }
+            claim(new RegExp(`^Walk .+: ${plan.turns} turns?$`).test(title) && plan.turns > 0, where(`takes ${plan.turns}`));
+            kinds.add(plan.ends);
           }
         }
       }
     }
-    for (const k of ['nothing', 'Wait', 'Step', 'Turn', 'Shove', 'on', 'light', 'beside', 'unsafe']) expect([...kinds]).toContain(k);
-  }, 30_000);
+    expect(faults).toEqual([]);
+    for (const k of ['nothing', 'Wait', 'Step', 'Turn', 'Shove', 'on', 'light', 'beside', 'unsafe']) expect([...kinds], seed).toContain(k);
+  });
   test('the bell is shown to count two a turn exactly when it does', () => {
     for (const lantern of ['hooded', 'votive'] as const) {
       let s = newRun({ seed: 'bell', lantern }).state;
@@ -336,10 +376,109 @@ describe('walking', () => {
   });
 });
 
+describe('a way out for beginners', () => {
+  test('an attack that the light holds back: the tip names the steps that leave it, and they do', () => {
+    let s = scene(`
+      ########
+      #......#
+      #.h@...#
+      #......#
+      ########`, { dir: E });
+    for (const a of [wait, { type: 'face', dir: W }] as const) s = step(s, a).state;
+    const named = /Clear of the attack if you step ([^.]+)\./.exec(aroundYou(s, true)!)?.[1]?.split(/, | or /);
+    expect(named).toEqual(['north', 'east', 'south'].filter((d) => named?.includes(d)));
+    for (const d of named!) {
+      const next = step(s, { type: 'move', dir: ['north', 'east', 'south', 'west'].indexOf(d) as 0 }).state;
+      expect(next.player.hp).toBe(s.player.hp);
+      expect(step(next, wait).events.some((e) => e.type === 'playerHurt'), d).toBe(false);
+    }
+    expect(aroundYou(s), 'whoever knows the game is not told').not.toMatch(/Clear of/);
+  });
+  test('when staying hurts, the guided tip names only what does not, or says that nothing helps', () => {
+    let named = 0;
+    for (const seed of ['new3', 'new7', 'new1']) playRun('naive', 'hooded', seed, 0, { depth: 1, width: 1 }, (s) => {
+      // What the Gathering takes cannot be dodged, and has a sentence of its own.
+      const dealt = (a: Action): boolean => step(s, a).events.some((e) => e.type === 'playerHurt' && e.by !== 'other');
+      if (s.phase !== 'play' || !dealt(wait)) return;
+      const free = legalActions(s).filter((a) => a.type !== 'tool' && a.type !== 'wait' && !dealt(a));
+      const tip = aroundYou(s, true)!;
+      if (!free.length) { expect(tip).toMatch(/hurts/); return; }
+      const titles = free.map((a) => { const t = forecast(s, a).title.toLowerCase(); return a.type === 'move' && !/north|east|south|west/.test(t) ? `${t} to the ${['north', 'east', 'south', 'west'][a.dir]}` : t; });
+      const said = /^(?:At the next bell[^.]*\. (?:Go down\. )?|The Gathering takes [^.]*\. )?(?:Not hurt|No other wound) if you (.*)\.$/.exec(tip)?.[1]?.toLowerCase();
+      expect(said, tip).toBeTruthy();
+      expect(titles.some((t) => said === t || (said!.startsWith(`${t} or `) && titles.includes(said!.slice(t.length + 4)))), `${said} of ${titles}`).toBe(true);
+      named++;
+    });
+    expect(named).toBeGreaterThan(5);
+  });
+  test('an attack that the light holds back is not announced as a new one, and turning away is warned of', () => {
+    let s = scene(`
+      ########
+      #......#
+      #.h@...#
+      #......#
+      ########`, { dir: E });
+    s = step(s, wait).state;
+    expect(s.enemies[0]!.windup, 'raised in the dark').toBeTruthy();
+    s = step(s, { type: 'face', dir: W }).state;
+    const f = forecast(s, wait);
+    expect(f.preview.damage).toBe(0);
+    expect(f.phrases.map((p) => p.text).join(' ')).toMatch(/held only by the light/);
+    expect(f.phrases.map((p) => p.text).join(' ')).not.toMatch(/Then an attack is raised/);
+    expect(aroundYou(s)).toMatch(/Turning (away|.*east.*) or closing the shutter hurts\./);
+    expect(step(s, { type: 'face', dir: S }).events.some((e) => e.type === 'playerHurt')).toBe(true);
+  });
+  test('a corner is told a turn before it closes, and only then', () => {
+    const hurts = (r: { events: GameEvent[] }) => r.events.some((e) => e.type === 'playerHurt');
+    /** Nothing but tools could still help. */
+    const shut = (s: GameState) => s.phase === 'play' && legalActions(s).filter((a) => a.type !== 'tool').every((a) => hurts(step(s, a)));
+    let named = 0;
+    let marked = 0;
+    for (const seed of ['early5', 'early6', 'early10', 'early12', 'early14', 'new3']) playRun('naive', 'hooded', seed, 0, { depth: 1, width: 1 }, (s) => {
+      if (s.phase !== 'play' || s.floor.index > 4 || s.floor.gatherings > 3) return;
+      const tip = aroundYou(s, true) ?? '';
+      const still = step(s, wait);
+      expect(/Waiting corners you/.test(tip) && !shut(still.state), `${seed} ${s.stats.turns}: ${tip}`).toBe(false);
+      const ways = /cornered unless you ([^.]*)\./.exec(tip)?.[1];
+      if (ways) {
+        named++;
+        const good = legalActions(s).filter((a) => a.type !== 'tool' && a.type !== 'wait' && !hurts(step(s, a)) && !shut(step(s, a).state)).map((a) => forecast(s, a).title.toLowerCase());
+        for (const w of ways.toLowerCase().split(' or ')) expect(good.some((t) => w.startsWith(t)), `${w} of ${good}`).toBe(true);
+      }
+      for (const d of /Going ([^.]*) corners you/.exec(tip)?.[1]?.split(/, | or /) ?? []) {
+        marked++;
+        const r = step(s, { type: 'move', dir: ['north', 'east', 'south', 'west'].indexOf(d) as 0 });
+        expect(!hurts(r) && shut(r.state), `${seed} ${s.stats.turns}: ${tip}`).toBe(true);
+      }
+    });
+    expect(named).toBeGreaterThan(2);
+    expect(marked).toBeGreaterThan(2);
+  });
+  /** The toll from which each also takes a heart (GATHER_DOOM). The next lines fail if it changes. */
+  const DOOM = 20;
+  test('the share the Gathering takes is told before it is due, and named when it is', () => {
+    const s = scene(`
+      ######
+      #....#
+      #.@..#
+      ######`, { dir: E });
+    const late = (gatherIn: number): GameState => ({ ...s, floor: { ...s.floor, gatherings: DOOM - 1, gatherIn } });
+    expect(aroundYou(late(5))).toMatch(/The next bell takes a heart/);
+    expect(aroundYou(late(1))).toMatch(/takes a heart now, unless you take the stair/);
+    expect(forecast(late(1), wait).phrases[0]!.text).toBe('You lose 1 heart to the Gathering.');
+    expect(step(late(1), wait).events.some((e) => e.type === 'playerHurt' && e.by === 'other')).toBe(true);
+    expect(aroundYou({ ...s, floor: { ...s.floor, gatherIn: 5 } })).toBeNull();
+  });
+  test('a wound names who dealt it', () => {
+    expect(woundLine([{ type: 'playerHurt', amount: 1, hp: 3, by: 'husk' }, { type: 'playerHurt', amount: 1, hp: 2, by: 'cantor' }])).toBe('The husk and the cantor hurt you.');
+    expect(woundLine([])).toBeNull();
+  });
+});
+
 describe('hints', () => {
   test('every creature but the husk is introduced once, and every hint has a drawing', () => {
     const s = start('hints');
-    const given: string[] = [];
+    const given: string[] = ['goal'];
     for (const kind of Object.keys(ENEMIES) as EnemyKind[]) {
       const met: GameState = { ...s, floor: { ...s.floor, tiles: s.floor.tiles.map((t) => (t === 'pit' || t === 'shrine' ? 'floor' : t)) }, enemies: [{ ...s.enemies[0]!, kind }] };
       const h = nextHint(met, given);
@@ -356,6 +495,9 @@ describe('hints', () => {
     expect(nextHint(late, [])?.id).toBe('gathering');
     expect(nextHint(late, ['gathering'])?.id).toBe('oil');
     expect(nextHint(late, ['gathering', 'oil'])?.id).toBe('moth');
+  });
+  test('whoever skipped the lessons is told what the floor wants', () => {
+    expect(nextHint(start(), [])?.id).toBe('goal');
   });
   test('lessons and stations are left alone', () => {
     expect(nextHint(newRun({ seed: 'x', lantern: 'hooded', tutorial: true }).state, [])).toBeNull();
@@ -523,14 +665,72 @@ describe('looking back', () => {
       expect(seen.map((f) => f.state).slice(1)).toEqual(passed.slice(passed.length - trail!.actions.length));
       expect(seen.at(-1)).toMatchObject({ said: null });
       const store = memoryStore();
-      saveRun(store, { version: RUN_VERSION, kind: 'normal', day: null, state: s, floorLog: newFloorLog(s), inscriptions: [], log: [], trail });
+      saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: s, floorLog: newFloorLog(s), inscriptions: [], log: [], trail });
       expect(loadRun(store, () => undefined).run?.trail).toEqual(trail);
       // A trail that leads elsewhere is dropped, the descent is kept.
-      saveRun(store, { version: RUN_VERSION, kind: 'normal', day: null, state: { ...s, player: { ...s.player, ash: 77 } }, floorLog: newFloorLog(s), inscriptions: [], log: [], trail });
+      saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: { ...s, player: { ...s.player, ash: 77 } }, floorLog: newFloorLog(s), inscriptions: [], log: [], trail });
       expect(loadRun(store, () => undefined).run).toMatchObject({ trail: null });
       if (s.phase === 'dead') { deaths++; expect(seen.at(-2)!.said!.fatal).toBe(true); }
     }
     expect(deaths).toBeGreaterThan(5);
+  });
+});
+
+/** Written by the page of round 6, before the rules of round 3 of the simulation: see the names for where each was left. */
+describe('a descent begun under the rules of before', () => {
+  for (const [name, old] of Object.entries(oldSaves)) test(`${name}: goes on, and the player is told`, () => {
+    const store = memoryStore();
+    store.set(RUN_KEY, JSON.stringify(old));
+    const session = new Session(store);
+    const { vigil } = old.state;
+    expect(session.notice).toBe(`The rules have changed since you left your descent. It goes on under the new ones${vigil ? `, but free of its vigil. An ending still counts for vigil ${vigil}` : ''}.`);
+    const { state, trail } = session.run!;
+    const offers = old.state.phase === 'boon' ? old.state.offers.map((o) => ({ ...o, cost: 0 })) : old.state.offers;
+    expect({ ...state, vigil }, 'nothing else is touched').toEqual({ ...old.state, offers });
+    expect(state.vigil).toBe(0);
+    expect(trail, 'its last turns cannot be played again').toBeNull();
+    // Played on in many ways, every preview is the outcome and every state can be saved.
+    for (const pace of [3, 5, 7, 11]) {
+      let s: GameState = state;
+      for (let i = 0; i < 150; i++) {
+        const acts = legalActions(s);
+        if (!acts.length) break;
+        const a = acts[(i * 7 + pace * 3) % acts.length]!;
+        if (s.phase === 'play') { forecast(s, a); aroundYou(s, true); for (const e of s.enemies) readEnemy(s, e); }
+        const said = previewAction(s, a);
+        const r = step(s, a);
+        expect(r.ok, JSON.stringify(a)).toBe(true);
+        expect(said.damage).toBe(r.events.reduce((n, e) => n + (e.type === 'playerHurt' ? e.amount : 0), 0));
+        narrate(s, r.events, r.state);
+        s = r.state;
+        expect(validState(s)).toBe(true);
+      }
+    }
+    // Said once, and the vigil it was begun at stays with it.
+    const again = new Session(store);
+    expect(again.notice).toBe('This page may not save anything here. You can play, but nothing is kept when it closes.');
+    expect(again.run!.state).toEqual(state);
+    expect(again.finish(true).record.vigil).toBe(vigil);
+  });
+  test('a second boon that was on offer is a gift: it shows no price, and takes none', () => {
+    const old = oldSaves['a second boon on offer'];
+    expect(old.state.offers.every((o) => o.cost > 0)).toBe(true);
+    const store = memoryStore();
+    store.set(RUN_KEY, JSON.stringify(old));
+    const { state } = new Session(store).run!;
+    expect(state.offers.map((o) => o.cost)).toEqual(old.state.offers.map(() => 0));
+    const next = step(state, { type: 'choose', index: 0 });
+    expect(next.ok).toBe(true);
+    expect(next.state.phase).not.toBe('boon');
+    expect(next.state.player.ash).toBe(old.state.player.ash);
+  });
+  test('a station was never written to the disk: such a file is set aside, and that is said', () => {
+    const store = memoryStore();
+    store.set(RUN_KEY, JSON.stringify({ ...oldSaves['the Sexton, hurt'], kind: 'station', state: { ...oldSaves['the Sexton, hurt'].state, station: 15 } }));
+    const session = new Session(store);
+    expect(session.run).toBeNull();
+    expect(session.notice).toMatch(/could not be read and has been set aside/);
+    expect(store.get(`${RUN_KEY}.unreadable`)).not.toBeNull();
   });
 });
 
@@ -548,8 +748,8 @@ describe('words for a crowd', () => {
   test('of more kinds only the two most pressing are named, and none is lost from the count', () => {
     const s = crowd(['husk', 'wraith', 'cantor', 'brute', 'lurcher', 'husk']);
     expect(free(s)).toBe('2 husks, the wraith and 3 more are free to act.');
-    s.enemies[4]!.windup = { tiles: [{ x: 9, y: 9 }], damage: 1 };
-    expect(free(s)).toMatch(/^The lurcher, 2 husks and 3 more/);
+    const raised = { ...s, enemies: s.enemies.map((e, i) => (i === 4 ? { ...e, windup: { tiles: [{ x: 9, y: 9 }], damage: 1 } } : e)) };
+    expect(free(raised)).toMatch(/^The lurcher, 2 husks and 3 more/);
   });
   test('the Twins are one name', () => {
     expect(free(crowd(['saintB', 'saintA']))).toBe('The Twin Saints are free to act.');
@@ -626,5 +826,67 @@ describe('pace: detail follows what the device can do', () => {
     expect(drawn(interval({ ...m, quiet: 5000 }), 60)).toBe(30);
     expect(drawn(interval({ ...m, quiet: 60_000 }), 60)).toBeLessThanOrEqual(17);
     expect(drawn(interval({ ...m, covered: true, picture: true }), 60)).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('rules that came with round 3 of the simulation', () => {
+  test('records of stations that are gone are kept, count for nothing and harm nothing', () => {
+    const old = readProfile({ ...defaultProfile(), version: 2, stations: { 0: 3, 15: 9, 20: 7 } });
+    expect(old.stations).toMatchObject({ 'three-and-a-moon': 9, 'stepping-stones': 7 });
+    const ids = STATIONS.map((_, i) => stationId(i));
+    for (const gone of ['three-and-a-moon', 'stepping-stones']) expect(ids).not.toContain(gone);
+    expect(DEEDS.find((d) => d.id === 'rounds')!.progress!(old)).toEqual([1, STATIONS.length]);
+    const all = { ...old, stations: Object.fromEntries(ids.filter((id) => id !== 'the-long-slide').map((id) => [id, 5])) };
+    expect(DEEDS.find((d) => d.id === 'rounds')!.progress!({ ...all, stations: { ...old.stations, ...all.stations } })).toEqual([STATIONS.length, STATIONS.length]);
+  });
+  test('every station has a name that lasts and knows its way out', () => {
+    expect(new Set(STATIONS.map((x) => x.id)).size).toBe(STATIONS.length);
+    for (const [i, x] of STATIONS.entries()) {
+      const first = newStation(i).state;
+      expect(wayOut(i, [], first), x.id).toEqual({ back: 0, action: x.solution[0] });
+    }
+  });
+  test('a creature that no light holds says so, and a late bell is announced', () => {
+    const s = scene(`
+      #########
+      #@..h...#
+      #.......#
+      #########`, { dir: E });
+    const awake: GameState = { ...s, enemies: s.enemies.map((e) => ({ ...e, data: { ...e.data, loose: 2 } })) };
+    expect(readEnemy(s, s.enemies[0]!)).toMatchObject({ traits: [] });
+    expect(readEnemy(awake, awake.enemies[0]!).traits).toEqual(['Awake: no light holds it']);
+    expect(readEnemy(awake, awake.enemies[0]!).state).toMatch(/^Flesh.*free to act/);
+    const late = (gatherings: number): GameState => ({ ...s, floor: { ...s.floor, gatherings, gatherIn: 4 } });
+    expect(aroundYou(late(0), true) ?? '').not.toMatch(/bell/);
+    expect(aroundYou(late(8), true)).toMatch(/At the next bell no light holds for a turn/);
+  });
+});
+
+describe('a finger on the board', () => {
+  const setUp = (): { send: (type: string, timeStamp: number) => void; did: string[] } => {
+    const on = new Map<string, (e: unknown) => void>();
+    const board = { addEventListener: (type: string, f: (e: unknown) => void) => on.set(type, f), setPointerCapture: () => undefined };
+    const did: string[] = [];
+    const host: PointerHost = { tileAt: () => ({ x: 1, y: 1 }), click: () => did.push('click'), tap: () => did.push('tap'), hold: () => did.push('hold'), pointAt: () => undefined };
+    listenToPointer(board as unknown as HTMLElement, host);
+    return { did, send: (type, timeStamp) => on.get(type)!({ isPrimary: true, pointerType: 'touch', pointerId: 1, clientX: 5, clientY: 5, timeStamp }) };
+  };
+  beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('window', { setTimeout }); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  test('that rests looks, and does not also act when it is lifted', () => {
+    const { send, did } = setUp();
+    send('pointerdown', 0);
+    vi.advanceTimersByTime(600);
+    send('pointerup', 600);
+    expect(did).toEqual(['hold']);
+  });
+
+  test('that tapped still acts when a busy page hears of the lifting too late', () => {
+    const { send, did } = setUp();
+    send('pointerdown', 0);
+    vi.advanceTimersByTime(900);
+    send('pointerup', 80);
+    expect(did.at(-1)).toBe('tap');
   });
 });

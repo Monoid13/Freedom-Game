@@ -1,20 +1,23 @@
 /** The canvas behind everything: which scene is drawn on it, at what size and detail, and how often. */
-import { createRenderer, createTitleScene, type Overlay, type Renderer, type TitleScene } from '../render/index';
-import type { GameEvent, GameState, Vec } from '../core/index';
+import { createRenderer, createTitleScene, looksSlow, type Overlay, type Renderer, type TitleScene } from '../render/index';
+import { newRun, type GameEvent, type GameState, type Vec } from '../core/index';
 import { due, FULL, Governor, interval, ladder, type Detail } from './pace';
 import type { Settings } from './profile';
 
 /** Scenes paint themselves over their first frames and then fade in. */
-const FADE_MS = 2200;
-const FADE_FRAMES = 45;
+const FADE_MS = 1300;
+const FADE_FRAMES = 8;
 
 type Picture = 'title' | 'dawn' | 'dusk';
 
 export class Stage {
   private canvas: HTMLCanvasElement | null = null;
+  private lost = false;
   private board: Renderer | null = null;
   /** A full picture instead of the board: the title or one of the endings. */
   private picture: { kind: Picture; scene: TitleScene | null } | null = null;
+  /** A board made ready behind the title, on a canvas that is not on the page. Null once it was used or could not be made. */
+  private spare: { canvas: HTMLCanvasElement; board: Renderer } | null | undefined;
   /** Finds the detail this device can draw in time. */
   private levels = ladder(window.devicePixelRatio);
   private governor = new Governor(this.levels.length - 1);
@@ -41,8 +44,15 @@ export class Stage {
 
   showBoard(state: GameState | null): void {
     if (!this.board) {
+      const { spare } = this;
+      this.spare = undefined;
       this.clear();
-      this.board = this.make((c) => createRenderer(c, { reducedMotion: this.reduced, quality: this.detail.quality }));
+      // A device that was too slow for the title need not find that out again on the first floor.
+      if (looksSlow()) this.governor.level = Math.max(this.governor.level, this.levels.findIndex((l) => l.quality === 'low'));
+      if (spare) {
+        this.board = spare.board;
+        this.place(spare.canvas);
+      } else this.board = this.make((c) => createRenderer(c, { reducedMotion: this.reduced, quality: this.detail.quality }));
       this.applySettings();
       if (state) this.board?.reset(state);
     }
@@ -50,7 +60,7 @@ export class Stage {
   }
 
   showTitle(): void { this.show('title'); }
-  showEnding(kind: 'dawn' | 'dusk'): void { this.show(kind); }
+  showEnding(kind: 'dawn' | 'dusk'): void { this.dropSpare(); this.show(kind); }
 
   private show(kind: Picture): void {
     if (this.picture?.kind !== kind) {
@@ -70,16 +80,46 @@ export class Stage {
     this.cool();
   }
 
+  /**
+   * The first floor takes long to paint and its programs to compile. While the title is looked at there is time for it.
+   * It is only ever a gain: whatever goes wrong here, the board is made as usual when it is needed.
+   */
+  private prepare(): void {
+    this.spare = null;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'scene';
+    canvas.setAttribute('aria-hidden', 'true');
+    if (looksSlow()) this.governor.level = Math.max(this.governor.level, this.levels.findIndex((l) => l.quality === 'low'));
+    try {
+      const board = createRenderer(canvas, { reducedMotion: this.reduced, quality: this.detail.quality });
+      canvas.addEventListener('webglcontextlost', () => { if (this.spare?.canvas === canvas) this.dropSpare(); });
+      board.setOptions({ highContrast: this.settings().contrast });
+      board.resize(window.innerWidth, window.innerHeight, this.detail.dpr);
+      board.reset(newRun({ seed: 'ahead', lantern: 'hooded' }).state);
+      this.spare = { canvas, board };
+    } catch { /* one context is enough to play */ }
+  }
+  private dropSpare(): void {
+    this.spare?.board.dispose();
+    this.spare = null;
+  }
+
   private make<T>(create: (canvas: HTMLCanvasElement) => T): T | null {
     const c = document.createElement('canvas');
     c.className = 'scene';
     c.setAttribute('aria-hidden', 'true');
-    this.canvas = c;
-    this.root.prepend(c);
+    this.place(c);
     try { return create(c); } catch (e) {
       this.failed(e instanceof Error ? e.message : String(e));
       return null;
     }
+  }
+  private place(c: HTMLCanvasElement): void {
+    this.canvas = c;
+    this.lost = false;
+    c.addEventListener('webglcontextlost', () => { if (this.canvas === c) this.lost = true; });
+    c.addEventListener('webglcontextrestored', () => { if (this.canvas === c) this.lost = false; });
+    this.root.prepend(c);
   }
 
   // ------------------------------------------------------------ the board
@@ -91,7 +131,8 @@ export class Stage {
   stir(): void { this.quiet = 0; }
   apply(state: GameState, events: GameEvent[]): void { this.stir(); this.board?.apply(state, events); }
   overlay(o: Overlay | null): void { this.stir(); this.board?.setOverlay(o); }
-  get busy(): boolean { return this.board?.busy() ?? false; }
+  /** While the browser has taken the picture away nothing moves, and nothing may wait for it to finish moving. */
+  get busy(): boolean { return !this.lost && (this.board?.busy() ?? false); }
   tileAt(x: number, y: number): Vec | null { return this.board?.screenToTile(x, y) ?? null; }
   whereIs(v: Vec): { x: number; y: number; size: number } | null { return this.board?.tileToScreen(v) ?? null; }
 
@@ -124,7 +165,9 @@ export class Stage {
     el.classList.toggle('contrast', s.contrast);
     el.classList.toggle('still', this.reduced);
     el.style.setProperty('--scale', String(s.textScale));
-    this.board?.setOptions({ reducedMotion: this.reduced, highContrast: s.contrast, quality: this.detail.quality });
+    const how = { reducedMotion: this.reduced, highContrast: s.contrast, quality: this.detail.quality };
+    this.board?.setOptions(how);
+    this.spare?.board.setOptions(how);
     this.layout();
   }
 
@@ -159,10 +202,19 @@ export class Stage {
   draw(now: number, covered: boolean): void {
     const gap = Math.min(100, Math.max(0, now - this.seen));
     this.seen = now;
-    this.warm += gap;
-    this.warmFrames++;
+    // A scene keeps its canvas hidden until its first picture is finished, however long that takes, and only then fades in.
+    if (this.lost || this.canvas?.style.visibility !== 'hidden') {
+      this.warm += gap;
+      this.warmFrames++;
+    }
     this.quiet += gap;
     const { fresh, busy } = this;
+    if (covered && this.picture?.kind === 'title' && !fresh && this.spare === undefined) this.prepare();
+    if (this.spare && this.spare.board.progress() !== 'shown') {
+      this.spare.board.frame(now);
+      // The title rests while the driver compiles: both at once would hold up the page.
+      if (this.spare?.board.progress() === 'waiting') return;
+    }
     const since = now - this.drawn;
     const rest = interval({ busy: fresh || busy, covered, picture: !!this.picture, reduced: this.reduced, quiet: this.quiet });
     if (!due(since, rest)) return;
