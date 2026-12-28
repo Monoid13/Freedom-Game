@@ -109,8 +109,8 @@ export const VIGILS: VigilInfo[] = [
 
 /** Index = floor.index - 1 in a tutorial run. */
 export const TUTORIAL: TutorialInfo[] = [
-  { title: 'Light holds them', text: 'What your lantern lights turns to stone. You face the way you move.', goal: 'Hold the husk in your light, step into the alcove, and light the brazier.' },
-  { title: 'Darkness ends them', text: 'Your blade cannot cut stone. Turn away or close the shutter; when it comes to you in the dark, step into it.', goal: 'Kill the husk that bars the way.' },
+  { title: 'Light holds them', text: 'What your lantern lights turns to stone. You face the way you move.', goal: 'Walk towards the husk to hold it in your light. Step up into the alcove, walk into the brazier, and take the stair.' },
+  { title: 'Darkness ends them', text: 'Your blade cannot cut stone. Turn away or close the shutter; when it comes to you in the dark, step into it.', goal: 'Kill the husk that bars the way, light the brazier, then go back to the stair.' },
   { title: 'Stone can be moved', text: 'Moonlight never lets this one go, so no blade will ever hurt it. Walk into stone to shove it: it slides until something stops it.', goal: 'Shove the husk into the pit.' },
   { title: 'Bodies cast shadows', text: 'Stone blocks light. Whatever stands in its shadow is flesh again.', goal: 'Shove the first husk between the moonlight and the second, then strike the second in its shadow.' },
   { title: 'Read the raised attack', text: 'A creature marks the tiles it will strike one turn before it strikes them. Be elsewhere. Lit braziers are safe ground.', goal: 'Light every brazier and take the stair.' },
