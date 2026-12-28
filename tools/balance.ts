@@ -41,6 +41,7 @@ async function main(): Promise<void> {
   };
   const finish = (): void => {
     if (file) writeFileSync(file, JSON.stringify(logs));
+    console.log(`seed prefix ${JSON.stringify(seed)}, lanterns ${lanterns.join(', ')}, requested per lantern: naive ${naive}, learner ${learner}, lookahead ${runs}`);
     console.log(`vigil ${vigil}, lookahead depth ${search.depth} width ${search.width}, ${logs.length} of ${total} runs in ${Math.round((Date.now() - t0) / 1000)} s`);
     for (const bot of ['naive', 'learner', 'lookahead'] as const) report(bot, logs.filter((l) => l.bot === bot));
   };
