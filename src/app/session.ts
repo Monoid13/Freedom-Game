@@ -84,7 +84,11 @@ export class Session {
       enemies: s.enemies.map((e) => e.kind), relics: [...s.player.relics, ...offered('relic')],
       tools: [...s.player.tools.map((t) => t.id), ...offered('tool')],
     });
-    if (JSON.stringify([next.seenEnemies, next.seenRelics, next.seenTools]) !== JSON.stringify([this.profile.seenEnemies, this.profile.seenRelics, this.profile.seenTools])) this.profile = next;
+    if (JSON.stringify([next.seenEnemies, next.seenRelics, next.seenTools]) !== JSON.stringify([this.profile.seenEnemies, this.profile.seenRelics, this.profile.seenTools])) {
+      const met = next.seenEnemies.filter((id) => !this.profile.seenEnemies.includes(id));
+      if (this.run && met.length && !this.aside) this.run = { ...this.run, met: [...new Set([...this.run.met, ...met])] };
+      this.profile = next;
+    }
   }
 
   // ------------------------------------------------------------ descents
@@ -95,11 +99,11 @@ export class Session {
     const locked = kind === 'normal' || kind === 'seeded' ? lockedIds(this.profile) : [];
     const { state, events } = newRun({ seed, lantern, vigil, tutorial, locked });
     if (tutorial) this.park();
-    this.run = { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind, day, state, floorLog: newFloorLog(state), inscriptions: [], log: [], trail: null };
+    this.run = { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind, day, state, floorLog: newFloorLog(state), inscriptions: [], met: [], deepest: this.profile.totals.deepest, log: [], trail: null };
     if (kind === 'normal' || kind === 'seeded') { this.lastLantern = lantern; this.lastVigil = vigil; }
+    this.meet(state);
     this.save({ tutorialAsked: true });
     this.persist();
-    this.meet(state);
     return events;
   }
 
@@ -118,7 +122,7 @@ export class Session {
     if (this.trying.station !== index) this.trying = { station: index, actions: 0, since: performance.now(), helped: false };
     this.park();
     this.past = [];
-    this.run = { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'station', day: null, state, floorLog: newFloorLog(state), inscriptions: [], log: [], trail: null };
+    this.run = { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'station', day: null, state, floorLog: newFloorLog(state), inscriptions: [], met: [], deepest: this.profile.totals.deepest, log: [], trail: null };
     return events;
   }
 

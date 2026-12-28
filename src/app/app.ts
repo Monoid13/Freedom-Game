@@ -27,6 +27,9 @@ const IN_RUN: readonly Screen[] = ['play', 'boon', 'path', 'shrine', 'summary', 
 /** A page inside another page may be forbidden to look for gamepads. */
 function gamepads(): readonly (Gamepad | null)[] { try { return navigator.getGamepads?.() ?? []; } catch { return []; } }
 
+/** A press this soon after the last screen appeared was still meant for the board. */
+const SETTLE_MS = 500;
+
 export class App {
   private session = new Session(openStore(() => window.localStorage));
   private stack: Stack = ['title'];
@@ -324,9 +327,16 @@ export class App {
   }
 
   private summary({ run, record, deeds, vigilOpened }: Outcome): HTMLElement {
+    const shown = performance.now();
     return views.summaryView({
       record, state: run.state, deeds, toTry: toTry(this.session.profile, this.session.profile.totals.runs), day: run.day, vigilOpened, line: deathLine(record.killedBy, hash(record.seed) + record.turns),
-      again: () => { if (run.kind === 'daily') { this.go('title'); this.fromTitle('daily'); } else this.chooseLantern(); },
+      met: run.met, deepest: run.deepest,
+      // The same lantern and vigil, one press away. Not for a press that was still meant for the board.
+      again: () => {
+        if (this.inputAt < shown + SETTLE_MS) return;
+        if (run.kind === 'daily') { this.go('title'); this.fromTitle('daily'); } else this.begin('normal', record.lantern, Math.min(record.vigil, topVigil(this.session.profile)), randomSeed(Math.random));
+      },
+      lantern: run.kind === 'daily' ? null : () => this.chooseLantern(),
       title: () => this.go('title'),
       replay: run.state.phase === 'dead' && run.trail?.actions.length ? () => this.lookBack() : null,
       share: async (text) => { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } },

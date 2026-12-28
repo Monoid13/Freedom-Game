@@ -11,6 +11,7 @@ export const STRATA: Record<Stratum, { name: string; epigraph: string }> = {
 export interface Inscription { id: string; stratum: Stratum; text: string; where: string; from?: number }
 
 export const INSCRIPTIONS: readonly Inscription[] = [
+  { id: 's0', stratum: 'cloister', from: 2, text: 'How to pick up a shadow. Shut the lamp. Stand where it lies. Then do nothing at all, until it gets up with you.', where: 'A child\u2019s hand, very neat, by the kitchen door' },
   { id: 'c0', stratum: 'cloister', from: 3, text: 'The old sexton died at night, with the lamps shut. Something was left lying on the stones, like a coat. The novice held up a candle to see what it was, and then it was nothing.', where: 'Chalk, on the stair above the garden' },
   { id: 'c1', stratum: 'cloister', text: 'Fill the lamp at four. Trim it at five. Light it at six. At seven, do not look up.', where: 'Rule of the lamplighters, painted by the stair' },
   { id: 'c2', stratum: 'cloister', text: 'To the masons, for moving one figure from the nave to the yard: nine pence. To the masons, next morning, for the same figure: nine pence.', where: 'Account book, nailed to a door' },
@@ -18,7 +19,7 @@ export const INSCRIPTIONS: readonly Inscription[] = [
   { id: 'c4', stratum: 'cloister', text: 'Candles do not keep them out. Candles keep them where they are. Please teach the novices the difference.', where: 'Notice in the vestry' },
   { id: 'c5', stratum: 'cloister', text: 'The sexton has asked for a second spade. He says the first one is being used.', where: 'Account book, in a different hand' },
   { id: 'c6', stratum: 'cloister', text: 'I have turned my back on it four times and counted its steps each time. It is always nearer than the number.', where: 'Charcoal, low on the wall' },
-  { id: 's0', stratum: 'cistern', from: 6, text: 'How to pick up a shadow. Shut the lamp. Stand where it lies. Then do nothing at all, until it gets up with you.', where: 'A child\u2019s hand, very neat, under the pencil marks' },
+  { id: 's7', stratum: 'cistern', from: 6, text: 'The sun will not lie down for strangers. It knew the one who dug, and it knew the sisters. Somebody would have to bring them, and they would have to be dead. They weigh nothing.', where: 'Slate, propped where the last lamplighter slept' },
   { id: 's1', stratum: 'cistern', text: 'The water came up through the floor on a clear day. It was as warm as a bath, and it was orange.', where: 'Scratched along the high-water mark' },
   { id: 's2', stratum: 'cistern', text: 'We let down a lamp on a chain to learn the depth. The chain came back. The lamp is still burning. We can see it from here.', where: 'Cut into the well-head' },
   { id: 's3', stratum: 'cistern', text: 'The twins were cut from one block. Neither has forgiven the other the missing half.', where: 'Mason\u2019s note, under a plinth' },
@@ -29,16 +30,19 @@ export const INSCRIPTIONS: readonly Inscription[] = [
   { id: 'u2', stratum: 'undersun', text: 'The first evening it did not set, people danced. By the fourth they had nailed blankets over the windows.', where: 'Parish record' },
   { id: 'u3', stratum: 'undersun', text: 'They came out from under things: beds, eaves, cupped hands. We had left the night nowhere else to be.', where: 'Parish record, unsigned' },
   { id: 'u4', stratum: 'undersun', text: 'It is not angry. It is tired, the way a child is tired, and it is the size of a county.', where: 'Gouged into bone' },
-  { id: 'u5', stratum: 'undersun', from: 11, text: 'Nothing can set while it is being watched. Come alone and you will win what we won: a very long afternoon. Come with the one who dug and the one who sang, and when the fires go out, sit with it.', where: 'Engraved on a link of the chain' },
+  { id: 'u5', stratum: 'undersun', from: 11, text: 'Nothing can set while it is being watched. Come alone and you will win what we won: a very long afternoon. Come with the one who dug and with the last of the sisters, and when the fires go out, sit with it.', where: 'Engraved on a link of the chain' },
 ];
 
-/** The next inscription to show: unread ones first, and the one that points at the other ending when it matters. */
+/**
+ * The next inscription to show. Those that point at the other ending come where they are needed, once; then whatever has
+ * not been read; and only when everything has been read do they come again.
+ */
 export function nextInscription(stratum: Stratum, floor: number, shown: readonly string[], read: readonly string[], pick: number): Inscription | null {
   const fit = INSCRIPTIONS.filter((i) => i.stratum === stratum && floor >= (i.from ?? 0) && !shown.includes(i.id));
-  const special = fit.find((i) => i.from !== undefined);
-  if (special) return special;
   const fresh = fit.filter((i) => !read.includes(i.id));
   const pool = fresh.length ? fresh : fit;
+  const special = pool.find((i) => i.from !== undefined);
+  if (special) return special;
   return pool.length ? pool[pick % pool.length]! : null;
 }
 
@@ -65,7 +69,7 @@ export const LAST_SHADE = { title: 'The fires go out', text: 'It has stopped bur
 export const BOSS_LINES: Partial<Record<EnemyKind, { arrive: string; fall: string }>> = {
   sexton: { arrive: 'He has dug a place for everyone in the parish, and he sends them up one at a time. He will not lift the spade himself until something hurts him.', fall: 'The spade stands up by itself for a moment.' },
   saintA: { arrive: 'One of them is looking at you. Worry about the other.', fall: 'Neither of them is looking now. They have never been so alike.' },
-  drownedSun: { arrive: 'It fills the crypt from wall to wall. It has been kept awake for three hundred years.', fall: '' },
+  drownedSun: { arrive: 'It fills the crypt from wall to wall. In all that time nobody has let it close its eye.', fall: '' },
 };
 
 const DEATHS: Record<string, readonly string[]> = {
@@ -88,6 +92,23 @@ export function deathLine(killer: string | null, pick: number): string {
   return lines[pick % lines.length]!;
 }
 
+/** What to do about it next time. One sentence or two, and only what the rules bear out. */
+const COUNSEL: Record<string, string> = {
+  husk: 'It raises its attack beside you and strikes a turn later. Strike it then, or step away.',
+  lurcher: 'It moves two tiles at a time, and its blow also reaches the tile behind you. Step aside, not back.',
+  moth: 'Close the shutter when it comes near. In the dark it rests, and one blow kills it.',
+  cantor: 'It sings along a whole row or column. Leave the line, or keep a creature between you.',
+  brute: 'Step aside when it swings. It needs a turn to lift the bell again: strike then, in the dark.',
+  eclipse: 'Your lamp is no help beside it. It moves only every other turn: strike on the turn it rests.',
+  wraith: 'Walls do not stop it, light does. Keep it in front of you.',
+  sexton: 'He cannot reach further than the three tiles before him. Wound him, step away, and let him come.',
+  saintA: 'Your light holds only the nearer sister. Her lance reaches three tiles in a line: stand beside the line.',
+  saintB: 'Your light holds only the nearer sister. The censer reaches every tile around her: keep two steps away.',
+  drownedSun: 'It burns rows and columns, then diagonals, and marks them first. At high tide your light frees it.',
+  other: 'A closed shutter makes the bell count two a turn. Light the braziers, go down, and leave the rest standing.',
+};
+export const counsel = (killer: string | null): string | null => COUNSEL[killer ?? 'other'] ?? null;
+
 export const ENDINGS = {
   dawn: {
     title: 'A Long Afternoon',
@@ -96,7 +117,7 @@ export const ENDINGS = {
       'Everything you turned your back on is standing where the light found it. There are a great many statues. People come out to lean on them and talk about the weather.',
       'You fill the lamp at four. You trim it at five. At seven you look up, and it has not moved.',
     ],
-    note: 'There is another way to end this. The first hint is chalked on the stair above the Sexton\u2019s garden.',
+    note: 'There is another way to end this. The carvings kept in your codex say how.',
   },
   dusk: {
     title: 'Evening',

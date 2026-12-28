@@ -37,7 +37,7 @@ export const DEEDS: readonly Deed[] = [
   { id: 'untouched', name: 'Untouched', how: 'Leave floor 3 or any deeper floor without losing a heart on it.', gives: 'Relics for the patient', opens: ['dripping_candle', 'paper_shroud', 'lens'], progress: feat('untouched') },
   { id: 'farside', name: 'Bad Company', how: 'Reach floor 9.', gives: 'Cursed relics, which take as well as give', opens: ['glass_heart', 'blind_saint', 'crow_tithe'], progress: (p) => [p.totals.deepest, 9] },
   { id: 'dawn', name: 'A Long Afternoon', how: 'Kill the Drowned Sun on floor 12.', gives: 'An ending', progress: feat('dawn') },
-  { id: 'dusk', name: 'Evening', how: 'Let the sun set. The inscriptions on the way down say how.', gives: 'The other ending', progress: feat('dusk') },
+  { id: 'dusk', name: 'Evening', how: 'Let the sun set. The carvings on the way down say how.', gives: 'The other ending', progress: feat('dusk') },
   { id: 'quarrel', name: 'Somebody Else\u2019s Quarrel', how: 'Let one creature\u2019s blow kill another.', progress: feat('quarrel'), ...LETTER('quarrel') },
   { id: 'softly', name: 'Walk Softly', how: 'Finish floor 3 or any deeper floor without killing anything.', progress: feat('softly'), ...LETTER('softly') },
   { id: 'clean', name: 'A Clean Blade', how: 'Finish floor 3 or any deeper floor with 3 kills or more, none of them by your blade.', progress: feat('clean'), ...LETTER('clean') },

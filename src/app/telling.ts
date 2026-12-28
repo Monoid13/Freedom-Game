@@ -151,7 +151,7 @@ export function woundLine(events: readonly GameEvent[]): string | null {
 }
 const wounders = (events: readonly GameEvent[]): string[] =>
   [...new Set(events.flatMap((e) => (e.type === 'playerHurt' && e.amount > 0 ? [e.by === 'other' ? 'the Gathering' : e.by === 'pit' ? 'the pit' : nameOf(e.by)] : [])))];
-const listed = (names: readonly string[]): string => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+export const listed = (names: readonly string[]): string => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 export interface Reading { name: string; state: string; does: string; next: string; hp: string; traits: string[] }
 

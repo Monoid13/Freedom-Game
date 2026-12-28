@@ -1719,6 +1719,60 @@ test('damaged saves are explained, set aside and survived', 25, async () => {
   await blocked.done();
 });
 
+for (const view of [VIEWPORTS[4], VIEWPORTS[2]]) test(`the end at ${view.name}: what killed, what was new and what to try stand there without scrolling, and one press goes down again`, 25, async () => {
+  const t = await visit(view);
+  const whole = async (where, ...parts) => {
+    const cut = await t.page.evaluate((list) => {
+      const body = document.querySelector('.summary .sheet-body');
+      const row = document.querySelector('.summary .row').getBoundingClientRect();
+      const { top } = body.getBoundingClientRect();
+      return list.filter((q) => { const r = document.querySelector(`.summary ${q}`)?.getBoundingClientRect(); return !r || r.top < top - 1 || r.bottom > (q.startsWith('.btn') ? innerHeight : row.top + 4); });
+    }, parts);
+    equal(cut, [], `${where}: cannot be seen without scrolling`);
+  };
+  // The first death: everything is new, and the next deed is far.
+  await descend(t, 'e2e first end');
+  await edit(t, `const p = s.player; p.hp = 1; p.relics = ['pike', 'lever', 'afterglow', 'backdraft', 'held_breath'];
+    s.floor.index = 3; s.stats.turns = 214; s.stats.kills = 17;
+    s.enemies = [{ id: s.nextId++, kind: 'saintB', x: p.x + 1, y: p.y, hp: 1, maxHp: 1, dir: 0, data: {}, windup: { tiles: [{ x: p.x, y: p.y }], damage: 1 } }]; p.shutterOpen = false; s.floor.lights = [];`);
+  await t.page.evaluate(() => { const run = JSON.parse(localStorage['vesperstone.run']); run.met = ['husk', 'lurcher', 'cantor', 'saintB']; run.deepest = 2; localStorage['vesperstone.run'] = JSON.stringify(run); });
+  await reload(t);
+  await resume(t);
+  const { player } = await t.state();
+  await t.press('Space');
+  await t.page.locator('.fc-hint', { hasText: 'This costs your last heart' }).waitFor();
+  await t.press('Space');
+  await t.on('summary');
+  await t.shot('end-death');
+  await whole('death', '.fate', '.counsel', '.unlocked', '.to-try', '.btn.primary');
+  assert(/Next time/.test(await t.page.locator('.counsel').innerText()), 'it says what to do');
+  assert(/deepest floor yet/.test(await t.page.locator('.unlocked').innerText()), 'and what was new');
+  await t.page.waitForTimeout(600);
+  await t.press('Enter');
+  await t.on('play');
+  const again = await t.state();
+  equal([again.floor.index, again.player.lantern, again.player.relics, again.vigil], [1, player.lantern, [], 0], 'one press, and a new descent has begun');
+  assert(again.seed !== 'e2e first end', 'in other rooms');
+  for (const ending of ['dawn', 'dusk']) {
+    await edit(t, `s.phase = 'won'; s.enemies = []; s.floor.index = 12; s.stats.turns = 1480; s.stats.kills = 90; s.ending = '${ending}';`);
+    await t.page.evaluate(() => {
+      const p = JSON.parse(localStorage['vesperstone.profile']);
+      p.told = ['descent', 'lamplighter', 'sexton', 'drop', 'waterline', 'pair', 'untouched', 'farside', 'dusk'];
+      localStorage['vesperstone.profile'] = JSON.stringify(p);
+      const run = JSON.parse(localStorage['vesperstone.run']); run.met = ['drownedSun']; run.deepest = 11; localStorage['vesperstone.run'] = JSON.stringify(run);
+    });
+    await reload(t);
+    await resume(t, 'summary');
+    await t.page.waitForTimeout(600);
+    await t.shot(`end-${ending}`);
+    await whole(ending, '.ending', '.fate', '.unlocked', '.btn.primary');
+    if (ending === 'dawn') await whole(ending, '.to-try');
+    await t.press('Enter');
+    await t.on('play');
+  }
+  await t.done();
+});
+
 test('a descent begun under the rules of before is taken up, and what has changed is said', 20, async () => {
   const saves = JSON.parse(readFileSync(new URL('../unit/fixtures/old-saves.json', import.meta.url), 'utf8'));
   const t = await visit(VIEWPORTS[4]);

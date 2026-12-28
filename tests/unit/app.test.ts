@@ -137,7 +137,7 @@ describe('profile', () => {
 });
 
 describe('run save', () => {
-  const run = (state: GameState): Run => ({ version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state, floorLog: { damage: 1, kills: 2, blade: 0, opened: true }, inscriptions: ['1:c1'], log: ['x'], trail: null });
+  const run = (state: GameState): Run => ({ version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state, floorLog: { damage: 1, kills: 2, blade: 0, opened: true }, inscriptions: ['1:c1'], met: [], deepest: null, log: ['x'], trail: null });
   const probe = (s: GameState): void => void previewAction(s, { type: 'wait' });
   test('every state of a run is accepted and comes back identical', () => {
     for (const seed of Array.from({ length: 12 }, (_, i) => `s${i}`)) {
@@ -665,10 +665,10 @@ describe('looking back', () => {
       expect(seen.map((f) => f.state).slice(1)).toEqual(passed.slice(passed.length - trail!.actions.length));
       expect(seen.at(-1)).toMatchObject({ said: null });
       const store = memoryStore();
-      saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: s, floorLog: newFloorLog(s), inscriptions: [], log: [], trail });
+      saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: s, floorLog: newFloorLog(s), inscriptions: [], met: [], deepest: null, log: [], trail });
       expect(loadRun(store, () => undefined).run?.trail).toEqual(trail);
       // A trail that leads elsewhere is dropped, the descent is kept.
-      saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: { ...s, player: { ...s.player, ash: 77 } }, floorLog: newFloorLog(s), inscriptions: [], log: [], trail });
+      saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: { ...s, player: { ...s.player, ash: 77 } }, floorLog: newFloorLog(s), inscriptions: [], met: [], deepest: null, log: [], trail });
       expect(loadRun(store, () => undefined).run).toMatchObject({ trail: null });
       if (s.phase === 'dead') { deaths++; expect(seen.at(-2)!.said!.fatal).toBe(true); }
     }

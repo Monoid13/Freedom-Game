@@ -195,8 +195,8 @@ export class Play {
     const log = newFloor && !again ? [] : [...run.log, ...lines].slice(-40);
     session.remember(before);
     session.run = { ...run, state, floorLog, log, trail: session.aside ? null : extend(run.trail, before, action, state) };
-    session.persist();
     session.meet(state);
+    session.persist();
     session.save();
     this.audio.onEvents(events, state);
     if (newFloor) {

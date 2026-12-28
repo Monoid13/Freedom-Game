@@ -6,11 +6,11 @@ import { DEEDS, deedFor, hasLantern, isDone, lockedIds, topVigil, type Deed } fr
 import { LANTERN_IDS, type Profile, type RunKind, type RunRecord, type Settings } from '../app/profile';
 import { helpExists, stationId } from '../app/stations';
 import { offlineReady } from '../app/offline';
-import { cap, nameOf, plural } from '../app/telling';
+import { cap, listed, nameOf, plural } from '../app/telling';
 import { bind, canBind, capOf, COMMAND_IDS, COMMANDS, keyFor, type CommandId, type KeyChoice } from '../app/input';
 import { fill, h, setText } from './dom';
 import { hasIcon, icon, rule } from './icons';
-import { ENDINGS, INSCRIPTIONS, PREMISE, RULES, STRATA, type Inscription } from './story';
+import { counsel, ENDINGS, INSCRIPTIONS, PREMISE, RULES, STRATA, type Inscription } from './story';
 
 const button = (label: string, onclick: () => void, cls = '', sub?: string): HTMLButtonElement =>
   h('button', { type: 'button', class: `btn ${cls}`.trim(), onclick }, h('span', {}, label), sub ? h('small', {}, sub) : null);
@@ -434,7 +434,11 @@ export function summaryView(o: {
   record: RunRecord; state: GameState; line: string; deeds: Deed[]; day: string | null; vigilOpened: number | null;
   /** A deed worth trying next. */
   toTry: Deed | null;
+  /** Creatures met for the first time, and the deepest floor before this descent. */
+  met: readonly string[]; deepest: number | null;
   again: () => void; title: () => void;
+  /** Null for the daily descent, which has its own lantern. */
+  lantern: (() => void) | null;
   /** Null when there is nothing to look back at. */
   replay: (() => void) | null; share: (text: string) => Promise<boolean>;
 }): HTMLElement {
@@ -450,17 +454,24 @@ export function summaryView(o: {
       if (!ok) { box.value = text; box.hidden = false; box.focus(); box.select(); }
     });
   });
+  const next = r.won || r.left ? null : counsel(r.killedBy);
+  // Whoever has reached the end knows how deep it was.
+  const news = r.won ? [] : [
+    o.met.length ? `Met for the first time: ${listed(o.met.map((k) => nameOf(k)))}.` : '',
+    o.deepest !== null && r.floor > o.deepest && r.floor > 1 ? (o.deepest ? `Your deepest floor yet. It was ${o.deepest}.` : 'Your deepest floor yet.') : '',
+  ].filter(Boolean);
   const stat = (name: string, value: string | number, label: string): HTMLElement => h('div', { class: 'tally' }, icon(name), h('b', {}, String(value)), h('span', {}, label));
   return sheet(end ? end.title : r.left ? 'Turned back' : 'The lamp goes out', `summary ${r.won ? 'won' : 'lost'} ${r.ending ?? ''}`, [
     end ? h('div', { class: 'ending' }, end.text.map((t) => h('p', {}, t))) : h('p', { class: 'lead' }, r.left ? 'The stair is still there. So is everything on it.' : o.line),
     h('p', { class: 'fate' }, r.won ? `You reached the end in ${plural(r.turns, 'turn')}.` : r.left ? `You left on floor ${r.floor}.` : `${killer ? `${cap(killer)} killed you` : 'You died'} on floor ${r.floor}, ${state.floor.name}.`),
+    next ? h('p', { class: 'counsel' }, h('b', {}, 'Next time: '), next) : null,
+    o.deeds.length || o.vigilOpened !== null || news.length ? h('section', { class: 'unlocked' }, h('h2', { class: 'sr' }, 'New'), h('ul', {}, news.map((t) => h('li', {}, icon('star'), h('span', {}, t))), o.deeds.map((d) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, d.name), `: ${d.gives}${d.letter ? ', to read in the ledger' : ''}`))),
+      o.vigilOpened !== null ? h('li', {}, icon('check'), h('span', {}, h('strong', {}, `Vigil ${o.vigilOpened}`), ` is open: ${VIGILS[o.vigilOpened]?.name ?? ''}`)) : null)) : null,
+    end?.note ? h('p', { class: 'hint to-try' }, end.note) : o.toTry ? h('p', { class: 'hint to-try' }, `Something to try: ${o.toTry.how}`) : null,
     h('div', { class: 'tallies' }, stat('stair', r.floor, 'floor'), stat('wait', r.turns, 'turns'), stat('sword', r.kills, 'kills'), stat('brazier', state.stats.braziersLit, 'braziers'), stat('ash', r.ash, 'ash'), stat('omen', r.score, 'score')),
     state.player.relics.length ? h('ul', { class: 'relics', 'aria-label': 'Relics carried' }, state.player.relics.map((id) => h('li', { class: 'relic', title: RELICS[id]?.name ?? id }, icon(hasIcon(id) ? id : 'relic'), h('span', { class: 'sr' }, RELICS[id]?.name ?? id)))) : null,
     o.replay ? h('div', { class: 'look-back' }, button('See how it ended', o.replay)) : null,
-    o.deeds.length || o.vigilOpened !== null ? h('section', { class: 'unlocked' }, h('h2', {}, 'Deeds done'), h('ul', {}, o.deeds.map((d) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, d.name), `: ${d.gives}${d.letter ? ', to read in the ledger' : ''}`))),
-      o.vigilOpened !== null ? h('li', {}, icon('check'), h('span', {}, h('strong', {}, `Vigil ${o.vigilOpened}`), ` is open: ${VIGILS[o.vigilOpened]?.name ?? ''}`)) : null)) : null,
-    end?.note ? h('p', { class: 'hint' }, end.note) : o.toTry ? h('p', { class: 'hint to-try' }, `Something to try: ${o.toTry.how}`) : null,
-    h('div', { class: 'row' }, button(r.won ? 'Descend again' : 'Try again', o.again, 'primary'), share, button('Title', o.title)),
+    h('div', { class: 'row' }, button(r.won ? 'Descend again' : 'Try again', o.again, 'primary'), o.lantern ? button('Lanterns', o.lantern) : null, share, button('Title', o.title)),
     said, box, h('p', { class: 'hint' }, `Seed ${r.seed}`),
   ]);
 }
