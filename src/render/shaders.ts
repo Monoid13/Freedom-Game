@@ -360,7 +360,8 @@ void main(){
   gl_Position = toClip(w);
 }`;
 
-export const FX_FS = `
+/** Opens the shader for marks and effects: glows, haze and flames. */
+const FX_HEAD = `
 in vec2 vP; flat in vec4 vCol, vArg; flat in vec2 vHalf; out vec4 o;
 uniform float uTime, uHdr, uPx; // uPx: tiles per device pixel
 ${NOISE}
@@ -382,7 +383,8 @@ void main(){
     c = mix(vCol.rgb*vec3(1.,.42,.2), vCol.rgb, smoothstep(.15,.75,core)); c = mix(c, vec3(1.,.95,.78), core*core*.85);
     a = body*smoothstep(0.,.07,h); c *= 1.7; add = .55;
   }
-  else if (m == 2) { // struck next turn: inked claw marks inside a toothed frame
+`;
+const FX_MARKS = `  else if (m == 2) { // struck next turn: inked claw marks inside a toothed frame
     vec2 q = p; float ap = max(abs(q.x),abs(q.y));
     float tooth = abs(fract((abs(q.x)>abs(q.y)?q.y:q.x)*3.+.5)-.5)*.34;
     float frame = ap - (.96); float inner = ap - (.80 + tooth*.42);
@@ -449,9 +451,14 @@ void main(){
     float tooth = max(ap-.97, (.97-ap)*.62 + lo - .15);
     float s = vArg.z > .5 ? max(corner, .68-lo) : min(min(corner, tooth), max(ap-.97, .89-ap));
     a = max(aa(s), aa(s-.05)*.85); c = mix(ink, c*(vArg.z > .5 ? 1. : .85+.25*sin(uTime*5.5)), aa(s)); }
-  a *= A;
+`;
+const FX_TAIL = `  a *= A;
   o = vec4(c*a*uHdr, a*(1.-add));
 }`;
+
+export const FX_FS = FX_HEAD + FX_MARKS + FX_TAIL;
+/** For full-screen scenes, which have no marks: a tenth of the code is a tenth of the wait for the compiler. */
+export const FX_SOFT_FS = FX_HEAD + FX_TAIL;
 
 export const POST_VS = SHADOW_VS;
 

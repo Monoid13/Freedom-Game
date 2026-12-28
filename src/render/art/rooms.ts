@@ -59,6 +59,10 @@ const ROOMS: Record<string, Room> = {
   'The Cracked Dome': room('plates', '#6a7088', 0.4, 'rings', '#39406a', '#a8a0c0', 'glass', 0.26, 'windows', [0.88, 1, 1.18]),
   'The Last Choir': room('boards', '#805c50', 0.6, 'rose', '#6a2a3a', '#c89060', 'books', 0.2, 'drapes', [1.1, 0.96, 0.96]),
   'Procession of Bone': room('brick', '#93877a', 0.45, 'aisle', '#4a3048', '#c8b494', 'petals', 0.22, 'skulls', [1.02, 1, 1.02]),
+
+  'The Turning Lamp': room('plates', '#8a8272', 0.4, 'sun', '#4a5a78', '#d0ac58', 'rubble', 0.1, 'windows', [1, 1.01, 1]),
+  'The Drowned Choir': room('cheque', '#6f9090', 0.45, 'rings', '#1f6464', '#9fd0c0', 'reeds', 0.28, 'niches', [0.88, 1.06, 1.02]),
+  'The Field of Candles': room('cobble', '#7c6470', 0.4, 'none', '#5a2c3c', '#d8a860', 'candles', 0.42, 'skulls', [1.06, 0.97, 1.02]),
   'The Drowned Sun': room('hex', '#74505a', 0.25, 'sun', '#8a3a1c', '#f0b050', 'bones', 0.12, 'gilt', [1.1, 0.96, 0.92]),
 };
 

@@ -5,7 +5,7 @@ import { FLAME_AT, VIEWS } from './art/bearers';
 import { type BoardArt, paintBoard } from './art/board';
 import { roomOf } from './art/rooms';
 import { isBoss } from './art/creatures';
-import { clamp01, lerp, outBack, outCubic } from './easing';
+import { REACH, clamp01, lerp, outBack, outCubic, recoil } from './easing';
 import { type GL, type Program, QuadBatch, type Target, type TargetFormat, freeTarget, getContext, pickHdr, program, target, texture, uploadCanvas } from './gl';
 import { type Layout, NO_INSETS, computeLayout, pickTile, tileRect } from './layout';
 import { hash2 } from './noise';
@@ -17,7 +17,7 @@ import {
 } from './shaders';
 import { Sheet } from './sheet';
 import { paintSurround } from './art/surround';
-import { BOSS } from './timeline';
+import { BOSS, ENEMY_IMPACT, IMPACT } from './timeline';
 import type { Insets, Overlay, Quality, Renderer, RendererOptions } from './types';
 
 /** Everything that lives on the GPU. Rebuilt whole after a context loss. */
@@ -47,6 +47,9 @@ const RED: RGB = [0.92, 0.12, 0.05];
 const HELD: RGB = [0.62, 0.68, 0.78];
 const RIM_FLESH: RGB = [0.4, 0.04, 0.025];
 const BLOOM_LEVELS = { high: 5, low: 2 } as const;
+/** Frames given to a driver that is still compiling, and ms spent on its results in one frame. */
+const LINK_POLLS = 30;
+const LINK_MS = 4;
 /** The cheap path draws the lit scene at this share of CSS resolution; marks stay at full sharpness. */
 const LOW_SCALE = 0.62;
 /** But never so few pixels a tile that figures stop being readable. */
@@ -98,6 +101,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   /* ---------- resources ---------- */
 
+  let linked = false;
+  const unlink = (): void => { linked = false; polls = collected = 0; fence = null; };
   const defines = (): string => (quality === 'low' ? '#define LOW 1\n' : '');
 
   function build(): Gpu {
@@ -127,9 +132,38 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       shadowRt: target(gl, SHADOW_RES, MAX_LIGHTS, small, gl.NEAREST), hdr,
       main: null, reflect: null, mips: [], ups: [],
     };
-    for (const p of [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final]) p.finish();
+    unlink();
     return g;
   }
+
+  /**
+   * The driver compiles while the floor is painted. After that it is given a few more frames, and its programs are
+   * collected for a few ms a frame, so that waiting for it never holds up the page. True once all can be used.
+   */
+  function link(g: Gpu): boolean {
+    if (linked) return true;
+    const all = [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final];
+    // Any question to the driver waits for all it was told before. A fence can be looked at without waiting.
+    if (!fence) {
+      fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      return false;
+    }
+    const busy = gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.UNSIGNALED || !all.every((p) => p.ready());
+    if (busy && polls++ < LINK_POLLS) return false;
+    const until = performance.now() + LINK_MS;
+    for (; collected < all.length; collected++) {
+      if (performance.now() > until) return false;
+      all[collected]!.finish();
+    }
+    linked = true;
+    gl.deleteSync(fence);
+    fence = null;
+    return false;
+  }
+  let fence: WebGLSync | null = null;
+  let polls = 0;
+  let collected = 0;
 
   function freeTargets(g: Gpu): void {
     freeTarget(gl, g.main);
@@ -174,6 +208,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (f.tiles.includes('pillar')) yield pillarKey(f.stratum);
     for (const t of ['glass', 'shrine'] as const) if (f.tiles.includes(t)) yield t;
     if (f.marks.some((m) => m.kind === 'grave')) yield 'grave';
+    // Any keeper may leave one, and the last blow is no moment to paint it.
+    if (f.boss) yield 'shade';
     for (const p of f.pickups) yield p.kind;
     for (const l of f.lights) if (l.kind !== 'moon') yield l.kind === 'sun' ? 'sunDisc' : l.kind;
     for (const e of s.enemies) for (const pose of ['idle', 'windup'] as const) for (const st of [false, true]) yield creatureKey(e.kind, pose, st);
@@ -331,6 +367,10 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const f = l.kind === 'moon' ? 1 : 1 + calm * (l.kind === 'flare' ? 0.12 : 0.05) * Math.sin(t * 17 + l.id);
       const dying = l.ttl !== null && l.ttl <= 2 ? 0.7 : 1;
       addLight(l.x + 0.5, l.y + 0.5, l.kind === 'moon' ? 2.4 : 0.6, l.radius + 1.2, c, (l.kind === 'moon' ? 1.5 : 2.3) * f * dying, 0);
+    }
+    // A shining reliquary: light falls on it, and it passes that on.
+    for (const a of scene.actors.values()) {
+      if (a.stone > 0.02 && (a.kind as string) === 'monstrance') addLight(a.x + 0.5, a.y + 0.5, 0.9, 3.2, p.brazier, 2 * a.stone * (1 + calm * 0.05 * Math.sin(t * 6.1 + a.seed)), 0);
     }
     bodyN = 0;
     for (const a of scene.actors.values()) {
@@ -557,9 +597,10 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const born = clamp01((now - a.spawnAt) / 420);
     const breath = Math.sin(time * (a.kind === 'moth' ? 9 : a.kind === 'brute' || isBoss(a.kind) ? 1.7 : 2.6) + a.seed);
     const windT = clamp01((now - a.windAt) / 150);
-    const lunge = scene.lungeOf(a.lungeAt, 210);
+    const lunge = scene.lungeOf(a.lungeAt, ENEMY_IMPACT / REACH);
     const hit = clamp01(1 - (now - a.hitAt) / 200);
-    freshSprite(a.x + 0.5 + a.lungeX * lunge, y + a.lungeY * lunge);
+    const knock = 0.24 * recoil((now - a.hitAt) / 220) * calm;
+    freshSprite(a.x + 0.5 + a.lungeX * lunge + a.hitX * knock, y + a.lungeY * lunge + a.hitY * knock);
     sp.seed = a.seed;
     sp.flip = a.flip;
     sp.stone = a.stone;
@@ -567,7 +608,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     // Breath, anticipation and recoil all go through one squash value, so they blend.
     sp.squash = 1 + breath * (a.kind === 'moth' ? 0.09 : 0.02) * alive * calm - hit * 0.16 + (a.wind && !a.held ? Math.sin(time * 26 + a.seed) * 0.008 * calm : 0);
     if (windT < 1) sp.squash *= 1 - 0.2 * Math.sin(windT * Math.PI) * (a.wind ? 1 : -0.5);
-    sp.lean = (a.toX - a.fromX) * -0.13 * Math.sin(m * Math.PI) + hit * 0.12 * -a.flip;
+    sp.lean = (a.toX - a.fromX) * -0.13 * Math.sin(m * Math.PI) + (a.hitX ? 0.26 * a.hitX : 0.12 * -a.flip) * hit * hit;
     sp.lift = Math.sin(m * Math.PI) * a.hop;
     if (floats) sp.lift += (0.07 + 0.045 * Math.sin(time * 1.9 + a.seed)) * (a.held ? 0.3 : 1) + (a.kind === 'moth' && !a.held ? 0.12 : 0);
     if (a.kind === 'wraith') { sp.alpha = 0.9; sp.lean += 0.05 * Math.sin(time * 1.4 + a.seed) * alive; }
@@ -583,7 +624,12 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     sp.rg = RIM_FLESH[1] * rim + pal.rim[1] * 0.13 * dark;
     sp.rb = RIM_FLESH[2] * rim + pal.rim[2] * 0.13 * dark;
     if (a.stone > 0.5) { const q = (contrast ? 0.3 : 0.1) * a.stone; sp.rr += q; sp.rg += q; sp.rb += q; }
-    if (hit > 0 && !scene.reducedMotion) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = hit * hit * 0.8; }
+    if (a.data.loose) {
+      // Light has no hold on it: it burns along its edges.
+      const q = 0.75 + 0.25 * Math.sin(time * 4.3 + a.seed);
+      sp.rr += 1.1 * q; sp.rg += 0.42 * q; sp.rb += 0.06 * q;
+    }
+    if (hit > 0 && !scene.reducedMotion) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = 0.55 * clamp01((hit - 0.72) / 0.2); }
     if (!mirror) {
       const r = isBoss(a.kind) ? 0.62 : a.kind === 'brute' ? 0.5 : 0.36;
       under(FX.shadow, sp.x, y + 0.01, r * (1 - sp.lift * 0.5), r * 0.42, BLACK, 0.62 * born);
@@ -598,6 +644,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const fr = framesOf(a.kind);
     const w = a.wind ? 2 : 0;
     putSprite(g, fr[w]!, fr[w + 1]!);
+    if (!mirror && (a.kind as string) === 'monstrance' && a.stone > 0.02) fx(FX.pool, sp.x, y - 0.8, 0.7, 0.7, HOT, 0.45 * a.stone, 0, y);
   }
   const BLACK: RGB = [0, 0, 0];
   const STONE: RGB = [0.34, 0.33, 0.31];
@@ -607,22 +654,29 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const p = scene.player;
     const now = scene.now;
     const m = p.moveDur > 0 ? clamp01((now - p.moveAt) / p.moveDur) : 1;
-    const lunge = scene.lungeOf(p.lungeAt, 190);
+    const lunge = scene.lungeOf(p.lungeAt, IMPACT / REACH);
     const hurt = clamp01(1 - (now - p.hurtAt) / 260);
+    const calm = scene.reducedMotion ? 0.3 : 1;
+    const knock = 0.26 * recoil((now - p.hurtAt) / 260) * calm;
+    // The cloak arrives a moment after its bearer.
+    const after = clamp01((now - p.moveAt - p.moveDur) / 200);
     const dead = p.deadAt > 0 || scene.state!.phase === 'dead' ? clamp01((now - p.deadAt) / 1300) : 0;
     const y = p.y + FOOT + 0.01;
-    freshSprite(p.x + 0.5 + p.lungeX * lunge, y + p.lungeY * lunge);
+    freshSprite(p.x + 0.5 + p.lungeX * lunge + p.hurtX * knock, y + p.lungeY * lunge + p.hurtY * knock);
     sp.seed = BEARER_SEED;
     sp.flip = p.flip;
     sp.lift = p.blink ? 0 : Math.sin(m * Math.PI) * 0.09;
-    sp.lean = (p.toX - p.fromX) * -0.09 * Math.sin(m * Math.PI);
+    sp.lean = p.blink ? 0 : (p.toX - p.fromX) * (-0.16 * Math.sin(m * Math.PI) + (after > 0 && after < 1 ? 0.07 * Math.sin(after * Math.PI) * (1 - after) : 0)) * calm + p.lungeX * 0.4 * lunge + p.hurtX * 0.3 * hurt * hurt * calm;
     sp.squash = 1 + 0.014 * Math.sin(time * 2.3) - hurt * 0.18 + 0.09 * Math.sin(m * Math.PI);
     sp.gate = Math.max(p.flame, scene.litAt(p.toX, p.toY));
     if (dead > 0) { sp.tall = 1 - 0.42 * outCubic(clamp01(dead * 1.3)); sp.lean = 0.16 * outCubic(dead); sp.dissolve = dead > 0.45 ? (dead - 0.45) * 1.25 : 0; }
-    if (hurt > 0 && !scene.reducedMotion) { sp.tr = 0.9; sp.tg = 0.06; sp.tb = 0.04; sp.ta = hurt * 0.6; }
+    if (hurt > 0 && !scene.reducedMotion) { sp.tr = 0.9; sp.tg = 0.06; sp.tb = 0.04; sp.ta = 0.55 * clamp01((hurt - 0.55) / 0.3); }
     // The bearer always carries a warm rim, so the eye finds them first.
     const keep = 1 - dead;
-    sp.rr = 0.5 * keep; sp.rg = 0.24 * keep; sp.rb = 0.07 * keep;
+    const shut = 1 - Math.min(1, p.flame);
+    sp.rr = (0.5 + 0.55 * shut) * keep; sp.rg = (0.24 + 0.2 * shut) * keep; sp.rb = 0.07 * keep;
+    // With the shutter closed only the room's own light is left, and the cloak must not take its colour.
+    if (hurt <= 0.55 && shut > 0) { sp.tr = 0.2; sp.tg = 0.062; sp.tb = 0.022; sp.ta = 0.32 * shut * keep; }
     sp.glow = p.flame;
     if (!mirror) {
       under(FX.shadow, sp.x, y + 0.01, 0.34, 0.15, BLACK, 0.6);
@@ -677,11 +731,20 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           sp.glow = 1 + 3 * Math.sin(Math.min(1, t * 1.6) * Math.PI);
           sp.dissolve = clamp01((t - 0.25) / 0.7) * 1.1;
           if (t < 0.1) { sp.tr = 0.95; sp.tg = 0.75; sp.tb = 0.5; sp.ta = (0.1 - t) * 6; }
-        } else if (gh.pit) { sp.scale = 1 - 0.75 * t * t; sp.lift = -0.35 * t * t; sp.alpha = 1 - t * t; sp.lean = 0.5 * t; } else {
+        } else if (gh.pit) {
+          // It tips over the edge, hangs for a breath, and drops behind the near rim.
+          const tip = clamp01(t / 0.3);
+          const q = clamp01((t - 0.22) / 0.78);
+          sp.flat = BURIED;
+          sp.lean = gh.dx * (0.34 * outCubic(tip) * (1 - q) + 0.08 * q);
+          sp.lift = 0.05 * Math.sin(tip * Math.PI) - 1.75 * q * q;
+          sp.scale = 1 - 0.22 * q;
+          sp.tr = pal.pit[0]; sp.tg = pal.pit[1]; sp.tb = pal.pit[2]; sp.ta = 0.75 * q;
+        } else {
           sp.dissolve = 0.05 + t * 1.05;
           sp.squash = gh.stone ? 1 - 0.35 * t : 1 + 0.12 * t;
           sp.glow = (1 - t) * 1.6;
-          if (t < 0.25) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = (0.25 - t) * 2.4; }
+          if (t < 0.12) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = (0.12 - t) * 6; }
         }
         const fr = framesOf(gh.kind);
         const w = gh.wind ? 2 : 0;
@@ -811,6 +874,17 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         sp.rr = sp.rg = sp.rb = 0;
         sp.glow = 0.8 + 0.5 * Math.sin(time * 1.5 + m.id);
         putSprite(g, prop('grave'), prop('grave'));
+      } else if ((m.kind as string) === 'shade') {
+        // It gives no light to anything else, but can be found from across a dark room.
+        const q = 0.5 + 0.5 * Math.sin(time * 1.7 + m.id);
+        under(FX.gloom, x, y, 0.95, 0.85, VIOLET, 0.75);
+        freshSprite(x, y);
+        sp.flat = FLAT;
+        sp.rr = sp.rg = sp.rb = 0;
+        sp.glow = 0.95 + 0.45 * q;
+        sp.scale = 1.04 + 0.03 * q;
+        putSprite(g, prop('shade'), prop('shade'));
+        under(FX.pool, x, y, 0.95, 0.8, VIOLET, 0.28 + 0.14 * q);
       } else {
         for (let i = 0; i < 14; i++) {
           const a = hash2(m.id, i) * 6.283;
@@ -888,7 +962,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         else if (hold && !a.held) fx(FX.eyeShut, x, top + bob, g1 * 1.2, g1 * 1.2, ICE, 1);
         else if (free) fx(FX.eyeOpen, x, top, g1 * 0.8, g1 * 0.8, REDUI, 0.6);
         else if (hold) fx(FX.eyeShut, x, top, g1 * 0.8, g1 * 0.8, ICE, 0.5);
-      } else if (a.wind && !a.held && live) fx(FX.warn, x, top, g1 * (1 + 0.08 * Math.sin(time * 8)), g1 * (1 + 0.08 * Math.sin(time * 8)), REDUI, 1);
+      } else if (a.data.loose && !a.wind && live) fx(FX.eyeOpen, x, top, g1 * 0.85, g1 * 0.85, LOOSE, 0.9);
+      else if (a.wind && !a.held && live) fx(FX.warn, x, top, g1 * (1 + 0.08 * Math.sin(time * 8)), g1 * (1 + 0.08 * Math.sin(time * 8)), REDUI, 1);
     }
     if (pv && pv.damage > 0) {
       const b = o?.hover && pv.verb === 'move' ? o.hover : s.player;
@@ -904,6 +979,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   const PIP_STONE: RGB = [0.72, 0.72, 0.7];
   const GOLDUI: RGB = [1, 0.8, 0.35];
   const REDUI: RGB = [1, 0.33, 0.2];
+  const LOOSE: RGB = [1, 0.62, 0.22];
   const ICE: RGB = [0.7, 0.84, 1];
 
   /* ---------- frame ---------- */
@@ -973,7 +1049,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const e = outCubic(t) * r.r;
       fx(FX.ring, r.x, r.y, e, e * 0.86, r.color, (1 - t) * 0.75, (0.05 + 0.1 * (1 - t)) / Math.max(1, e * 0.7), 0.6);
     }
-    const sl = clamp01((scene.now - scene.slashAt) / 170);
+    const sl = clamp01((scene.now - scene.slashAt) / 140);
     if (sl > 0 && sl < 1) fx(FX.slash, scene.slash.x, scene.slash.y, 0.72, 0.72, SLASH, 1, sl, 0, scene.slash.a);
     scene.fx.draw(g.layers.over);
     drawShows();
@@ -1130,7 +1206,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     // One heart left: a slow double beat at the edges, where it covers nothing.
     const beat = (time % 1.5) / 1.5;
     const throb = pain * (scene.reducedMotion ? 0.5 : Math.exp(-(((beat - 0.12) / 0.07) ** 2)) + 0.6 * Math.exp(-(((beat - 0.33) / 0.09) ** 2)) + 0.15);
-    gl.uniform3f(fin.u('uFlash'), scene.flashColor[0] * fl + 0.075 * throb, scene.flashColor[1] * fl + 0.004 * throb, scene.flashColor[2] * fl + 0.006 * throb);
+    gl.uniform3f(fin.u('uFlash'), scene.flashColor[0] * fl + 0.045 * throb, scene.flashColor[1] * fl + 0.002 * throb, scene.flashColor[2] * fl + 0.004 * throb);
     gl.uniform3fv(fin.u('uShadowTint'), pal.gradeShadow as unknown as number[]);
     gl.uniform3fv(fin.u('uLightTint'), pal.gradeLight as unknown as number[]);
     quad(g);
@@ -1185,8 +1261,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           gl.deleteProgram(gpu.sprite.id);
           gpu.board = program(gl, BOARD_VS, defines() + BOARD_FS);
           gpu.sprite = program(gl, SPRITE_VS, defines() + SPRITE_FS);
-          gpu.board.finish();
-          gpu.sprite.finish();
+          unlink();
         }
         sizeDirty = true;
         scene.boardDirty = true;
@@ -1200,9 +1275,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const s = scene.state;
       if (!s || !gpu || gl.isContextLost()) return;
       if (layout.scrolls) relayout();
-      ensureTargets(gpu);
       // The clock waits until the picture can be drawn whole. Meanwhile there is darkness, and not the floor we have left.
-      if (!ensureSheet(gpu, s) || !ensureBoard(gpu, s)) {
+      if (!ensureSheet(gpu, s) || !ensureBoard(gpu, s) || !link(gpu)) {
         if (shown !== boardKey(s) && shown) {
           bindTarget(null);
           gl.clearColor(0.012, 0.012, 0.02, 1);
@@ -1220,6 +1294,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const hurt = s.phase === 'play' && s.player.hp === 1 && s.player.maxHp > 1 && !s.station && !s.tutorial ? 1 : 0;
       dread += (near - dread) * Math.min(1, dt * 0.004);
       pain += (hurt - pain) * Math.min(1, dt * 0.004);
+      // Resizing clears the canvas, so it waits for the frame that fills it again.
+      ensureTargets(gpu);
       uploadMask(gpu);
       draw(gpu, s);
     },

@@ -6,6 +6,7 @@ import { SOUNDS, type SoundId } from '../audio/sfx';
 import { SCORES } from '../audio/theory';
 import type { MusicScene } from '../audio/index';
 import { paintCell, planSheet } from './art/atlas';
+import { isBoss } from './art/creatures';
 import { paintIcon } from './art/icon';
 import { createRenderer, createTitleScene } from './index';
 import { hash2 } from './noise';
@@ -58,11 +59,12 @@ function gallery(stratum: Stratum, lantern: LanternId, lit: boolean, wind: boole
   s.player.dir = 2;
   s.player.shutterOpen = false;
   s.floor.lights = lit ? [{ id: 900, x: 3, y: 4, kind: 'flare', radius: 6, ttl: 9 }, { id: 901, x: 9, y: 4, kind: 'flare', radius: 6, ttl: 9 }] : [];
-  const kinds = Object.keys(ENEMIES) as EnemyKind[];
-  s.enemies = kinds.filter((k) => k !== 'eclipse' || !lit).map((kind, i) => {
-    const boss = i >= 8;
-    const x = boss ? [2, 5, 7, 10][i - 8]! : 2 + (i % 4) * 3 - (i > 3 ? 1 : 0);
-    const y = boss ? 6 : 2 + Math.floor(i / 4) * 1.5;
+  const all = Object.keys(ENEMIES) as EnemyKind[];
+  const small = all.filter((k) => !isBoss(k) && (k !== 'eclipse' || !lit));
+  s.enemies = [...small, ...all.filter(isBoss)].map((kind, i) => {
+    const n = i - small.length;
+    const x = n >= 0 ? [2, 5, 7, 10][n]! : i < 8 ? 2 + (i % 4) * 3 - (i > 3 ? 1 : 0) : 3 + (i - 8) * 6;
+    const y = n >= 0 ? 6 : 2 + Math.floor(i / 4) * 1.5;
     return { id: 100 + i, kind, x, y: Math.floor(y), hp: ENEMIES[kind].hp, maxHp: ENEMIES[kind].hp, dir: 1, data: {}, windup: wind ? { tiles: [{ x: x + 1, y: Math.floor(y) }], damage: 1 } : null } as Enemy;
   });
   return s;

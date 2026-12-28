@@ -148,6 +148,17 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-28 | Worker B | The review counted 11 and showed 10; reading the diff again found three more faults | Fixed and tested: sprites from empty mip levels, light sent to a dead Saint, a forecast missing after a reset | The missing one cannot be named, so the whole change was read again |
 | 2026-12-28 | Lead | A random-input run left the page once, and an offline test failed once in CI | Both were treated as faults, not as flaky tests | Both were real: 47 of 240 swipes left the game, and early offline play had no copy |
 
+## Round 4 — Worker B: first paint, the feel of a blow, and what newer rules will need
+
+| Date | Agent | Data | Decision | Reasoning |
+| --- | --- | --- | --- | --- |
+| 2026-12-28 | Worker B | Title at 1366x768, software GL, best of 9 runs taken in turns on a busy machine: 1272 ms before, 834 ms after; the first drawing 854 and 323 ms. One frame took 490 ms, now about 105 ms at half size | Arcades drawn only where they cover something, a small effect shader of their own, and a scale chosen after five frames | Full-screen layers cost most where there is no graphics card |
+| 2026-12-28 | Worker B | First floor, same runs: 1035 ms before, 1048 ms after; more than half is the driver compiling | No gain claimed. The way forward is to start the board's shaders while the menu is up | Drawing less does not help when the compiler is the wait |
+| 2026-12-28 | Worker B | The budget check failed. Under load the page stood still for up to 56 ms, asking the driver for its shaders in the frame that uploaded the floor and drew it | A fence is watched instead, then the programs are collected 4 ms a frame; the longest such wait seen since is 19 ms | A question to the driver waits for everything it was told before |
+| 2026-12-28 | Worker B | Strips at 60 frames a second: strike, blow taken and pit fall read weakest | Longer reach, knock-back away from the blow, shorter flash, a fall that tips over the rim; all within the 340 ms turn | The weight of a blow is in the body that takes it |
+| 2026-12-28 | Worker B | A keeper's shade was drawn as salt, and woken stone looked like any other stone | The shade lies aslant in violet and shows in the dark; woken creatures burn along their edges under an open eye | Both change what the player should do next |
+| 2026-12-28 | Worker B | Two creatures, their steps and three rooms were drawn before their rules exist; tried on a scratch copy with the newer rules and the two kinds added by hand | Shipped now, unused until the rules know them | The rules can land without waiting for pictures |
+| 2026-12-28 | Worker B | Film of 18 turns by a bot with real keys: 90 frames, 640x384, 1863 kB | `docs/play.webp`, made again with `node tests/visual/loop.mjs` | A moving picture explains the light faster than words |
 ## Round 4 — Worker C: looking back, help in the Stations, the other ending, reasons to return, one glossary
 
 | Date | Agent | Data | Decision | Reasoning |
