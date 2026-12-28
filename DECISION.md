@@ -165,3 +165,10 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-28 | Worker A | Found by Worker C playing as a newcomer: the shortest way through lesson 1 took 39 actions, mostly turning in place to wear down an 8-heart Bellringer, which no text taught; following the text led to a blow with no way out | A husk instead of the Bellringer, and the brazier straight up the alcove with the stair beside it. The shortest way is now 9 actions, all of them steps, and it is the way the text describes | Earlier tests proved only that the lesson could be solved and not skipped. They now also bound the length of all four lessons (9, 15, 11 and 10 actions) and play the text of each one literally to its end |
+
+## Lead: Firefox in CI
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Lead | The complete selection in Firefox froze for 30 s in one to three tests, each time others. Measured on one virtual display: a window alone draws 59 frames a second, and 0 while another window covers it | Shares that run side by side each get their own display. No retry and no longer limit | The game was never frozen; the rig hid its windows behind each other |
+| 2026-12-28 | Lead | The quick selection missed two layout faults that the complete one found in Firefox | CI runs the complete selection in Firefox and WebKit on every push | It costs three minutes and finds what players would |

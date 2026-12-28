@@ -38,6 +38,7 @@ const LAUNCH = {
   chromium: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
   // Without a graphics card Firefox refuses WebGL unless it is told that software will do.
   // Without a display Firefox has no GL at all, so CI starts it on a virtual one: HEADED=1 xvfb-run -a npm run e2e.
+  // A window that another one covers gets no animation frames at all, so shares that run side by side each start a display of their own.
   firefox: { headless: !process.env.HEADED, firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false } },
   webkit: {},
 };
@@ -2131,7 +2132,8 @@ else if (parts <= 1) failed = await perform(chosen);
 else {
   const passOn = [...(filter ? [filter] : []), ...(smoke ? ['--smoke'] : []), '--browser', engine];
   const codes = await Promise.all(Array.from({ length: parts }, (_, i) => new Promise((done) => {
-    const p = spawn(process.execPath, [import.meta.filename, ...passOn, '--shard', `${i + 1}/${parts}`], { env: { ...process.env, E2E_SITE: dist }, stdio: ['ignore', 'pipe', 'inherit'] });
+    const [command, ...rest] = [...(process.env.HEADED ? ['xvfb-run', '-n', `${100 + i}`] : []), process.execPath, import.meta.filename, ...passOn, '--shard', `${i + 1}/${parts}`];
+    const p = spawn(command, rest, { env: { ...process.env, E2E_SITE: dist }, stdio: ['ignore', 'pipe', 'inherit'] });
     let text = '';
     p.stdout.setEncoding('utf8');
     // Whole lines only, so that the shares do not write into each other.
