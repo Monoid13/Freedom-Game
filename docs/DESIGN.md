@@ -40,13 +40,15 @@ Everything is deterministic given (state, action), so the UI previews any action
 stone or not. Into a wall, pillar, glass, brazier or shrine: it rests there unharmed. A creature that cannot move does not slide.
 
 ## Resources
-- **Hearts**: 5 (Bullseye 6). They come back only through relics, boons and shrines.
+- **Hearts**: 5 (Bullseye 6, Votive 4). They come back through relics, boons, shrines and ash.
 - **Oil**: burns 1 a turn while the shutter is open (Votive: every other turn). At 0 an open lantern still
   lights the one tile you face. A kill gives 3, a flask 15, a stair 8.
-- **Ash**: 1 to 6 for a kill. Spent at shrines. After a floor you take one boon; taking none gives 2 ash.
-- **The Gathering**: the first creature crawls from the dark after 36 turns, then the gaps shrink from 10 turns to 3.
+- **Ash**: 1 to 6 for a kill. Spent at shrines, and after a floor on mending: 1 heart for 20 ash, and 15 more for each heart after the first,
+  for the rest of the descent. Beside that you take one boon; taking none gives 2 ash.
+- **The Gathering**: the first creature crawls from the dark after 30 turns, then the gaps shrink from 10 turns to 3.
   **While your shutter is closed the count runs twice as fast**, except for the Votive. At most 5 of those it called stand at once.
-  From the 7th toll on, each wakes every creature for one turn. From the 20th on, each also takes a heart: that only ends what would never end.
+  From the 7th toll on, each wakes every creature for one turn. From the 14th on, each lights the cold brazier nearest to you, so every floor
+  opens in the end. From the 20th on, each also takes a heart: that only ends what would never end.
   Where a keeper stands the bell calls nobody; every toll wakes the keeper instead, and it is silent once the keeper has fallen.
 
 ## A floor
@@ -55,14 +57,19 @@ After each floor come the boons (relics change rules; tools are active), then a 
 
 A floor opens with **at most 9 creatures**. Depth makes them costlier, not more numerous: up to 8 are drawn from the floor's budget, and
 omens and relics add theirs. From floor 5 on, Bellringers, Eclipses and Cantors start on watch over the braziers.
-From floor 3 on some creatures stand in file, each in the shadow of the one before it. From floor 9 on every second husk is a lurcher, and 3 or 4
-creatures are awake from the start.
+From floor 3 on some creatures stand in file, each in the shadow of the one before it. From floor 5 on every second husk is a lurcher, and 2 to 4
+creatures are awake from the start; those begin far from you.
 The Gathering calls nothing more while 12 creatures stand.
 
 **Fixed light** (braziers of radius 2, moonbeams, candles, flares) is safe ground, but not for ever:
 - Creatures balk at its edge for 3 turns, then walk in and turn to stone.
 - Stone that stands in brazier or moonlight for 10 turns wakes, and light never holds it again.
 - A brazier whose light falls on a boss goes out, one each turn.
+
+**Set pieces**: three of four descents have one floor with a light of its own (`floor.rule`), never more than one.
+- *The Turning Lamp* (`lamp`): a beam 5 tiles deep turns about a pillar, a quarter every 2 turns.
+- *The Drowned Choir* (`tide`): the rule is turned over for the whole floor. Light frees, darkness holds.
+- *The Field of Candles* (`pyre`): whatever dies burns on as a candle for 8 turns.
 
 ## Endings
 A fallen keeper leaves its **shade** on the floor where it stood. Any light burns it, but you have one action first to close the shutter.
@@ -71,9 +78,10 @@ to somebody who carries two, and all fires go out with it: take that one too and
 State: `shades`, `ending`, marks of kind `shade`.
 
 ## Vigils
-Eight rules against you, each added to those before: the bell 14 turns sooner; 4 more creatures awake on every floor; every husk a lurcher;
-keepers strike for 1 more heart and raise lurchers; a wraith on every floor without a keeper; every other blow 1 more heart too; 1 less heart and no mending from shrines or boons;
-up to 3 more creatures awake.
+Eight rules against you, each added to those before: the bell 14 turns sooner; up to 2 more creatures awake on every floor; every blow 1 more heart;
+1 less heart, and neither ash nor boon mends; a wraith on every floor without a keeper; a boon only after every second floor; a boon only from a
+keeper; and at last the flame gutters as you walk, so the lantern holds nothing on a turn in which you step.
+At every depth and vigil at least half of the creatures on a floor can be held by light.
 
 ## The Stations
 24 fixed puzzles outside the descent, in rising difficulty. One heart, no chance, no Gathering, no oil burned, and nothing wakes. The goal is to
@@ -90,12 +98,14 @@ leave nothing standing, to light every brazier, or to reach the stair. Par is th
 |---|---|---|
 | husk | 1 | The basic lesson. Strikes for 1. |
 | lurcher | 1 | Moves two tiles at a time, goes round the light, and its blow reaches the tile behind you too. How long can you look away? |
-| moth | 1 | Inverted: moves only in light, helpless in the dark. Drains 6 oil. Casts no shadow, flies over pits. |
+| moth | 1 | Inverted: moves only in light, helpless in the dark. Drains 6 oil. Casts no shadow, flies over pits. Pushed against a wall it changes places with you. |
 | cantor | 1 | Sings along a whole line for 1, and hits any creature in it. Use stone as cover. |
-| brute | 3 | Cannot be shoved. Swings across three tiles for 2, then rests a turn. |
+| brute | 3 | Cannot be shoved. Swings across three tiles for 1, then rests a turn. |
 | eclipse | 2 | No light but a flare survives near it. Moves every other turn. |
 | snuffer | 1 | Ignores you and puts out braziers, whose light does not hold it. |
 | wraith | 2 | Passes through walls and pillars; pits do not hold it. Strikes for 2. |
+| monstrance | 1 | Walks like a husk. In any light it is stone and shines 2 tiles around, which may reach the next one. Whom does your light hold through it? |
+| echo | 1 | Answers each of your steps with the opposite one, and stands when you stand. Strikes for 2. Where do your own steps lead it? |
 | **The Sexton** | 4 | Until first hurt he raises one husk at a time and never strikes: shove it into him, or let him come and strike in the dark. Then two husks and an arc for 1. Every wound sends him to the farthest dark grave. |
 | **The Twin Saints** | 5 each | Light on both holds only the nearer, and the free one grows wrathful. No light holds the last one two turns running. |
 | **The Drowned Sun** | 20 | Burns rows and columns, then diagonals, for 2. At high tide light frees and darkness holds. The tide turns every 8 turns, in its last third every 5, and then it burns all eight ways. |

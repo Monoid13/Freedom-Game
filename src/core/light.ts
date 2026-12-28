@@ -1,7 +1,7 @@
 import type { Dir, Enemy, Floor, GameState, LightMap } from './types.ts';
 import { DX, DY } from './grid.ts';
 import { ENEMIES } from './data.ts';
-import { BRAZIER_RADIUS, ECLIPSE_REACH_SQ } from './config.ts';
+import { BRAZIER_RADIUS, ECLIPSE_REACH_SQ, LAMP_REACH, LAMP_TURNS, MONSTRANCE_RADIUS } from './config.ts';
 
 /**
  * Exact light. A tile is lit when the straight segment between the two tile centres is clear.
@@ -9,7 +9,7 @@ import { BRAZIER_RADIUS, ECLIPSE_REACH_SQ } from './config.ts';
  * bodies as discs of radius 0.4. All tests use integers, and the segment is the same both ways,
  * so sight is perfectly symmetric and there are no rounding exploits.
  */
-export const LANTERN = 1, HEARTH = 2, GLOW = 4, FLARE = 8;
+export const LANTERN = 1, HEARTH = 2, GLOW = 4, FLARE = 8, SHINE = 16;
 const WALL = 1, PILLAR = 2, BODY = 4;
 
 /** cells: dx, dy, mask triples that may block; corners: pairs of cells that block only together. */
@@ -82,7 +82,7 @@ function circle(out: Uint8Array, f: Floor, cx: number, cy: number, reachSq: numb
 /** Tiles within a circular light of radius r: dx² + dy² <= r² + r. */
 export const reachSq = (radius: number): number => radius * radius + radius;
 
-function cone(out: Uint8Array, f: Floor, px: number, py: number, dir: Dir, gap: boolean, reach: number, narrow: boolean, veil: number): void {
+function cone(out: Uint8Array, f: Floor, px: number, py: number, dir: Dir, gap: boolean, reach: number, narrow: boolean, veil: number, bit = LANTERN): void {
   const limit = reachSq(reach), fx = DX[dir], fy = DY[dir];
   for (let fwd = 1; fwd <= reach; fwd++) {
     const side = narrow ? 0 : fwd;
@@ -91,7 +91,7 @@ function cone(out: Uint8Array, f: Floor, px: number, py: number, dir: Dir, gap: 
       if (!narrow && fwd * fwd + lat * lat > limit) continue;
       const dx = fx * fwd - fy * lat, dy = fy * fwd + fx * lat, x = px + dx, y = py + dy;
       if (x < 0 || y < 0 || x >= f.width || y >= f.height) continue;
-      if (clear(f.width, px, py, dx, dy, veil)) out[y * f.width + x]! |= LANTERN;
+      if (clear(f.width, px, py, dx, dy, veil)) out[y * f.width + x]! |= bit;
     }
   }
 }
@@ -100,6 +100,9 @@ export function lanternReach(s: GameState): number {
   const base = { hooded: 4, bullseye: 9, votive: 2, janus: 3 }[s.player.lantern];
   return Math.max(1, base + (s.player.relics.includes('far_lens') ? 3 : 0) + (s.player.relics.includes('blind_saint') ? 2 : 0) - (s.floor.omen === 'fog' ? 1 : 0));
 }
+
+/** Where the beam of the turning lamp points. */
+export const lampDir = (f: Floor): Dir => (Math.floor(f.turn / LAMP_TURNS) & 3) as Dir;
 
 /** Light as bits per tile. Zero means dark. `echo` adds lantern light held over from before the action. */
 export function lightBits(s: GameState, echo?: Uint8Array | null): Uint8Array {
@@ -127,8 +130,21 @@ export function lightBits(s: GameState, echo?: Uint8Array | null): Uint8Array {
   const hearth = reachSq(BRAZIER_RADIUS + (p.relics.includes('cracked_halo') ? 1 : 0));
   for (const b of f.braziers) if (b.lit) circle(out, f, b.x, b.y, hearth, HEARTH, 7);
   for (const l of f.lights) circle(out, f, l.x, l.y, reachSq(l.radius), l.kind === 'flare' ? FLARE : GLOW, 7);
-  for (const e of s.enemies) if (e.kind === 'eclipse') swallow(out, f, e.x, e.y, ECLIPSE_REACH_SQ);
-  for (const d of f.darks) swallow(out, f, d.x, d.y, reachSq(d.radius));
+  if (f.lamp) cone(out, f, f.lamp.x, f.lamp.y, lampDir(f), false, LAMP_REACH, false, 7, SHINE);
+  const quench = (): void => {
+    for (const e of s.enemies) if (e.kind === 'eclipse') swallow(out, f, e.x, e.y, ECLIPSE_REACH_SQ);
+    for (const d of f.darks) swallow(out, f, d.x, d.y, reachSq(d.radius));
+  };
+  quench();
+  // A monstrance in light gives light, which may reach the next one. Darkness still unmakes it.
+  let cold = s.enemies.filter((e) => e.kind === 'monstrance');
+  while (cold.length) {
+    const caught = cold.filter((e) => out[e.y * f.width + e.x]);
+    if (!caught.length) break;
+    for (const e of caught) circle(out, f, e.x, e.y, reachSq(MONSTRANCE_RADIUS), SHINE, 7);
+    quench();
+    cold = cold.filter((e) => !caught.includes(e));
+  }
   return out;
 }
 
@@ -142,8 +158,8 @@ function swallow(out: Uint8Array, f: Floor, cx: number, cy: number, limit: numbe
   }
 }
 
-/** The Drowned Sun turns the rule over: light frees and darkness holds. */
-export const isInverted = (s: GameState): boolean => s.floor.boss && s.enemies.some((e) => e.kind === 'drownedSun' && e.data.tide === 1);
+/** The Drowned Sun, or the floor itself, turns the rule over: light frees and darkness holds. */
+export const isInverted = (s: GameState): boolean => s.floor.rule === 'tide' || s.floor.boss && s.enemies.some((e) => e.kind === 'drownedSun' && e.data.tide === 1);
 
 /** Stone: the blade does nothing and the creature can be shoved. */
 export function isStoneIn(s: GameState, bits: Uint8Array, e: Enemy): boolean {

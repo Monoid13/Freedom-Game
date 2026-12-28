@@ -4,11 +4,11 @@ import { isHeldIn, isStoneIn, lightBits, toLightMap } from './light.ts';
 
 export type * from './types.ts';
 export { newRun, newStation, step, legalActions, previewAction, threatenedTiles, toolTargets } from './step.ts';
-export { ENEMIES, RELICS, TOOLS, OMENS, LANTERNS, VIGILS, TUTORIAL } from './data.ts';
+export { ENEMIES, RELICS, TOOLS, OMENS, LANTERNS, FLOOR_RULES, VIGILS, TUTORIAL } from './data.ts';
 export { STATIONS } from './stations.ts';
-export { BRAZIER_RADIUS, CRUMBLE, ECLIPSE_REACH_SQ, GATHER_BITE, LAST_FLOOR } from './config.ts';
-/** True while the Drowned Sun's high tide turns the rule over: light frees, darkness holds. */
-export { isInverted } from './light.ts';
+export { BRAZIER_RADIUS, CRUMBLE, ECLIPSE_REACH_SQ, GATHER_BITE, LAST_FLOOR, MEND_HEARTS } from './config.ts';
+/** isInverted: the rule is turned over (high tide, or a 'tide' floor). lampDir: where the beam of a 'lamp' floor points now. */
+export { isInverted, lampDir } from './light.ts';
 
 export const computeLight = (state: GameState): LightMap => toLightMap(lightBits(state));
 

@@ -170,6 +170,10 @@ export function act(c: Ctx, e: Enemy): void {
       if (!melee(c, e, damage) && stepToward(c, e, [p])) melee(c, e, damage);
       return;
     }
+    case 'monstrance':
+      if (!melee(c, e) && stepToward(c, e, [p])) melee(c, e);
+      return;
+    case 'echo': echo(c, e); return;
     case 'moth':
       if (!melee(c, e, 0)) stepToward(c, e, [p]);
       return;
@@ -183,7 +187,7 @@ export function act(c: Ctx, e: Enemy): void {
       if (e.data.rest) { e.data.rest = 0; return; }
       if (!beside(e, p) && !(stepToward(c, e, [p]) && beside(e, p))) return;
       e.dir = dirTo(e, p);
-      windUp(c, e, arc(s.floor, e), 2);
+      windUp(c, e, arc(s.floor, e), 1);
       return;
     case 'eclipse':
       if (melee(c, e)) return;
@@ -196,6 +200,16 @@ export function act(c: Ctx, e: Enemy): void {
     case 'saintA': case 'saintB': saint(c, e); return;
     case 'drownedSun': sun(c, e); return;
   }
+}
+
+/** It has no will of its own: it answers each of the player's steps with the opposite one. */
+function echo(c: Ctx, e: Enemy): void {
+  if (melee(c, e, 2) || c.stride === undefined) return;
+  const { s } = c, d = turn(c.stride, 2), to = ahead(e, d);
+  e.dir = d;
+  if (!canStand(s.floor, e.kind, to.x, to.y) || enemyAt(s, to.x, to.y) || same(to, s.player) || s.floor.marks.some((m) => m.kind === 'salt' && same(m, to))) return;
+  moveEnemy(c, e, to);
+  melee(c, e, 2);
 }
 
 function drain(c: Ctx, e: Enemy): void {
@@ -257,7 +271,7 @@ function sexton(c: Ctx, e: Enemy): void {
     e.data.toll = 0;
     e.data.wait = 5;
     const graves = darkGraves(c).sort((a, b) => manhattan(a, p) - manhattan(b, p));
-    for (const g of graves.slice(0, roused ? 2 : 1)) raise(c, e.hp <= 2 || s.vigil >= 4 ? 'lurcher' : 'husk', g);
+    for (const g of graves.slice(0, roused ? 2 : 1)) raise(c, e.hp <= 2 ? 'lurcher' : 'husk', g);
     special(c, e, 'raise');
     return;
   }
@@ -288,7 +302,7 @@ function sun(c: Ctx, e: Enemy): void {
   e.data.count = (e.data.count ?? 0) + 1;
   if (e.data.count % 4 === 0 && s.enemies.length < 5) {
     const graves = darkGraves(c).sort((a, b) => manhattan(a, p) - manhattan(b, p)).slice(0, 2);
-    if (graves.length) { for (const g of graves) raise(c, s.vigil >= 4 ? 'lurcher' : 'husk', g); special(c, e, 'raise'); return; }
+    if (graves.length) { for (const g of graves) raise(c, 'husk', g); special(c, e, 'raise'); return; }
   }
   windUp(c, e, rays(s, e), 2);
 }

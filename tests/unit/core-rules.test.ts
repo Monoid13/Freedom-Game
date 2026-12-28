@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { computeLight, creatureStates, isInverted, legalActions, newRun, previewAction, step, threatenedTiles, type EnemyKind, type GameState } from '../../src/core/index';
+import { computeLight, creatureStates, isInverted, lampDir, legalActions, newRun, previewAction, step, threatenedTiles, type EnemyKind, type GameState } from '../../src/core/index';
 import { sees } from '../../src/core/light';
-import { CALLED, CRUMBLE, FLASK_OIL, GATHER_BITE, GATHER_DOOM, HP, KILL_OIL, SHADE_TOLL } from '../../src/core/config';
+import { makeFloor } from '../../src/core/gen';
+import { CALLED, CRUMBLE, FLASK_OIL, GATHER_BITE, GATHER_DOOM, GATHER_SPARK, HP, KILL_OIL, SHADE_TOLL } from '../../src/core/config';
 import { E, face, has, move, N, play, S, scene, shutter, W, wait, who } from './core-scene';
 
 const lit = (s: GameState): string => {
@@ -131,7 +132,7 @@ describe('the one rule', () => {
     expect(play(one, face(E)).s.player.hp).toBe(4);
   });
   test('what reaches your side winds up in the same action, and still warns a turn ahead', () => {
-    for (const [c, damage] of [['h', 1], ['l', 1], ['r', 2], ['w', 2]] as const) {
+    for (const [c, damage] of [['h', 1], ['l', 1], ['r', 1], ['w', 2]] as const) {
       const one = play(scene(`######\n#@.${c}.#\n######`, { open: false }), wait).s;
       expect(one.player.hp).toBe(5);
       expect(threatenedTiles(one)).toContainEqual({ x: 1, y: 1 });
@@ -156,6 +157,12 @@ describe('the one rule', () => {
     s = play(s, wait).s;
     expect(play(s, wait).s.enemies[0]!.windup).toBeNull();
     expect(play(s, wait, wait).s.enemies[0]!.windup).not.toBeNull();
+  });
+  test('a lit moth with its back to a wall changes places with you, and so never walls you in', () => {
+    const s = scene('######\n#o#m##\n##B@o#\n######', { dir: N });
+    const { s: t } = play(s, move(N));
+    expect(t.player).toMatchObject({ x: 3, y: 1 });
+    expect(who(t, 'moth')).toMatchObject({ x: 3, y: 2 });
   });
   test('a moth asleep in a doorway changes places with whoever wants through', () => {
     const s = play(scene('########\n#@..mh.#\n########', { open: false }), wait).s;
@@ -237,6 +244,7 @@ describe('floor', () => {
   });
   test('a heart is left alone at full health', () => {
     const s = scene('####\n#@.#\n####');
+    s.player.hp = s.player.maxHp;
     s.floor.pickups.push({ id: 50, kind: 'heart', amount: 1, x: 2, y: 1 });
     expect(play(s, move(E)).s.floor.pickups).toHaveLength(1);
     s.player.hp = 3;
@@ -278,6 +286,11 @@ describe('floor', () => {
     expect(who(play(next, wait).s, 'husk')!.x).toBe(2);
     expect(s.player.hp).toBe(5);
     expect(at(GATHER_DOOM - 1).s.player.hp).toBe(4);
+  });
+  test('from the fourteenth toll on the bell lights a cold brazier, and so opens the stair', () => {
+    const at = (before: number): GameState => play(toll(scene('#########\n#@.b...E#\n#########'), before), wait).s;
+    expect(at(GATHER_SPARK - 2).floor.stairsOpen).toBe(false);
+    expect(at(GATHER_SPARK - 1).floor).toMatchObject({ stairsOpen: true, braziers: [{ lit: true }] });
   });
   test('where a keeper stands the bell calls nobody and wakes the keeper; once it has fallen the bell is still', () => {
     const { s } = play(toll(scene('########\n#@..X..#\n#......#\n########', { boss: true }), 0), wait);
@@ -341,10 +354,10 @@ describe('bestiary', () => {
     expect(r.s.player.hp).toBe(5);
     expect(who(r.s, 'husk')).toBeDefined();
   });
-  test('brute sweeps three tiles for two', () => {
+  test('brute sweeps three tiles for one', () => {
     const s = after('#@r.......#', 1);
     expect(threatenedTiles(s)).toHaveLength(3);
-    expect(play(s, move(N)).s.player.hp).toBe(3);
+    expect(play(s, move(N)).s.player.hp).toBe(4);
   });
   test('eclipse moves every other turn and is never stone', () => {
     const s = scene(room('#@....e...#'), { dir: E });
@@ -504,5 +517,73 @@ describe('bosses', () => {
     expect(r.phase).toBe('won');
     expect(r.player.shutterOpen).toBe(false);
     expect(legalActions(r)).toHaveLength(0);
+  });
+});
+
+describe('floors with a light of their own', () => {
+  test('the lamp turns a quarter every two turns, and holds what its beam falls on', () => {
+    let s = scene('#########\n#@......#\n#.......#\n#...T..h#\n#.......#\n#.......#\n#########', { rule: 'lamp', open: false });
+    s.floor.turn = 2;
+    expect(lampDir(s.floor)).toBe(E);
+    expect(creatureStates(s)[who(s, 'husk')!.id]!.held).toBe(true);
+    s = play(s, wait).s;
+    expect(who(s, 'husk')!.x).toBe(7);
+    s = play(s, wait).s;
+    expect(lampDir(s.floor)).toBe(S);
+    expect(creatureStates(s)[who(s, 'husk')!.id]!.held).toBe(false);
+    s = play(s, wait).s;
+    expect(who(s, 'husk')).not.toMatchObject({ x: 7, y: 3 });
+  });
+  test('in the Drowned Choir light frees and darkness holds', () => {
+    const art = '########\n#@..h..#\n########';
+    expect(who(play(scene(art, { rule: 'tide' }), wait).s, 'husk')!.x).toBe(3);
+    const dark = scene(art, { rule: 'tide', open: false });
+    expect(isInverted(dark)).toBe(true);
+    expect(who(play(dark, wait).s, 'husk')!.x).toBe(4);
+  });
+  test('on the field of candles the dead burn on for eight turns', () => {
+    const { s } = play(scene('########\n#.@h...#\n########', { rule: 'pyre', open: false }), move(E));
+    expect(s.enemies).toHaveLength(0);
+    expect(lit(s).split('\n')[1]).toBe('..***...');
+    expect(play(s, wait, wait, wait, wait, wait, wait).s.floor.lights).toHaveLength(1);
+    expect(play(s, wait, wait, wait, wait, wait, wait, wait).s.floor.lights).toHaveLength(0);
+  });
+  test('a descent has at most one, and most have one', () => {
+    let some = 0;
+    for (let k = 0; k < 60; k++) {
+      const special = Array.from({ length: 12 }, (_, i) => makeFloor({ seed: `piece${k}`, index: i + 1, omen: null, vigil: 0, lantern: 'hooded', relics: [], locked: [], nextId: 1 }).floor).filter((f) => f.rule);
+      expect(special.length).toBeLessThanOrEqual(1);
+      for (const f of special) expect(f.lamp !== undefined).toBe(f.rule === 'lamp');
+      some += special.length;
+    }
+    expect(some).toBeGreaterThan(30);
+  });
+});
+
+describe('the newcomers', () => {
+  test('a monstrance in light is stone and shines, and wakes the next one to shine too', () => {
+    const s = scene('############\n#@..Q.Q.h..#\n############');
+    expect(lit(s).split('\n')[1]).toBe('.********...');
+    expect(Object.values(creatureStates(s)).every((e) => e.held)).toBe(true);
+    const off = { ...s, player: { ...s.player, shutterOpen: false } };
+    expect(lit(off)).not.toContain('*');
+    expect(who(play(off, wait).s, 'monstrance')!.x).toBe(3);
+  });
+  test('darkness unmakes its light', () => {
+    const s = scene('###########\n#B..e.Q.h.#\n#@........#\n###########', { open: false });
+    expect(creatureStates(s)[who(s, 'husk')!.id]!.held).toBe(false);
+  });
+  test('an echo takes your step the other way, stands when you stand, and strikes for 2', () => {
+    const s = scene('###########\n#...@....O#\n#.........#\n###########', { open: false });
+    expect(who(play(s, wait).s, 'echo')!.x).toBe(9);
+    expect(who(play(s, move(W)).s, 'echo')!.x).toBe(9);
+    expect(who(play(s, move(E)).s, 'echo')!.x).toBe(8);
+    expect(who(play(s, face(S)).s, 'echo')).toMatchObject({ x: 9, y: 1 });
+    const close = play(scene('########\n#.@..O.#\n########', { open: false }), move(E)).s;
+    expect(who(close, 'echo')).toMatchObject({ x: 4, windup: { damage: 2 } });
+    expect(play(close, wait).s.player.hp).toBe(3);
+  });
+  test('light holds an echo', () => {
+    expect(who(play(scene('########\n#.@..O.#\n########'), move(E)).s, 'echo')!.x).toBe(5);
   });
 });

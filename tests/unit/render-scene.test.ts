@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EnemyKind, GameEvent, GameState } from '../../src/core/index';
-import { newRun } from '../../src/core/index';
+import { GATHER_BITE, lampDir, newRun } from '../../src/core/index';
 import { collect } from '../../src/audio/sfx';
 import type { Plan } from '../../src/render/art/atlas';
 import { Curtain, type GL, program } from '../../src/render/gl';
 import { seedOf } from '../../src/render/noise';
 import { Rest } from '../../src/render/pace';
-import { Scene, lampOf } from '../../src/render/scene';
+import { Scene } from '../../src/render/scene';
+import { heatOf } from '../../src/render/timeline';
 import { Sheet } from '../../src/render/sheet';
 
 const painted = vi.hoisted(() => [] as string[]);
@@ -256,10 +257,32 @@ describe('rest', () => {
 });
 
 describe('the turning lamp', () => {
-  it('points up first and goes a quarter turn to the right every second turn', () => {
-    const { floor } = newRun({ seed: 'lamp', lantern: 'hooded' }).state;
-    expect(lampOf(floor)).toBeNull();
-    const dirs = Array.from({ length: 10 }, (_, turn) => lampOf({ ...floor, turn, lamp: { x: 5, y: 4 } })!.dir);
-    expect(dirs).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 0, 0]);
+  it('swings its beam to where the rules have it, the short way round', () => {
+    const { state } = newRun({ seed: 'lamp', lantern: 'hooded' });
+    const scene = new Scene(50);
+    const at = (turn: number): void => scene.reset({ ...state, floor: { ...state.floor, turn, lamp: { x: 5, y: 4 } } });
+    scene.reset(state);
+    scene.update(16);
+    expect(scene.lamp).toBeNull();
+    for (let turn = 0; turn < 10; turn++) {
+      at(turn);
+      let far = 0;
+      for (let i = 0; i < 90; i++) { const was = scene.lamp?.angle; scene.update(16); if (was !== undefined) far += Math.abs(scene.lamp!.angle - was); }
+      const { angle } = scene.lamp!;
+      const dir = lampDir({ ...state.floor, turn });
+      expect(Math.cos(angle)).toBeCloseTo([0, 1, 0, -1][dir]!, 2);
+      expect(Math.sin(angle)).toBeCloseTo([-1, 0, 1, 0][dir]!, 2);
+      expect(far).toBeLessThan(1.6);
+    }
+  });
+});
+
+describe('heat', () => {
+  it('rises with each toll on the last floors only, and is full when tolls wake stone', () => {
+    const at = (index: number, gatherings: number, boss = false): number => heatOf({ index, gatherings, boss });
+    expect([at(8, 20), at(9, 0), at(12, 20, true)]).toEqual([0, 0, 0]);
+    for (let n = 1; n <= GATHER_BITE; n++) expect(at(11, n)).toBeGreaterThan(at(11, n - 1));
+    expect(at(9, GATHER_BITE)).toBe(1);
+    expect(at(9, GATHER_BITE + 9)).toBe(1);
   });
 });

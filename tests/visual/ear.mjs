@@ -78,11 +78,11 @@ if ('mix'.includes(only)) {
   const known = await page.evaluate(() => window.audio.sounds);
   console.log(`effects: ${known.join(' ')}`);
   console.log('margin of each important effect over the full music (its loudest tenth), in the effect\'s own strongest bands');
-  const beds = ['cloister', 'cistern', 'undersun', 'boss'];
+  const beds = ['cloister', 'cistern', 'undersun', 'boss', 'undersun hot'];
   await page.evaluate(async (list) => {
     window.beds = {};
     for (const sc of list) {
-      const b = window.bands(await window.audio.pcm(64, (m) => m.piece(sc, 0, 1).run(64, 0)), 2048);
+      const b = window.bands(await window.audio.pcm(64, (m) => { const p = m.piece(sc.split(' ')[0], 0, 1); p.setHeat(sc.includes('hot') ? 1 : 0, 0); p.run(64, 0); }), 2048);
       window.beds[sc] = Array.from(b[0], (_, i) => window.at(b.map((e) => e[i]), 0.9));
     }
   }, beds);

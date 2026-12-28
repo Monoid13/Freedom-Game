@@ -1,5 +1,5 @@
 /** Every full screen that is not the board. Each function returns a fresh element; none of them holds game state. */
-import { ENEMIES, LANTERNS, OMENS, RELICS, STATIONS, TOOLS, VIGILS } from '../core/index';
+import { ENEMIES, LANTERNS, MEND_HEARTS, OMENS, RELICS, STATIONS, TOOLS, VIGILS } from '../core/index';
 import type { EnemyKind, GameState, LanternId, Offer } from '../core/index';
 import { dailyLantern, shareText } from '../app/daily';
 import { DEEDS, deedFor, hasLantern, isDone, lockedIds, topVigil, type Deed } from '../app/deeds';
@@ -165,6 +165,7 @@ export function offerText(o: Offer, s: GameState): OfferText {
     const m = OMENS[o.id];
     return { name: m?.name ?? o.id, text: m?.text ?? '', flavour: '', kicker: 'Omen', icon: hasIcon(o.id) ? o.id : 'omen', tone: 'portent' };
   }
+  if (o.id === 'mend') return { name: 'Mend', text: `Recover ${plural(MEND_HEARTS, 'heart')}, and still take a boon. Dearer each time.`, flavour: '', kicker: 'Beside your boon', icon: 'heart', tone: 'mercy' };
   const plain = {
     heal: ['Mend', 'Recover 2 hearts.', 'heart'], oil: ['Refill', 'Add 30 oil to your lantern.', 'oil'], maxhp: ['Fortify', 'One more heart, for the rest of the descent. It comes full.', 'heart'],
   }[o.type];
@@ -181,7 +182,7 @@ export function choiceView(o: {
   const kind = state.phase as 'boon' | 'path' | 'shrine';
   const p = state.player;
   const words = {
-    boon: ['A boon', 'Take one thing with you.'],
+    boon: ['A boon', state.offers.some((x) => x.id === 'mend') ? 'Take one thing with you. Before that, ash can mend you.' : 'Take one thing with you.'],
     path: ['Two ways down', 'Each has something wrong with it.'],
     shrine: ['The shrine', `You carry ${p.ash} ash.`],
   }[kind];

@@ -1,4 +1,5 @@
 /** The run in progress: written after every action, checked hard before it is trusted again. */
+import { FLOOR_RULES } from '../core/index';
 import type { GameState } from '../core/index';
 import type { FloorLog } from './deeds';
 import { leadsTo, type Trail } from './replay';
@@ -11,7 +12,7 @@ export const RUN_VERSION = 1;
  * Which rules the state was last played by. Older ones go on under the present rules, and the player is told so. This is
  * not the version: a tab that still runs the page of before can read the file, and must not set it aside.
  */
-export const RUN_RULES = 2;
+export const RUN_RULES = 3;
 
 export interface Run {
   version: number;
@@ -53,6 +54,9 @@ export function validState(v: unknown): v is GameState {
   const all = (list: unknown, ok: (o: unknown) => boolean): boolean => Array.isArray(list) && (list as unknown[]).every(ok);
   if (!Array.isArray(f.tiles) || f.tiles.length !== w * h || !f.tiles.every((t) => TILES.includes(t as string))) return false;
   if (!STRATA.includes(f.stratum as string) || !isInt(f.index) || !isInt(f.turn) || !isInt(f.gatherIn)) return false;
+  if (v.mends !== undefined && !(isInt(v.mends) && v.mends >= 0)) return false;
+  if (f.rule !== undefined && !Object.keys(FLOOR_RULES).includes(f.rule as string)) return false;
+  if (f.lamp !== undefined ? !inside(f.lamp) : f.rule === 'lamp') return false;
   if (!inside(f.stairs) || !all(f.braziers, inside) || !all(f.lights, inside) || !all(f.pickups, inside)) return false;
   if (!inside(p) || ![0, 1, 2, 3].includes(p.dir as number) || !LANTERN_IDS.includes(p.lantern as never)) return false;
   if (![p.hp, p.maxHp, p.oil, p.maxOil, p.ash].every(isInt) || typeof p.shutterOpen !== 'boolean') return false;
@@ -93,11 +97,13 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
     if (isDict(raw) && raw.version === RUN_VERSION && validState(raw.state)) {
       probe(raw.state);
       const rules = isInt(raw.rules) ? raw.rules : 1;
-      // The vigils of the first rules are gone. The new ones ask for more, and nobody agreed to that halfway down.
-      const lifted = rules < 2 && raw.state.vigil > 0;
+      // Those vigils are gone, all but the first two of the second rules. What stands in their place asks for other
+      // things, and nobody agreed to that halfway down.
+      const lifted = raw.state.vigil > (rules < 2 ? 0 : rules < 3 ? 2 : Infinity);
       let { state } = raw;
+      if (lifted) state = { ...state, vigil: 0 };
       // Nor is there a second boon to buy: what was still on offer then is a gift, and must not be shown with a price.
-      if (rules < 2) state = { ...state, vigil: 0, offers: state.phase === 'boon' ? state.offers.map((o) => ({ ...o, cost: 0 })) : state.offers };
+      if (rules < 2) state = { ...state, offers: state.phase === 'boon' ? state.offers.map((o) => ({ ...o, cost: 0 })) : state.offers };
       return {
         damaged: false,
         older: rules < RUN_RULES,

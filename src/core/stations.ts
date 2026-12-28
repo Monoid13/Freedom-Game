@@ -13,7 +13,7 @@ export interface Station {
   id: string; title: string;
   /** One shortest way through, in par actions: NESW step, nesw turn, - wait, * shutter, T0@3,2 a tool and its target. */
   way: string;
-  /** Measured difficulty (tools/measure.ts), which is also the order of the stations. */
+  /** Measured difficulty (npm run stations), which is also the order of the stations. */
   weight: number;
   epigraph: string; goal: 'kill' | 'light' | 'stair'; par: number; art: string;
   dir: Dir; open?: boolean; lantern?: LanternId; tools?: ToolSlot[]; hearts?: number;
@@ -30,7 +30,7 @@ const GOALS = { kill: 'Leave nothing standing.', light: 'Light every brazier.', 
 
 export const STATION_DATA: Station[] = [
   {
-    id: 'turn-your-back', title: 'Turn Your Back', way: '* E E', epigraph: 'It will not come while you watch.', goal: 'kill', par: 3, weight: 3.7, dir: 1,
+    id: 'turn-your-back', title: 'Turn Your Back', way: '* E E', epigraph: 'It will not come while you watch.', goal: 'kill', par: 3, weight: 3.9, dir: 1,
     art: `
       #######
       #..o..#
@@ -47,7 +47,7 @@ export const STATION_DATA: Station[] = [
       #######`,
   },
   {
-    id: 'what-the-flame-wants', title: 'What the Flame Wants', way: 'N E E S', epigraph: 'It only moves for the light, and only dies without it.', goal: 'kill', par: 4, weight: 4.3, dir: 1,
+    id: 'what-the-flame-wants', title: 'What the Flame Wants', way: 'N E E S', epigraph: 'It only moves for the light, and only dies without it.', goal: 'kill', par: 4, weight: 4.5, dir: 1,
     art: `
       #######
       #.....#
@@ -56,22 +56,13 @@ export const STATION_DATA: Station[] = [
       #######`,
   },
   {
-    id: 'two-thirsts', title: 'Two Thirsts', way: '* E E N N E E S', epigraph: 'One flame, two thirsts, and a husk between them.', goal: 'kill', par: 8, weight: 7.5, dir: 1,
+    id: 'two-thirsts', title: 'Two Thirsts', way: 'n E E W N E n E', epigraph: 'One flame, two thirsts, and a husk between them.', goal: 'kill', par: 8, weight: 7.2, dir: 1,
     art: `
       #######
       #.....#
       #of...#
       #Shof.#
       #######`,
-  },
-  {
-    id: 'the-ringer-at-the-door', title: 'The Ringer at the Door', way: 'E E E S S E E', epigraph: 'Let it come out before you go in.', goal: 'stair', par: 7, weight: 9.6, dir: 1,
-    art: `
-      ########
-      #S.....#
-      #.##.#r#
-      #.....E#
-      ########`,
   },
   {
     id: 'the-narrow-vestry', title: 'The Narrow Vestry', way: 'N N N E E E S W', epigraph: 'Somebody has to go first. Turn, and let them.', goal: 'stair', par: 8, weight: 10.7, dir: 1,
@@ -84,7 +75,16 @@ export const STATION_DATA: Station[] = [
       ########`,
   },
   {
-    id: 'the-cell', title: 'The Cell', way: 'E E S S n S N', epigraph: 'The moon keeps this one. Take it out of the moon.', goal: 'kill', par: 7, weight: 10.8, dir: 1,
+    id: 'the-ringer-at-the-door', title: 'The Ringer at the Door', way: 'E E E S S E E', epigraph: 'Let it come out before you go in.', goal: 'stair', par: 7, weight: 11.1, dir: 1,
+    art: `
+      ########
+      #S.....#
+      #.##.#r#
+      #.....E#
+      ########`,
+  },
+  {
+    id: 'the-cell', title: 'The Cell', way: 'E E S S n S N', epigraph: 'The moon keeps this one. Take it out of the moon.', goal: 'kill', par: 7, weight: 11.3, dir: 1,
     art: `
       ########
       #S.....#
@@ -93,7 +93,7 @@ export const STATION_DATA: Station[] = [
       ########`,
   },
   {
-    id: 'rest', title: 'Rest', way: 'E E E N N s E', epigraph: 'Where you leave a stone matters more than that you moved it.', goal: 'kill', par: 7, weight: 12.0, dir: 1,
+    id: 'rest', title: 'Rest', way: 'E E E N N s E', epigraph: 'Where you leave a stone matters more than that you moved it.', goal: 'kill', par: 7, weight: 12.3, dir: 1,
     art: `
       ########
       #..H...#
@@ -123,7 +123,7 @@ export const STATION_DATA: Station[] = [
       ########`,
   },
   {
-    id: 'its-own-night', title: 'Its Own Night', way: 'E E N N N e E W S N', epigraph: 'It carries the dark to those the moon would keep.', goal: 'kill', par: 10, weight: 14.3, dir: 1,
+    id: 'its-own-night', title: 'Its Own Night', way: 'E E N N N e E W S N', epigraph: 'It carries the dark to those the moon would keep.', goal: 'kill', par: 10, weight: 14.4, dir: 1,
     art: `
       ######
       #o..H#
@@ -153,7 +153,7 @@ export const STATION_DATA: Station[] = [
       ########`,
   },
   {
-    id: 'two-haloes', title: 'Two Haloes', way: 'E E n E W * E E E', epigraph: 'One light, two saints. The farther one is free, and knows it.', goal: 'kill', par: 9, weight: 17.8, dir: 1, wounded: 2,
+    id: 'two-haloes', title: 'Two Haloes', way: 'E E n E W * E E E', epigraph: 'One light, two saints. The farther one is free, and knows it.', goal: 'kill', par: 9, weight: 17.5, dir: 1, wounded: 2,
     art: `
       ########
       #.#....#
@@ -163,7 +163,7 @@ export const STATION_DATA: Station[] = [
       ########`,
   },
   {
-    id: 'raven-ink', title: 'Raven Ink', way: 'T0@5,2 E N W n W E W * W W W S W W N', epigraph: 'One step through the wall. Leave the way back to someone else.', goal: 'light', par: 16, weight: 18.4, dir: 1, tools: [{ id: 'blink', charges: 1, maxCharges: 1 }],
+    id: 'raven-ink', title: 'Raven Ink', way: 'T0@5,2 E N W n W E W * W W W S W W N', epigraph: 'One step through the wall. Leave the way back to someone else.', goal: 'light', par: 16, weight: 18.2, dir: 1, tools: [{ id: 'blink', charges: 1, maxCharges: 1 }],
     art: `
       ########
       #b#....#
@@ -193,7 +193,7 @@ export const STATION_DATA: Station[] = [
       ########`,
   },
   {
-    id: 'the-chain', title: 'The Chain', way: 'N E T0@3,3 S E E N E N', epigraph: 'There is a hole between you and it. Good.', goal: 'kill', par: 9, weight: 21.6, dir: 1, tools: [{ id: 'hook', charges: 1, maxCharges: 1 }],
+    id: 'the-chain', title: 'The Chain', way: 'N E T0@3,3 S E E N E N', epigraph: 'There is a hole between you and it. Good.', goal: 'kill', par: 9, weight: 21.7, dir: 1, tools: [{ id: 'hook', charges: 1, maxCharges: 1 }],
     art: `
       #######
       #..^..#
@@ -213,7 +213,7 @@ export const STATION_DATA: Station[] = [
       #######`,
   },
   {
-    id: 'a-cap-for-the-moon', title: 'A Cap for the Moon', way: 'T0@1,3 N N E E N E E S S W W S n N', epigraph: 'Three in moonlight, and one small piece of night.', goal: 'kill', par: 15, weight: 26.6, dir: 1, tools: [{ id: 'snuff', charges: 1, maxCharges: 1 }],
+    id: 'a-cap-for-the-moon', title: 'A Cap for the Moon', way: 'T0@1,3 N N E E N E E S S W W S n N', epigraph: 'Three in moonlight, and one small piece of night.', goal: 'kill', par: 15, weight: 26.7, dir: 1, tools: [{ id: 'snuff', charges: 1, maxCharges: 1 }],
     art: `
       #######
       #..Ho.#
@@ -253,7 +253,7 @@ export const STATION_DATA: Station[] = [
       ########`,
   },
   {
-    id: 'the-quarry', title: 'The Quarry', way: 'E E E E E N E S n N W W W W W s n N', epigraph: 'The dead walk through stone, and so do the pushed.', goal: 'kill', par: 18, weight: 47.6, dir: 1,
+    id: 'the-quarry', title: 'The Quarry', way: 'E E E E E N E S n N W W W W W s n N', epigraph: 'The dead walk through stone, and so do the pushed.', goal: 'kill', par: 18, weight: 47.5, dir: 1,
     art: `
       ########
       #H..#.H#

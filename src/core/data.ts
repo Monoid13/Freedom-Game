@@ -1,4 +1,4 @@
-import type { EnemyInfo, EnemyKind, LanternId, LanternInfo, OmenInfo, RelicInfo, ToolInfo, TutorialInfo, VigilInfo } from './types.ts';
+import type { FloorRule, EnemyInfo, EnemyKind, LanternId, LanternInfo, OmenInfo, RelicInfo, ToolInfo, TutorialInfo, VigilInfo } from './types.ts';
 import { HP } from './config.ts';
 
 const enemy = (kind: EnemyKind, name: string, blurb: string, shovable = true, opaque = true): EnemyInfo =>
@@ -9,10 +9,12 @@ export const ENEMIES: Record<EnemyKind, EnemyInfo> = {
   lurcher: enemy('lurcher', 'Lurcher', 'Moves two tiles at a time and goes around the light. Strikes for 1.'),
   moth: enemy('moth', 'Lamp Moth', 'Moves only in light; in the dark it rests and can be killed. Its touch drains 6 oil, or 1 heart if you have none. Flies over pits and casts no shadow.', true, false),
   cantor: enemy('cantor', 'Cantor', 'Lines up from afar, then sings along the whole line for 1. The first creature or wall in the way stops the song.'),
-  brute: enemy('brute', 'Bellringer', 'Cannot be shoved. Swings across the three tiles in front of it for 2, then needs a turn to lift the bell again.', false),
+  brute: enemy('brute', 'Bellringer', 'Cannot be shoved. Swings across the three tiles in front of it for 1, then needs a turn to lift the bell again.', false),
   eclipse: enemy('eclipse', 'Eclipse', 'No light but a flare survives near it. Moves every other turn. Strikes for 1.'),
   snuffer: enemy('snuffer', 'Snuffer', 'Ignores you and puts out lit braziers. Brazier light does not hold it; your lantern does.'),
   wraith: enemy('wraith', 'Wraith', 'Walks through walls, pillars and glass. Pits do not hold it. Strikes for 2.'),
+  monstrance: enemy('monstrance', 'Monstrance', 'Walks at you like a husk and strikes for 1. While any light falls on it, it is stone and shines 2 tiles around.'),
+  echo: enemy('echo', 'Echo', 'Only moves when you step, and then takes the same step the other way. Strikes for 2.'),
   sexton: enemy('sexton', 'The Sexton', 'Raises husks from graves that lie in the dark. Once hurt, he swings across three tiles for 1, and sinks into the farthest dark grave at every wound. Fires that light a keeper go out.', false),
   saintA: enemy('saintA', 'Saint of the Lance', 'Thrusts three tiles in a line for 2. Light holds only the nearer of the two saints.', false),
   saintB: enemy('saintB', 'Saint of the Censer', 'Strikes all eight tiles around it for 1. A free saint grows wrathful while its twin is held.', false),
@@ -68,7 +70,7 @@ export const TOOLS: Record<string, ToolInfo> = Object.fromEntries([
   tool('hook', 'Chain Hook', 2, 'dir', 5, 'Drag the first creature within 5 to your side. If a pit lies between, it falls. Drag yourself to what cannot be shoved.'),
   tool('lens', 'Burning Glass', 1, 'none', 0, 'Every creature your lantern is lighting takes 1 damage, stone or not.'),
   tool('candle', 'Grave Candle', 2, 'tile', 1, 'Set a candle of radius 1 on a tile beside you. It burns for 12 turns.'),
-  tool('swap', 'Changeling Knot', 2, 'tile', 9, 'Trade places with a creature your lantern is lighting. Bosses refuse.'),
+  tool('swap', 'Changeling Knot', 2, 'tile', 9, 'Trade places with a creature your lantern is lighting. Keepers refuse.'),
 ]);
 
 const omen = (id: string, name: string, text: string): [string, OmenInfo] => [id, { id, name, text }];
@@ -94,17 +96,24 @@ export const LANTERNS: Record<LanternId, LanternInfo> = {
   janus: { id: 'janus', name: 'Janus Lamp', text: 'Two cones, ahead and behind, 3 tiles deep. Your sides are always dark.' },
 };
 
+/** Rare floors with a light of their own: Floor.rule. */
+export const FLOOR_RULES: Record<FloorRule, { name: string; text: string }> = {
+  lamp: { name: 'The Turning Lamp', text: 'A beam turns about the great pillar: a quarter turn every 2 turns.' },
+  tide: { name: 'The Drowned Choir', text: 'The rule is turned over here: light frees, darkness holds.' },
+  pyre: { name: 'The Field of Candles', text: 'Whatever dies here burns on as a candle for 8 turns.' },
+};
+
 /** Index = vigil level. Every level keeps the rules of the levels below it. */
 export const VIGILS: VigilInfo[] = [
   { name: 'Vespers', text: 'The descent as it was first walked.' },
   { name: 'Early Gathering', text: 'The bell tolls 14 turns sooner on every floor.' },
-  { name: 'Open Eyes', text: 'Four more creatures on every floor are awake: light never holds them.' },
-  { name: 'The Quick', text: 'Every husk that waits on a floor is a lurcher instead.' },
-  { name: 'Wrathful Keepers', text: 'A keeper strikes for 1 more heart, and what it raises are lurchers.' },
+  { name: 'Open Eyes', text: 'Up to two more creatures on every floor are awake: light never holds them.' },
+  { name: 'Heavy Hands', text: 'Every blow from a creature takes 1 more heart.' },
+  { name: 'Old Wounds', text: 'You begin with 1 less heart, and neither ash nor boon mends you.' },
   { name: 'The Unwalled', text: 'A wraith walks every floor that has no keeper.' },
-  { name: 'Heavy Hands', text: 'Every other creature strikes for 1 more heart too.' },
-  { name: 'Old Wounds', text: 'You begin with 1 less heart, and no shrine or boon mends you.' },
-  { name: 'The Long Night', text: 'Nearly everything that lives here is awake.' },
+  { name: 'Lean Altars', text: 'Only every second floor leaves you a boon.' },
+  { name: 'Bare Altars', text: 'Only a fallen keeper leaves you a boon.' },
+  { name: 'The Long Night', text: 'Your lantern holds nothing on a turn in which you step.' },
 ];
 
 /** Index = floor.index - 1 in a tutorial run. */

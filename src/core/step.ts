@@ -2,11 +2,11 @@ import type { Action, GameEvent, Offer, GameState, NewRunOptions, Preview, StepR
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
-import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, tendShade, type Ctx } from './engine.ts';
-import { ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
+import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, moveEnemy, shove, trigger, addLight, isBoss, tendShade, openStairs, type Ctx } from './engine.ts';
+import { manhattan, ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
 import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
 import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
-import { boonOffers, declineBoon, giveTool, pathOffers, shrineOffers, takeOffer } from './offers.ts';
+import { boonOffers, mendOffer, declineBoon, giveTool, pathOffers, shrineOffers, takeOffer } from './offers.ts';
 import { applyTool, targetsFor, usable } from './tools.ts';
 import { hash } from './rng.ts';
 import { makeStation, STATION_DATA, type Station } from './stations.ts';
@@ -17,7 +17,7 @@ interface Turn { state: GameState; events: GameEvent[]; ok: boolean; verb: Verb;
 
 export function newRun(o: NewRunOptions): StepResult {
   const vigil = Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
-  const maxOil = K.LANTERN_OIL[o.lantern], hp = K.START_HP[o.lantern] - (vigil >= 7 ? 1 : 0);
+  const maxOil = K.LANTERN_OIL[o.lantern], hp = K.START_HP[o.lantern] - (vigil >= 4 ? 1 : 0);
   const c: Ctx = {
     ev: [], bits: new Uint8Array(0),
     s: {
@@ -114,6 +114,15 @@ function choose(s0: GameState, index: number): Turn {
   }
   if (s.phase === 'boon') {
     if (offer && useless(s, offer)) return refuse(s0, 'Glass does not mend.');
+    if (offer?.id === 'mend') {
+      if (offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
+      gainAsh(c, -offer.cost);
+      heal(c, K.MEND_HEARTS);
+      s.mends = (s.mends ?? 0) + 1;
+      s.offers = s.offers.filter((o) => o !== offer);
+      if (s.player.hp < s.player.maxHp) s.offers.push(mendOffer(s));
+      return done(c, 'none');
+    }
     if (offer) takeOffer(c, offer); else declineBoon(c);
     goOn(c);
     return done(c, 'none');
@@ -202,7 +211,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
     if (!VERBS.has(what)) return refuse(s0, what);
     verb = what as Verb;
     if (p.dir !== a.dir) { p.dir = a.dir; c.ev.push({ type: 'playerFace', dir: a.dir }); }
-    if (verb === 'move') { arrive(c, to); p.flags.vane = 1; }
+    if (verb === 'move') { arrive(c, to); p.flags.vane = 1; c.stride = a.dir; }
     else if (verb === 'strike') { strike(c, to); p.flags.breath = 0; }
     else if (verb === 'light') lightBrazier(c, to);
     else if (verb === 'shove') {
@@ -211,6 +220,12 @@ export function runTurn(s0: GameState, a: Action): Turn {
       else if (shove(c, e, a.dir) && has(s, 'procession') && s.phase === 'play' && tileAt(s.floor, to.x, to.y) === 'floor' && !enemyAt(s, to.x, to.y)) {
         trigger(c, 'procession');
         arrive(c, to);
+      } else if (e.kind === 'moth' && e.hp > 0 && same(e, to) && s.phase === 'play') {
+        // A moth in fixed light can be neither struck nor, with its back to a wall, pushed: change places, or it would wall you in.
+        const back = at(p);
+        e.windup = null;
+        arrive(c, to);
+        moveEnemy(c, e, back);
       }
     } else if (verb === 'descend') { descend(c, to); return done(c, verb); }
   } else if (a.type === 'face') {
@@ -251,6 +266,8 @@ export function runTurn(s0: GameState, a: Action): Turn {
 
   // The snapshot. Nothing creatures do changes it, or who it holds.
   const snap = lightBits(s, echo);
+  // On the longest night the flame gutters as you walk: only a lantern that stands still holds anything.
+  if (s.vigil >= 8 && c.stride !== undefined) for (let i = 0; i < snap.length; i++) snap[i]! &= ~LANTERN;
   c.bits = snap;
   const held: number[] = [], freed: number[] = [];
   for (const e of s.enemies) (isHeldIn(s, snap, e) ? held : freed).push(e.id);
@@ -321,9 +338,9 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (!has(s, 'blind_saint') && (!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
+  // No light holds the last saint two turns running.
   const saints = s.enemies.filter((e) => e.kind === 'saintA' || e.kind === 'saintB');
   for (const e of s.enemies) if (e.data.loose === 1) e.data.loose = 0; else if (saints.length === 1 && e === saints[0] && isStoneIn(s, snap, e)) {
-    // No light holds the last saint two turns running.
     e.data.loose = 1;
     c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) });
   }
@@ -345,8 +362,8 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
 }
 
 /**
- * Fixed light never becomes a prison or a wall. Stone that stays in it for CRUMBLE turns falls to dust and pays
- * nothing; and a fire whose light falls on a boss goes out, one each turn.
+ * Fixed light never becomes a prison or a wall. Stone that stays in it for CRUMBLE turns wakes for good:
+ * light never holds it again. And a fire whose light falls on a boss goes out, one each turn.
  */
 function baskInFire(c: Ctx, snap: Uint8Array): void {
   const { s } = c, f = s.floor;
@@ -381,8 +398,18 @@ function gather(c: Ctx): void {
     s.rng = roll;
     raise(c, count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!).data.called = 1;
   }
+  if (!f.boss && count >= K.GATHER_SPARK) spark(c);
   if (count >= K.GATHER_DOOM) hurtPlayer(c, 1, 'other', true);
   f.gatherIn = Math.max(K.GATHER_MIN, K.GATHER_NEXT - count);
+}
+
+/** The bell lights the cold brazier nearest to the player. It is no work of the player's, so no relic answers. */
+function spark(c: Ctx): void {
+  const { s } = c, f = s.floor, b = f.braziers.filter((o) => !o.lit).sort((a, o) => manhattan(a, s.player) - manhattan(o, s.player))[0];
+  if (!b) return;
+  b.lit = true;
+  c.ev.push({ type: 'brazier', id: b.id, lit: true, at: at(b) });
+  if (f.braziers.every((o) => o.lit)) openStairs(c);
 }
 
 function descend(c: Ctx, to: Vec): void {
@@ -394,6 +421,7 @@ function descend(c: Ctx, to: Vec): void {
     if (s.floor.index >= TUTORIAL.length) setPhase(c, 'won'); else enterFloor(c, s.floor.index + 1, null);
     return;
   }
+  if (s.vigil >= 7 ? !s.floor.boss : s.vigil >= 6 && s.floor.index % 2) { goOn(c); return; }
   s.offers = boonOffers(s);
   setPhase(c, 'boon');
 }

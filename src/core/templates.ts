@@ -1,4 +1,4 @@
-import type { Stratum } from './types.ts';
+import type { FloorRule, Stratum } from './types.ts';
 
 /**
  * Hand-drawn floors. # wall, o pillar, g glass, ^ pit, . floor, S start, E stair, B brazier site, G grave,
@@ -89,6 +89,36 @@ export const TEMPLATES: Record<Stratum, Template[]> = {
       ##.......##
       ###B...B###
       ###########`),
+    t('The Scriptorium', `
+      #############
+      #S..b...b..B#
+      #.oo.a.a.oo.#
+      #...........#
+      #B.oo.B.oo.B#
+      #...........#
+      #.oo.a.a.oo.#
+      #B..b...b..E#
+      #############`),
+    t('The Herb Garden', `
+      ###########
+      #S..#B....#
+      #.a.#..a..#
+      #...c...o.#
+      #B#.....#B#
+      #.o...c...#
+      #..a..#.a.#
+      #....B#..E#
+      ###########`),
+    t('The Long Refectory', `
+      #############
+      #S.a..B..a.B#
+      #..#.....#..#
+      #..#.ccc.#..#
+      #b..........#
+      #..#.ccc.#.b#
+      #..#.....#..#
+      #B.a..B..a.E#
+      #############`),
   ],
   cistern: [
     t('The Sluice', `
@@ -169,6 +199,35 @@ export const TEMPLATES: Record<Stratum, Template[]> = {
       #.....c.....#
       #..a.....a..#
       #B...B.B...B#
+      #############`),
+    t('The Low Quay', `
+      #############
+      #S..B..a...B#
+      #.....a.....#
+      #^^^.^^^.^^^#
+      #..b..B..b..#
+      #^^^.^^^.^^^#
+      #.....a.....#
+      #B...a..B..E#
+      #############`),
+    t('The Undertow', `
+      ############
+      #S.a...a..B#
+      #.^^^.^^^..#
+      #.^B....^a.#
+      #.a^....B^.#
+      #..^^^.^^^.#
+      #B..a...a.E#
+      ############`),
+    t('The Four Cisterns', `
+      #############
+      #S....B....B#
+      #.^^^.a.^^^.#
+      #.^^^...^^^.#
+      #...b.B.b...#
+      #.^^^...^^^.#
+      #.^^^.a.^^^.#
+      #B....B....E#
       #############`),
   ],
   undersun: [
@@ -252,8 +311,78 @@ export const TEMPLATES: Record<Stratum, Template[]> = {
       #...........#
       #B.o.a.a.o.E#
       #############`),
+    t('The Marrow Gallery', `
+      #############
+      #S..#..B#..B#
+      #.a.#.b.#.a.#
+      #...o...o...#
+      #B.c..^..c.B#
+      #...o...o...#
+      #.a.#.b.#.a.#
+      #B..#B..#..E#
+      #############`),
+    t('The Hollow Crown', `
+      ###########
+      ##B..S..B##
+      #..a...a..#
+      #.o.b.b.o.#
+      #B...^...B#
+      #.o.b.b.o.#
+      #..a...a..#
+      ##B..E..B##
+      ###########`),
+    t('The Reliquary Vault', `
+      #############
+      #B.a..S..a.B#
+      #.#.#...#.#.#
+      #..b..c..b..#
+      #.#.#.B.#.#.#
+      #..b..c..b..#
+      #.#.#...#.#.#
+      #B.a..E..a.B#
+      #############`),
   ],
 };
+
+/**
+ * Rare floors with a light of their own; at most one in a descent. T is the pillar of the turning lamp.
+ * `on` names the floors one may stand in for.
+ */
+export const SET_PIECES: { rule: FloorRule; on: number[]; template: Template }[] = [
+  { rule: 'lamp', on: [5, 6, 7, 9, 10, 11], template:
+    t('The Turning Lamp', `
+      #############
+      #S....B....B#
+      #..a.....a..#
+      #.....c.....#
+      #B...cTc...B#
+      #.....c.....#
+      #..a.....a..#
+      #B....B....E#
+      #############`) },
+  { rule: 'tide', on: [6, 7, 10], template:
+    t('The Drowned Choir', `
+      #############
+      ##S..B.B...##
+      #..o.....o..#
+      #.a...m...a.#
+      #B....c....B#
+      #.a...m...a.#
+      #..o.....o..#
+      ##...B.B..E##
+      #############`) },
+  { rule: 'pyre', on: [3, 5, 6, 7, 9, 10, 11], template:
+    t('The Field of Candles', `
+      #############
+      #S...a.a...B#
+      #...........#
+      #.B..b.b..B.#
+      #.....o.....#
+      #.B..b.b..B.#
+      #...........#
+      #B...a.a...E#
+      #############`) },
+];
 
 export const BOSS_TEMPLATES: Record<Stratum, Template> = {
   cloister: t('The Sexton\'s Garden', `

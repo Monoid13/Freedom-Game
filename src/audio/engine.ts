@@ -1,4 +1,5 @@
 import type { GameEvent, GameState } from '../core/index';
+import { heatOf } from '../render/timeline';
 import { Piece } from './music';
 import { SOUNDS, type SoundId, TRIM, collect, wetOf } from './sfx';
 import { type Kit, makeKit, makeReverb } from './synth';
@@ -98,6 +99,7 @@ export function buildAudio(): GameAudio {
   let volumes: Volumes = { master: 0.8, music: 0.7, sfx: 0.85 };
   let wanted: MusicScene | null = null;
   let intensity = 0;
+  let heat = 0;
   let piece: Piece | null = null;
   let held = false;
   let failed = false;
@@ -123,6 +125,7 @@ export function buildAudio(): GameAudio {
       const visit = heard.get(wanted) ?? 0;
       heard.set(wanted, visit + 1);
       piece = mixer.piece(wanted, now + 0.1, intensity, visit * 8);
+      piece.setHeat(heat, now);
     }
     tick();
   }
@@ -163,6 +166,8 @@ export function buildAudio(): GameAudio {
     onEvents(events: GameEvent[], state: GameState) {
       const wasIn = gatherIn;
       ({ gatherIn } = state.floor);
+      heat = heatOf(state.floor);
+      if (ctx) piece?.setHeat(heat, ctx.currentTime);
       if (!ctx || !mixer || ctx.state !== 'running') return;
       const t = ctx.currentTime + 0.012;
       for (const h of collect(events, state, wasIn)) mixer.play(h.id, t + h.at, h.pan, h.count);
