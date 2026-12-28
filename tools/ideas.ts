@@ -2,6 +2,7 @@
  * The idea behind each station, as a turn that uses it. Forbid those turns and the station must become impossible:
  * that is how "no shortcut skips the idea" is proven, both in the workshop and in the tests.
  */
+import { computeLight, creatureStates, isInverted } from '../src/core/index.ts';
 import type { GameEvent, GameState, StepResult } from '../src/core/index.ts';
 
 export type Uses = (before: GameState, r: StepResult) => boolean;
@@ -23,34 +24,37 @@ export const IDEAS = {
   /** The lantern burns. */ light: ((_, r) => lantern(r.state)) as Uses,
   /** A cantor's song kills. */ song: ((_, r) => r.events.some((e, i) => e.type === 'enemyDeath' && e.cause === 'other' && r.events.slice(0, i).some((o) => o.type === 'enemyStrike' && o.tiles.length > 3))) as Uses,
   /** A creature is pushed through a wall. */ wall: any((e, s) => e.type === 'shove' && s.enemies.find((o) => o.id === e.target)?.kind === 'wraith'),
+  /** A blow that meets nobody carries the creature on. */ overreach: ((s, r) => r.events.some((e, i) => e.type === 'enemyMove' && r.events.slice(0, i).some((o) => o.type === 'enemyStrike' && o.id === e.id) && s.enemies.some((o) => o.id === e.id && o.windup))) as Uses,
+  /** A saint is held or freed by where its twin stands in the light. */ twin: ((s, r) => { const a = creatureStates(s), t = s.enemies.filter((e) => e.kind === 'saintA' || e.kind === 'saintB'), l = computeLight(s); return t.length === 2 && r.ok && t.every((e) => l.lit[e.y * s.floor.width + e.x]) && t.some((e) => !a[e.id]!.stone); }) as Uses,
+  /** You act while the tide is high. */ tide: ((s) => isInverted(s)) as Uses,
   /** A creature walks because you let it. */ lure: any((e) => e.type === 'enemyMove'),
 };
 export type Idea = keyof typeof IDEAS;
 
-/** What each station cannot be finished without, in the order of STATIONS. */
-export const STATION_IDEAS: Idea[][] = [
-  ['pit'], // The Long Slide
-  ['blade'], // Turn Your Back
-  ['blade'], // What the Flame Wants
-  ['rest', 'lure'], // The Cell
-  ['lure'], // The Ringer at the Door
-  ['rest'], // Rest
-  ['blade', 'turn'], // Two Thirsts
-  ['lure', 'turn'], // The Narrow Vestry
-  ['betrayal'], // Wide Swing
-  ['tool', 'pit'], // The Chain
-  ['rest', 'crash'], // Its Own Night
-  ['rest', 'light'], // Behind the Choir
-  ['snuffed'], // Let It Work
-  ['lure', 'turn'], // Ember Watch
-  ['wall', 'crash'], // No Wall for the Dead
-  ['rest', 'crash'], // Three and a Moon
-  ['tool', 'rest', 'crash'], // A Cap for the Moon
-  ['tool', 'rest'], // The Changeling
-  ['crash'], // One Beam Down Two Halls
-  ['rest', 'crash'], // The Mason's Problem
-  ['rest', 'pit'], // Stepping Stones
-  ['tool', 'lure'], // Raven Ink
-  ['wall', 'rest', 'crash'], // The Quarry
-  ['rest', 'crash'], // The Last Lamp
-];
+/** What each station cannot be finished without, by its id. */
+export const STATION_IDEAS: Record<string, Idea[]> = {
+  'the-long-slide': ['pit'],
+  'turn-your-back': ['blade'],
+  'what-the-flame-wants': ['blade'],
+  'the-cell': ['rest', 'lure'],
+  'the-ringer-at-the-door': ['lure'],
+  'rest': ['rest'],
+  'two-thirsts': ['blade', 'turn'],
+  'the-narrow-vestry': ['lure', 'turn'],
+  'wide-swing': ['betrayal'],
+  'the-chain': ['tool', 'pit'],
+  'its-own-night': ['blade', 'lure'],
+  'behind-the-choir': ['rest', 'light'],
+  'let-it-work': ['snuffed'],
+  'ember-watch': ['lure', 'turn'],
+  'no-wall-for-the-dead': ['wall', 'crash'],
+  'two-haloes': ['twin', 'blade'],
+  'a-cap-for-the-moon': ['tool', 'rest', 'crash'],
+  'the-changeling': ['tool', 'rest'],
+  'one-beam-down-two-halls': ['crash'],
+  'the-masons-problem': ['rest', 'crash'],
+  'the-overreach': ['overreach', 'crash', 'rest'],
+  'raven-ink': ['tool', 'lure'],
+  'the-quarry': ['wall', 'rest', 'crash'],
+  'the-last-lamp': ['rest', 'crash'],
+};

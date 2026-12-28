@@ -1,8 +1,8 @@
-import type { Action, EnemyKind, GameEvent, Offer, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
+import type { Action, GameEvent, Offer, GameState, NewRunOptions, Preview, StepResult, Vec } from './types.ts';
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
-import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, killEnemy, type Ctx } from './engine.ts';
+import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, tendShade, type Ctx } from './engine.ts';
 import { ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
 import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
 import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
@@ -17,7 +17,7 @@ interface Turn { state: GameState; events: GameEvent[]; ok: boolean; verb: Verb;
 
 export function newRun(o: NewRunOptions): StepResult {
   const vigil = Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
-  const maxOil = K.LANTERN_OIL[o.lantern] - (vigil >= 1 ? 15 : 0), hp = K.START_HP[o.lantern] - (vigil >= 7 ? 1 : 0);
+  const maxOil = K.LANTERN_OIL[o.lantern], hp = K.START_HP[o.lantern] - (vigil >= 7 ? 1 : 0);
   const c: Ctx = {
     ev: [], bits: new Uint8Array(0),
     s: {
@@ -65,6 +65,7 @@ function enterFloor(c: Ctx, index: number, omen: string | null): void {
     seed: s.seed, index, omen, vigil: s.vigil, lantern: p.lantern, relics: p.relics, locked: s.locked, nextId: s.nextId,
   });
   s.floor = made.floor;
+  s.floor.gatherIn = Math.max(K.GATHER_NEXT, s.floor.gatherIn - K.SHADE_TOLL * s.shades);
   s.enemies = made.enemies;
   s.nextId = made.nextId;
   s.phase = 'play';
@@ -112,24 +113,21 @@ function choose(s0: GameState, index: number): Turn {
     return done(c, 'none');
   }
   if (s.phase === 'boon') {
-    const paid = s.offers.some((o) => o.cost > 0);
-    if (offer && offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
     if (offer && useless(s, offer)) return refuse(s0, 'Glass does not mend.');
-    if (offer) { gainAsh(c, -offer.cost); takeOffer(c, offer); } else if (!paid) declineBoon(c);
-    // The first is a gift. What is left can be bought.
-    const price = (offer?.cost ?? 0) + K.BOON_PRICE;
-    if (offer && s.offers.length > 1 && s.player.ash >= price) {
-      s.offers = s.offers.filter((o) => o !== offer).map((o) => ({ ...o, cost: price }));
-      setPhase(c, 'boon');
-      return done(c, 'none');
-    }
-    if (isBossFloor(s.floor.index + 1)) enterFloor(c, s.floor.index + 1, null);
-    else { s.offers = pathOffers(s); setPhase(c, 'path'); }
+    if (offer) takeOffer(c, offer); else declineBoon(c);
+    goOn(c);
     return done(c, 'none');
   }
   if (!offer) return refuse(s0, 'One of the ways must be taken.');
   enterFloor(c, s.floor.index + 1, offer.id);
   return done(c, 'none');
+}
+
+/** On to the next floor, by a way the player chooses unless a keeper waits there. */
+function goOn(c: Ctx): void {
+  const { s } = c;
+  if (isBossFloor(s.floor.index + 1)) enterFloor(c, s.floor.index + 1, null);
+  else { s.offers = pathOffers(s); setPhase(c, 'path'); }
 }
 
 /** Things lying where the player now stands. A heart is left alone at full health. */
@@ -175,7 +173,11 @@ const cutsStone = (c: Ctx): boolean => has(c.s, 'sacristans_key') && (c.bits[c.s
 /** What walking into a tile would do, or why it cannot be done. */
 function intent(c: Ctx, to: Vec): Verb | string {
   const { s } = c, f = s.floor, e = enemyAt(s, to.x, to.y), t = tileAt(f, to.x, to.y);
-  if (e) return !isStoneIn(s, c.bits, e) || cutsStone(c) ? 'strike' : 'shove';
+  if (e) {
+    if (isStoneIn(s, c.bits, e) && !cutsStone(c)) return 'shove';
+    // The first lesson is light alone.
+    return s.tutorial && f.index === 1 ? 'The blade is the next lesson. Hold it with your light.' : 'strike';
+  }
   if (t === 'floor') return 'move';
   if (t === 'brazier') return f.braziers.find((b) => same(b, to))?.lit ? 'The brazier already burns.' : 'light';
   if (t === 'stairs') return f.stairsOpen ? 'descend' : f.boss ? 'The stair is sealed while its keeper stands.' : 'The stair is sealed. Light every brazier.';
@@ -231,7 +233,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
     }
   } else if (a.type === 'wait') {
     if (has(s, 'held_breath')) p.flags.breath = 1;
-    if (has(s, 'dripping_candle') && !s.floor.lights.some((l) => l.kind === 'candle' && same(l, p))) { trigger(c, 'dripping_candle'); addLight(c, 'candle', p, 1, 3); }
+    if (has(s, 'dripping_candle') && !s.floor.marks.some((m) => m.kind === 'shade' && same(m, p)) && !s.floor.lights.some((l) => l.kind === 'candle' && same(l, p))) { trigger(c, 'dripping_candle'); addLight(c, 'candle', p, 1, 3); }
   } else {
     const slot = p.tools[a.slot], info = slot && TOOLS[slot.id];
     if (!slot || !info) return refuse(s0, 'You carry nothing there.');
@@ -261,6 +263,7 @@ export function runTurn(s0: GameState, a: Action): Turn {
     if (e.hp > 0 && !heldSet.has(e.id) && s.phase === 'play') act(c, e);
   }
   checkGoal(c);
+  if (!stopped(s)) tendShade(c, snap, verb === 'wait');
   if (!stopped(s)) endOfTurn(c, snap);
   if (s.tutorial && isDead(s)) {
     // A lesson can be failed but not lost: the floor starts again.
@@ -318,6 +321,12 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (!has(s, 'blind_saint') && (!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
+  const saints = s.enemies.filter((e) => e.kind === 'saintA' || e.kind === 'saintB');
+  for (const e of s.enemies) if (e.data.loose === 1) e.data.loose = 0; else if (saints.length === 1 && e === saints[0] && isStoneIn(s, snap, e)) {
+    // No light holds the last saint two turns running.
+    e.data.loose = 1;
+    c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) });
+  }
   f.turn++;
   s.stats.turns++;
 
@@ -325,11 +334,12 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
   if (sun?.data.tideIn) {
     sun.data.tideIn--;
     if (sun.data.tideIn === 1) c.ev.push({ type: 'enemySpecial', id: sun.id, name: 'tideTurning', at: at(sun) });
-    if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 6; }
+    if (sun.data.tideIn === 0) { flipTide(c, sun); sun.data.tideIn = 3 * sun.hp > sun.maxHp ? 8 : 5; }
   }
-  if (!s.tutorial && !s.goal && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40)) {
-    // A dark lantern calls them twice as fast.
-    f.gatherIn -= p.shutterOpen && p.oil > 0 || p.lantern === 'votive' ? 1 : 2;
+  const quiet = f.boss && !s.enemies.some((e) => isBoss(e.kind));
+  if (!s.tutorial && !s.goal && !quiet && !(has(s, 'quiet_shoes') && !flag(s, 'kindled') && f.turn <= 40)) {
+    // A closed lantern calls them twice as fast.
+    f.gatherIn -= p.shutterOpen || p.lantern === 'votive' ? 1 : 2;
     if (f.gatherIn <= 0) gather(c);
   }
 }
@@ -351,24 +361,27 @@ function baskInFire(c: Ctx, snap: Uint8Array): void {
     } else if (here & (HEARTH | GLOW) && isStoneIn(s, snap, e)) {
       e.data.bask = (e.data.bask ?? 0) + 1;
       if (e.data.bask < K.CRUMBLE) continue;
-      e.data.hollow = 1;
-      c.ev.push({ type: 'enemySpecial', id: e.id, name: 'crumble', at: at(e) });
-      killEnemy(c, e, 'other');
+      e.data.loose = 2;
+      c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) });
     }
   }
 }
 
+/** The bell calls a creature, except where a keeper stands. A late toll also wakes everything: light holds nothing for one turn. */
 function gather(c: Ctx): void {
   const { s } = c, f = s.floor, count = ++f.gatherings;
   c.ev.push({ type: 'gathering' });
   c.bits = lightBits(s);
-  const spots = gatherSpots(s, c.bits).slice(0, 4);
-  if (spots.length && s.enemies.length < K.GATHER_CROWD) {
+  if (f.boss || count >= K.GATHER_BITE) {
+    for (const e of s.enemies) if (!e.data.loose) { e.data.loose = 1; c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) }); }
+  }
+  const spots = f.boss ? [] : gatherSpots(s, c.bits).slice(0, 4);
+  if (spots.length && s.enemies.length < K.GATHER_CROWD && s.enemies.filter((e) => e.data.called).length < K.CALLED) {
     const roll = hash(`${s.rng}/${count}`);
     s.rng = roll;
-    raise(c, count === 4 && !f.boss ? 'eclipse' : count > 5 && count % 3 === 0 ? { cloister: 'lurcher', cistern: 'brute', undersun: 'wraith' }[f.stratum] as EnemyKind : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!);
+    raise(c, count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!).data.called = 1;
   }
-  if (count >= K.GATHER_BITE) hurtPlayer(c, 1, 'other', true);
+  if (count >= K.GATHER_DOOM) hurtPlayer(c, 1, 'other', true);
   f.gatherIn = Math.max(K.GATHER_MIN, K.GATHER_NEXT - count);
 }
 
@@ -381,7 +394,6 @@ function descend(c: Ctx, to: Vec): void {
     if (s.floor.index >= TUTORIAL.length) setPhase(c, 'won'); else enterFloor(c, s.floor.index + 1, null);
     return;
   }
-  if (s.floor.boss) heal(c, K.BOSS_HEAL);
   s.offers = boonOffers(s);
   setPhase(c, 'boon');
 }

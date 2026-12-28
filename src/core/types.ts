@@ -52,7 +52,7 @@ export interface LightSource extends Vec { id: number; kind: 'flare' | 'candle' 
 export interface DarkPool extends Vec { id: number; radius: number; ttl: number }
 
 /** Things drawn on the floor. Graves raise husks; salt cannot be crossed by creatures. ttl null = permanent. */
-export interface FloorMark extends Vec { id: number; kind: 'grave' | 'salt'; ttl: number | null }
+export interface FloorMark extends Vec { id: number; kind: 'grave' | 'salt' | 'shade'; ttl: number | null }
 
 export interface Pickup extends Vec { id: number; kind: 'oil' | 'heart' | 'ash' | 'tool'; amount: number; toolId?: string }
 
@@ -190,6 +190,7 @@ export interface RelicInfo { id: string; name: string; text: string; flavour: st
 export interface ToolInfo { id: string; name: string; text: string; charges: number; targeting: 'none' | 'tile' | 'dir'; range: number }
 export interface OmenInfo { id: string; name: string; text: string }
 export interface LanternInfo { id: LanternId; name: string; text: string }
-export interface StationInfo { title: string; epigraph: string; goal: string; par: number }
+/** `id` never changes, wherever the station stands. `solution` solves it in `par` actions. */
+export interface StationInfo { id: string; title: string; epigraph: string; goal: string; par: number; solution: readonly Action[] }
 export interface VigilInfo { name: string; text: string }
 export interface TutorialInfo { title: string; text: string; goal: string }

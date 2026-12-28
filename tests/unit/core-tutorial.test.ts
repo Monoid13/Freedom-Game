@@ -132,10 +132,10 @@ describe('tutorial', () => {
     for (let i = 0; i < 300 && s.phase === 'play'; i++) s = step(s, lookahead(s, compass, r, { depth: 4, width: 6 })).state;
     expect(s).toMatchObject({ phase: 'won', tutorial: true });
   });
-  test('walking straight through floor 5 fails: failing restarts it and never ends the run', () => {
+  test('standing in the dark on floor 5 fails: failing restarts it and never ends the run', () => {
     let s = lesson(5), restarts = 0;
     for (let i = 0; i < 60; i++) {
-      const r = step(s, { type: 'wait' });
+      const r = step(s, { type: s.player.shutterOpen ? 'shutter' : 'wait' });
       if (r.events.some((e) => e.type === 'floorEnter')) restarts++;
       s = r.state;
       expect(s.phase).toBe('play');

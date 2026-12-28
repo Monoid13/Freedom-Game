@@ -5,9 +5,9 @@ import { OMENS } from '../../src/core/data';
 import { isSolvable, makeFloor } from '../../src/core/gen';
 
 describe('generation', () => {
-  test('600 seeds: every floor can be finished and starts fairly', () => {
-    const names = new Set<string>();
-    for (let k = 0; k < 600; k++) for (const index of [1 + (k % 12), 1 + ((k + 5) % 12)]) {
+  const names = new Set<string>();
+  test.each([0, 150, 300, 450])('600 seeds: every floor can be finished and starts fairly, seeds from %i', (from) => {
+    for (let k = from; k < from + 150; k++) for (const index of [1 + (k % 12), 1 + ((k + 5) % 12)]) {
       const omens = [null, ...Object.keys(OMENS)], omen = index % 4 && index > 1 ? omens[k % omens.length]! : null;
       const { floor, enemies, start } = makeFloor({ seed: `gen${k}`, index, omen, vigil: k % 9, lantern: 'hooded', relics: [], locked: [], nextId: 1 });
       names.add(floor.name);
@@ -22,6 +22,8 @@ describe('generation', () => {
       expect(first.state.player.hp, 'hurt on the first turn').toBe(s.player.hp);
       expect(Object.keys(creatureStates(s))).toHaveLength(enemies.length);
     }
+  });
+  test('and every room was among them', () => {
     expect(names.size).toBe(27);
   });
   test('a floor never opens with a crowd, whatever is added to it', () => {
