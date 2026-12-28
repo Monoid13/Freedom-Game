@@ -45,12 +45,12 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */
-export const BUDGET = [0, 5, 9, 11, 0, 12, 13, 14, 0, 17, 18, 19, 0];
+export const BUDGET = [0, 5, 9, 11, 0, 12, 13, 14, 0, 18, 20.5, 22, 0];
 /** The most creatures a floor draws from its budget. Omens and relics add to it, up to CROWD in all. */
 export const CAST = 8;
 export const CROWD = 9;
 /** How many of a floor's creatures are awake from the start: light never holds them. Index = depth. */
-export const AWAKE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 0];
+export const AWAKE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 4, 0];
 /** The Gathering calls no more while this many creatures stand on the floor. */
 export const GATHER_CROWD = 12;
 /** Nor while this many of those it called still stand. */

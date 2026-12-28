@@ -97,14 +97,14 @@ export const LANTERNS: Record<LanternId, LanternInfo> = {
 /** Index = vigil level. Every level keeps the rules of the levels below it. */
 export const VIGILS: VigilInfo[] = [
   { name: 'Vespers', text: 'The descent as it was first walked.' },
-  { name: 'Thin Oil', text: 'Your lantern holds 15 less oil.' },
-  { name: 'Lean Offerings', text: 'You are offered 1 fewer boon to choose from after each floor.' },
-  { name: 'Early Gathering', text: 'The bell tolls 10 turns sooner on every floor.' },
-  { name: 'Old Wounds', text: 'You begin with 1 less heart.' },
-  { name: 'Cold Hearths', text: 'Braziers light 1 tile less far.' },
-  { name: 'Open Eyes', text: 'Two more creatures on every floor are awake: light never holds them.' },
-  { name: 'Bare Altars', text: 'A fallen keeper leaves you no boon.' },
-  { name: 'The Long Night', text: 'Every husk that waits on a floor is a lurcher instead.' },
+  { name: 'Early Gathering', text: 'The bell tolls 14 turns sooner on every floor.' },
+  { name: 'Open Eyes', text: 'Four more creatures on every floor are awake: light never holds them.' },
+  { name: 'The Quick', text: 'Every husk that waits on a floor is a lurcher instead.' },
+  { name: 'Wrathful Keepers', text: 'A keeper strikes for 1 more heart, and what it raises are lurchers.' },
+  { name: 'The Unwalled', text: 'A wraith walks every floor that has no keeper.' },
+  { name: 'Heavy Hands', text: 'Every other creature strikes for 1 more heart too.' },
+  { name: 'Old Wounds', text: 'You begin with 1 less heart, and no shrine or boon mends you.' },
+  { name: 'The Long Night', text: 'Nearly everything that lives here is awake.' },
 ];
 
 /** Index = floor.index - 1 in a tutorial run. */

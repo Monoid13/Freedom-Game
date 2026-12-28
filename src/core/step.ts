@@ -17,7 +17,7 @@ interface Turn { state: GameState; events: GameEvent[]; ok: boolean; verb: Verb;
 
 export function newRun(o: NewRunOptions): StepResult {
   const vigil = Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
-  const maxOil = K.LANTERN_OIL[o.lantern] - (vigil >= 1 ? 15 : 0), hp = K.START_HP[o.lantern] - (vigil >= 4 ? 1 : 0);
+  const maxOil = K.LANTERN_OIL[o.lantern], hp = K.START_HP[o.lantern] - (vigil >= 7 ? 1 : 0);
   const c: Ctx = {
     ev: [], bits: new Uint8Array(0),
     s: {
@@ -394,7 +394,6 @@ function descend(c: Ctx, to: Vec): void {
     if (s.floor.index >= TUTORIAL.length) setPhase(c, 'won'); else enterFloor(c, s.floor.index + 1, null);
     return;
   }
-  if (s.vigil >= 7 && s.floor.boss) { goOn(c); return; }
   s.offers = boonOffers(s);
   setPhase(c, 'boon');
 }

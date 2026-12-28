@@ -8,6 +8,8 @@ through a drowned cathedral to the thing that swallowed the sun.
 ## The one rule
 - A creature **in light is stone**: it cannot act and your blade cannot hurt it. It can be **shoved**.
 - A creature **in darkness is flesh**: it moves and attacks, and your blade can kill it.
+- An **awake** creature is flesh in any light (`data.loose` above 0). Some are awake from the start in the deep; the rest are woken by the bell
+  or by standing too long in light that is not yours.
 - Your lantern throws a **cone in the direction you face**, and you face the way you move. What you look at stops.
   What you turn your back on comes.
 - **Bodies cast shadows.** A stone creature blocks the beam, and whatever stands behind it is free.
@@ -19,7 +21,8 @@ Every other rule exists to make that one more interesting. If a feature does not
 2. Light is recomputed once: the **snapshot**. Nothing the creatures do changes it during their phase.
 3. Each creature, oldest first: stone in the snapshot does nothing, and a wind-up in progress is held, not lost. Flesh acts.
    **Every blow is telegraphed**: it is wound up on fixed tiles in one action and lands on those tiles in the next.
-   A creature that walks up to your side winds up in that same action.
+   A creature that walks up to your side winds up in that same action. A husk, lurcher, eclipse or wraith whose blow meets nobody is
+  **carried into the tile it struck**. Creatures never mark a wall.
 4. Timed lights, darkness, salt, oil, fixed light (below) and the Gathering tick. Light is recomputed for display.
 
 Everything is deterministic given (state, action), so the UI previews any action exactly. No hidden dice in combat.
@@ -37,12 +40,14 @@ Everything is deterministic given (state, action), so the UI previews any action
 stone or not. Into a wall, pillar, glass, brazier or shrine: it rests there unharmed. A creature that cannot move does not slide.
 
 ## Resources
-- **Hearts**: 5 (Bullseye and Votive 6, Janus 4). A boss heals 1.
-- **Oil**: burns 1 a turn while the shutter is open (Votive: every other turn). At 0 the lantern is dark. A kill gives 3, a flask 15, a stair 8.
-- **Ash**: 1 to 6 for a kill. Spent at shrines, and after any floor: the first boon is free, a second costs 15 and a third 30.
-  Taking none gives 2.
-- **The Gathering**: the first creature crawls from the dark after 44 turns, then the gaps shrink from 9 turns to 3.
-  **While your lantern is dark the count runs twice as fast**, except for the Votive. From the 14th on, each also takes a heart.
+- **Hearts**: 5 (Bullseye 6). They come back only through relics, boons and shrines.
+- **Oil**: burns 1 a turn while the shutter is open (Votive: every other turn). At 0 an open lantern still
+  lights the one tile you face. A kill gives 3, a flask 15, a stair 8.
+- **Ash**: 1 to 6 for a kill. Spent at shrines. After a floor you take one boon; taking none gives 2 ash.
+- **The Gathering**: the first creature crawls from the dark after 36 turns, then the gaps shrink from 10 turns to 3.
+  **While your shutter is closed the count runs twice as fast**, except for the Votive. At most 5 of those it called stand at once.
+  From the 7th toll on, each wakes every creature for one turn. From the 20th on, each also takes a heart: that only ends what would never end.
+  Where a keeper stands the bell calls nobody; every toll wakes the keeper instead, and it is silent once the keeper has fallen.
 
 ## A floor
 Light every brazier to open the stair, then descend. A run is 12 floors in three strata, with a boss on 4, 8 and 12.
@@ -50,16 +55,25 @@ After each floor come the boons (relics change rules; tools are active), then a 
 
 A floor opens with **at most 9 creatures**. Depth makes them costlier, not more numerous: up to 8 are drawn from the floor's budget, and
 omens and relics add theirs. From floor 5 on, Bellringers, Eclipses and Cantors start on watch over the braziers.
+From floor 3 on some creatures stand in file, each in the shadow of the one before it. From floor 9 on every second husk is a lurcher, and 3 or 4
+creatures are awake from the start.
 The Gathering calls nothing more while 12 creatures stand.
 
 **Fixed light** (braziers of radius 2, moonbeams, candles, flares) is safe ground, but not for ever:
 - Creatures balk at its edge for 3 turns, then walk in and turn to stone.
-- Stone that stands in brazier or moonlight for 10 turns crumbles and pays nothing.
+- Stone that stands in brazier or moonlight for 10 turns wakes, and light never holds it again.
 - A brazier whose light falls on a boss goes out, one each turn.
 
 ## Endings
-A boss that dies **while you stand in the dark** leaves its shade with you. Fell all three so and the run ends at **dusk**; otherwise
-at **dawn**. State: `shades`, `ending`.
+A fallen keeper leaves its **shade** on the floor where it stood. Any light burns it, but you have one action first to close the shutter.
+Wait on it in the dark and it goes with you; each one carried brings the bell 6 turns sooner on every later floor. The Drowned Sun leaves one only
+to somebody who carries two, and all fires go out with it: take that one too and the descent ends at **dusk**, let it burn and it ends at **dawn**.
+State: `shades`, `ending`, marks of kind `shade`.
+
+## Vigils
+Eight rules against you, each added to those before: the bell 14 turns sooner; 4 more creatures awake on every floor; every husk a lurcher;
+keepers strike for 1 more heart and raise lurchers; a wraith on every floor without a keeper; every other blow 1 more heart too; 1 less heart and no mending from shrines or boons;
+up to 3 more creatures awake.
 
 ## The Stations
 24 fixed puzzles outside the descent, in rising difficulty. One heart, no chance, no Gathering, no oil burned, no crumbling. The goal is to
@@ -75,16 +89,16 @@ leave nothing standing, to light every brazier, or to reach the stair. Par is th
 | Kind | Hearts | Question |
 |---|---|---|
 | husk | 1 | The basic lesson. Strikes for 1. |
-| lurcher | 1 | Moves two tiles at a time and goes round the light. How long can you look away? |
+| lurcher | 1 | Moves two tiles at a time, goes round the light, and its blow reaches the tile behind you too. How long can you look away? |
 | moth | 1 | Inverted: moves only in light, helpless in the dark. Drains 6 oil. Casts no shadow, flies over pits. |
 | cantor | 1 | Sings along a whole line for 1, and hits any creature in it. Use stone as cover. |
-| brute | 3 | Cannot be shoved. Swings across three tiles for 2. |
+| brute | 3 | Cannot be shoved. Swings across three tiles for 2, then rests a turn. |
 | eclipse | 2 | No light but a flare survives near it. Moves every other turn. |
 | snuffer | 1 | Ignores you and puts out braziers, whose light does not hold it. |
 | wraith | 2 | Passes through walls and pillars; pits do not hold it. Strikes for 2. |
 | **The Sexton** | 4 | Until first hurt he raises one husk at a time and never strikes: shove it into him, or let him come and strike in the dark. Then two husks and an arc for 1. Every wound sends him to the farthest dark grave. |
-| **The Twin Saints** | 6 each | Light on both holds only the nearer, and the free one grows wrathful. |
-| **The Drowned Sun** | 20 | Burns rows and columns, then diagonals, for 2. At high tide light frees and darkness holds. |
+| **The Twin Saints** | 5 each | Light on both holds only the nearer, and the free one grows wrathful. No light holds the last one two turns running. |
+| **The Drowned Sun** | 20 | Burns rows and columns, then diagonals, for 2. At high tide light frees and darkness holds. The tide turns every 8 turns, in its last third every 5, and then it burns all eight ways. |
 
 ## Lanterns (starting characters)
 - **Hooded** — a 90 degree cone, 4 tiles deep.

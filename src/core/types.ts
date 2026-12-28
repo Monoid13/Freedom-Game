@@ -190,6 +190,7 @@ export interface RelicInfo { id: string; name: string; text: string; flavour: st
 export interface ToolInfo { id: string; name: string; text: string; charges: number; targeting: 'none' | 'tile' | 'dir'; range: number }
 export interface OmenInfo { id: string; name: string; text: string }
 export interface LanternInfo { id: LanternId; name: string; text: string }
-export interface StationInfo { title: string; epigraph: string; goal: string; par: number }
+/** `id` never changes, wherever the station stands. `solution` solves it in `par` actions. */
+export interface StationInfo { id: string; title: string; epigraph: string; goal: string; par: number; solution: readonly Action[] }
 export interface VigilInfo { name: string; text: string }
 export interface TutorialInfo { title: string; text: string; goal: string }

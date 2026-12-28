@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { computeLight, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, toolTargets, VIGILS, type GameState } from '../../src/core/index';
 import { CROWD, KILL_OIL, MAX_TOOLS } from '../../src/core/config';
-import { boonOffers, giveTool, pathOffers, takeOffer } from '../../src/core/offers';
+import { boonOffers, shrineOffers, giveTool, pathOffers, takeOffer } from '../../src/core/offers';
 import { heal } from '../../src/core/engine';
 import { lightBits } from '../../src/core/light';
 import { makeFloor } from '../../src/core/gen';
@@ -271,18 +271,22 @@ describe('omens and vigils', () => {
   test('each vigil adds its one rule', () => {
     expect(VIGILS).toHaveLength(9);
     const run = (vigil: number): GameState => newRun({ seed: 'v', lantern: 'hooded', vigil }).state;
-    expect(run(1).player.maxOil).toBe(run(0).player.maxOil - 15);
-    expect(boonOffers(run(1))).toHaveLength(3);
-    expect(boonOffers(run(2))).toHaveLength(2);
-    expect(run(3).floor.gatherIn).toBe(run(2).floor.gatherIn - 10);
-    expect(run(4).player.maxHp).toBe(run(3).player.maxHp - 1);
-    expect(litAt(scene('######\n#B..@#\n######', { open: false, vigil: 5 }), 3, 1)).toBe(false);
-    expect(litAt(scene('######\n#B..@#\n######', { open: false, vigil: 4 }), 3, 1)).toBe(true);
+    expect(run(1).floor.gatherIn).toBe(run(0).floor.gatherIn - 14);
     const awake = (vigil: number): number => floor(null, vigil, 9).enemies.filter((e) => e.data.loose === 2).length;
-    expect(awake(6)).toBe(awake(5) + 2);
-    const past = (vigil: number, boss: boolean): string => { const s = scene('####\n#@E#\n####', { vigil, boss }); s.floor.stairsOpen = true; return play(s, move(E)).s.phase; };
-    expect([past(6, true), past(7, true), past(7, false)]).toEqual(['boon', 'path', 'boon']);
-    expect(run(8).enemies.every((e) => e.kind !== 'husk')).toBe(true);
+    expect(awake(2)).toBeGreaterThan(awake(1));
+    const kinds = (vigil: number, kind: string, index = 6): number => floor(null, vigil, index).enemies.filter((e) => e.kind === kind).length;
+    expect(kinds(2, 'husk')).toBeGreaterThan(0);
+    expect(kinds(3, 'husk')).toBe(0);
+    expect(run(7).player.maxHp).toBe(run(6).player.maxHp - 1);
+    const mends = (vigil: number): boolean => shrineOffers(run(vigil)).some((o) => o.type === 'heal');
+    expect([mends(6), mends(7)]).toEqual([true, false]);
+    const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
+    expect([struck(5), struck(6)]).toEqual([1, 2]);
+    const keeper = (vigil: number): number => { const s = scene('#######\n#.@X..#\n#######', { open: false, vigil, boss: true, hp: 9 }); s.enemies[0]!.hp = 3; let t = s; for (let i = 0; i < 4 && t.player.hp === 9; i++) t = play(t, wait).s; return 9 - t.player.hp; };
+    expect([keeper(3), keeper(4)]).toEqual([1, 2]);
+    expect([kinds(4, 'wraith', 3), kinds(5, 'wraith', 3), kinds(5, 'wraith', 4)]).toEqual([0, 1, 0]);
+    const eyes = (vigil: number): number => floor(null, vigil, 3).enemies.filter((e) => e.data.loose === 2).length;
+    expect(eyes(8)).toBeGreaterThan(eyes(7));
   });
   test('one boon after each floor, and nothing for sale there', () => {
     const s = scene('####\n#@E#\n####', { ash: 50 });
