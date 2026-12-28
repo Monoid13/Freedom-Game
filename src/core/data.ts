@@ -111,8 +111,8 @@ export const VIGILS: VigilInfo[] = [
   { name: 'Heavy Hands', text: 'Every blow from a creature takes 1 more heart.' },
   { name: 'Old Wounds', text: 'You begin with 1 less heart, and neither ash nor boon mends you.' },
   { name: 'The Unwalled', text: 'A wraith walks every floor that has no keeper.' },
-  { name: 'Lean Altars', text: 'Only every second floor leaves you a boon.' },
-  { name: 'Bare Altars', text: 'Only a fallen keeper leaves you a boon.' },
+  { name: 'The Cold Altar', text: 'A floor leaves a boon only if you take its stair before the fifth toll.' },
+  { name: 'Two by Two', text: 'The bell calls two creatures at a time.' },
   { name: 'The Long Night', text: 'Your lantern holds nothing on a turn in which you step.' },
 ];
 

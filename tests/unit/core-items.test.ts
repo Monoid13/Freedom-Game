@@ -281,8 +281,18 @@ describe('omens and vigils', () => {
     expect([mends(3), mends(4)]).toEqual([true, false]);
     const kinds = (vigil: number, kind: string, index = 3): number => floor(null, vigil, index).enemies.filter((e) => e.kind === kind).length;
     expect([kinds(4, 'wraith'), kinds(5, 'wraith'), kinds(5, 'wraith', 4)]).toEqual([0, 1, 0]);
-    const past = (vigil: number, index: number): string => { const s = scene('####\n#@E#\n####', { vigil, index }); s.floor.stairsOpen = true; return play(s, move(E)).s.phase; };
-    expect([past(5, 5), past(6, 5), past(6, 6), past(7, 6)]).toEqual(['boon', 'path', 'boon', 'path']);
+    const past = (vigil: number, tolls: number, index = 5): string => {
+      const s = scene('####\n#@E#\n####', { vigil, index, boss: index === 4 });
+      Object.assign(s.floor, { stairsOpen: true, gatherings: tolls });
+      return play(s, move(E)).s.phase;
+    };
+    expect([past(5, 9), past(6, 4), past(6, 5), past(6, 9, 4)]).toEqual(['boon', 'boon', 'path', 'boon']);
+    const called = (vigil: number): number => {
+      const s = newRun({ seed: 'v', lantern: 'hooded', vigil }).state;
+      s.floor.gatherIn = 1;
+      return play(s, wait).s.enemies.length - s.enemies.length;
+    };
+    expect([called(6), called(7)]).toEqual([1, 2]);
     const crept = (vigil: number, a: Action): number => play(scene('#########\n#@...r..#\n#########', { vigil }), a).s.enemies[0]!.x;
     expect([crept(7, move(E)), crept(8, move(E)), crept(8, wait)]).toEqual([5, 4, 5]);
   });
