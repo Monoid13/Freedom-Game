@@ -2,7 +2,7 @@
 import * as core from '../core/index';
 import type { GameState } from '../core/index';
 
-const RULES = (core as unknown as { FLOOR_RULES?: Record<string, { name: string; text: string }> }).FLOOR_RULES;
+const RULES = Reflect.get(core, 'FLOOR_RULES') as Record<string, { name: string; text: string }> | undefined;
 
 export function floorRule(s: GameState): { id: string; name: string; text: string } | null {
   const id = (s.floor as { rule?: string }).rule;
