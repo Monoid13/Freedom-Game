@@ -1129,9 +1129,9 @@ test('forecast: the longest that real descents produce fits on every small scree
       said.set(key, f.title.length + f.phrases.reduce((n, p) => n + p.text.length + 4, 0) + (hint?.length ?? 0));
     };
     // The careless bot sees more of the first floors' long warnings than the one that searches.
-    for (let i = 0; i < 12; i++) playRun('naive', 'hooded', `early${i}`, 0, { depth: 1, width: 1 }, (_before, _action, s) => { if (s.phase === 'play' && s.floor.index <= 3) keep(ifYouWait(s), aroundYou(s, true)); });
+    for (let i = 0; i < 12; i++) playRun('naive', 'hooded', `early${i}`, 0, { depth: 1, width: 1 }, (_before, _action, { state: s }) => { if (s.phase === 'play' && s.floor.index <= 3) keep(ifYouWait(s), aroundYou(s, true)); });
     for (const [i, lantern] of ['hooded', 'votive', 'janus', 'bullseye', 'hooded', 'votive', 'hooded'].entries()) {
-      playRun('lookahead', lantern, `words${i}`, [4, 0, 4, 0, 4, 0, 8][i], { depth: 2, width: 4 }, (_before, _action, s) => {
+      playRun('lookahead', lantern, `words${i}`, [4, 0, 4, 0, 4, 0, 8][i], { depth: 2, width: 4 }, (_before, _action, { state: s }) => {
         if (s.phase !== 'play') return;
         keep(ifYouWait(s), aroundYou(s, s.floor.index <= 3));
         for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { const m = meaning(s, { x: s.player.x + x, y: s.player.y + y }, false); keep(m.say, m.hint); }
@@ -1354,7 +1354,7 @@ test('a whole descent, from the first floor to the ending', 18, async () => {
   equal(actions.length, log.steps, 'every step of the bot was recorded');
   assert(log.won, 'the bot found no win: the balance has changed, choose other seeds');
   const t = await visit(SMALL, { init: () => {
-    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { deepest: 12, pitKills: 8 } });
+    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { runs: 1, deepest: 12, pitKills: 8 } });
   } });
   await descend(t, log.seed);
   const seen = await t.page.evaluate(async (list) => {
