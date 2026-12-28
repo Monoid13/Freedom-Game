@@ -440,6 +440,140 @@ test('lessons: offered once, playable to the end with the keyboard', 45, async (
   await t.done();
 });
 
+/** The first step of the shortest way to the nearest thing that is still to be done: a cold brazier, then the stair. */
+function toward(s) {
+  const goals = s.floor.stairsOpen ? [s.floor.stairs] : s.floor.braziers.filter((b) => !b.lit);
+  const { width } = s.floor;
+  const key = (v) => v.y * width + v.x;
+  const seen = new Set([key(s.player)]);
+  const queue = [{ x: s.player.x, y: s.player.y, first: null }];
+  for (let at = queue.shift(); at; at = queue.shift()) {
+    for (const [dir, [dx, dy]] of [[0, -1], [1, 0], [0, 1], [-1, 0]].entries()) {
+      const next = { x: at.x + dx, y: at.y + dy, first: at.first ?? dir };
+      if (seen.has(key(next))) continue;
+      seen.add(key(next));
+      if (goals.some((g) => g.x === next.x && g.y === next.y)) return next.first;
+      if (s.floor.tiles[key(next)] === 'floor' && !s.enemies.some((e) => e.x === next.x && e.y === next.y)) queue.push(next);
+    }
+  }
+  return null;
+}
+/** To the brazier and down the stair, in plain sight and with nothing in the way. */
+async function walkTo(act, t) {
+  const { index } = (await t.state()).floor;
+  for (let s = await t.state(); s.floor.index === index; s = await t.state()) await act({ type: 'move', dir: toward(s) });
+}
+
+/**
+ * Someone who has never played: reads what is on the screen, does what it says and nothing clever. If the words change,
+ * so does what this reader does, and if following them is not enough, this fails.
+ */
+for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }, VIEWPORTS[4]]) {
+  test(`lessons at ${view.name}: a newcomer who only follows the words on the screen gets through, unhurt`, 35, async () => {
+    const t = await visit(view);
+    const { page } = t;
+    await t.click(/^Descend/);
+    await t.on('offer');
+    await t.click('Take the lessons');
+    await t.on('play');
+    const DIRS = ['north', 'east', 'south', 'west'];
+    const read = async () => page.evaluate(() => {
+      const text = (q) => [...document.querySelectorAll(q)].filter((e) => e.checkVisibility()).map((e) => e.innerText.replace(/\s+/g, ' ')).join(' ');
+      return { lesson: text('.place-no'), panel: text('.tutor'), will: text('.fc-list'), tip: text('.fc-hint') };
+    });
+    const act = async (a) => {
+      const before = await t.state();
+      const r = step(before, a);
+      assert(r.ok, `${JSON.stringify(a)} can be done`);
+      assert(!r.events.some((e) => e.type === 'playerHurt'), `lesson ${before.floor.index}: hurt by ${JSON.stringify(a)}, having read ${JSON.stringify(await read())}`);
+      const over = r.state.phase === 'won';
+      const how = async () => {
+        if (!view.touch) await pressAction(t, a, 1);
+        else if (a.type === 'move') await page.getByRole('button', { name: `Move ${DIRS[a.dir]}` }).tap();
+        else if (a.type === 'face') { await t.click('Turn'); await page.getByRole('button', { name: `Move ${DIRS[a.dir]}` }).tap(); }
+        else if (a.type === 'shutter') await page.locator('.verbs').getByText('Shutter').tap();
+        else await page.locator('.verbs').getByText('Wait').tap();
+      };
+      if (over) await how(); else await t.expectAction(a, how);
+      return r;
+    };
+    const go = (dir) => act({ type: 'move', dir });
+    /** Do what a tip says: "Not hurt if you strike the husk to the east or turn to face south." */
+    const obey = async (tip) => {
+      const first = /(?:Not hurt|Clear of the attack) if you (.*?)( or |\.|, )/.exec(tip)?.[1];
+      const dir = DIRS.findIndex((d) => first?.includes(d));
+      assert(first, `the tip says what to do: ${tip}`);
+      await act(/shutter/.test(first) ? { type: 'shutter' } : /turn to face/.test(first) ? { type: 'face', dir } : { type: 'move', dir });
+    };
+    const says = async (n, ...words) => {
+      const { lesson, panel } = await read();
+      assert(lesson.startsWith(`Lesson ${n} `), `this is lesson ${n}: ${lesson}`);
+      for (const w of words) assert(panel.includes(w), `lesson ${n} says "${w}": ${panel}`);
+    };
+    const me = async () => (await t.state()).player;
+    const [N, E, S, W] = [0, 1, 2, 3];
+
+    await says(1, 'Walk towards the husk', 'Step up into the alcove', 'walk into the brazier', 'take the stair');
+    await t.shot('newcomer-1');
+    const fire = (await t.state()).floor.braziers[0];
+    while ((await me()).x < fire.x) await go(E);
+    await go(N);
+    await go(N);
+    await says(1, 'The stair is open');
+    await go(E);
+
+    await says(2, 'close the shutter', 'when it comes to you in the dark, step into it', 'light the brazier', 'go back to the stair');
+    await t.shot('newcomer-2');
+    await act({ type: 'shutter' });
+    for (let i = 0; i < 12 && !/strike/i.test((await read()).tip); i++) await act({ type: 'wait' });
+    await go(E);
+    await says(2, 'Now light the brazier');
+    while (!(await t.state()).floor.stairsOpen) await go(E);
+    await says(2, 'The stair is open');
+    while ((await me()).x > (await t.state()).floor.stairs.x) await go(W);
+    await go(S);
+
+    await says(3, 'Walk into stone to shove it', 'Shove the husk into the pit');
+    await t.shot('newcomer-3');
+    while ((await t.state()).enemies.length) await go(E);
+    await says(3, 'Now light the brazier');
+    await walkTo(act, t);
+
+    await says(4, 'Shove the first husk between the moonlight and the second', 'strike the second in its shadow');
+    await t.shot('newcomer-4');
+    const [first, second] = (await t.state()).enemies.map((e) => e.id);
+    await go(E);
+    await go(E);
+    assert((await t.state()).enemies.some((e) => e.id === first), 'the first husk was shoved, not lost');
+    for (let i = 0; i < 12 && (await t.state()).enemies.some((e) => e.id === second); i++) {
+      const s = await t.state();
+      const goal = s.enemies.find((e) => e.id === second);
+      const { tip } = await read();
+      if (/Not hurt if/.test(tip)) await obey(tip);
+      else await go(Math.abs(goal.x - s.player.x) > 1 || goal.y === s.player.y ? (goal.x > s.player.x ? E : W) : goal.y > s.player.y ? S : N);
+    }
+    await says(4, 'Now light the brazier');
+    await walkTo(act, t);
+
+    await says(5, 'marks the tiles it will strike one turn before', 'Be elsewhere', 'Light every brazier and take the stair');
+    await t.shot('newcomer-5');
+    // An open fight, with more than one way through it. What the tips say keeps this reader from every wound for as long
+    // as they are followed; how to win it is the player's own affair, and here the solver's.
+    for (let i = 0; i < 10; i++) {
+      const { tip } = await read();
+      if (/Not hurt if|Clear of the attack/.test(tip)) { await obey(tip); continue; }
+      const s = await t.state();
+      const dir = toward(s);
+      if (dir === null || tip.includes('Every way you can go hurts') || new RegExp(`Going [^.]*${DIRS[dir]}`).test(tip)) await act({ type: 'wait' });
+      else await go(dir);
+    }
+    for (const a of solve(await t.state())) await act(a);
+    await t.on('title');
+    assert(await page.getByText('The lessons are done').isVisible(), 'a word on finishing');
+        await t.done();
+  });
+}
+
 test('keyboard: sixty turns match the simulation, then reload and resume exactly', 50, async () => {
   const t = await visit(SMALL);
   await descend(t, 'e2e keys');

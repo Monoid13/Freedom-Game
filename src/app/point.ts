@@ -3,7 +3,7 @@ import { LANTERNS, step, threatenedTiles, TOOLS } from '../core/index';
 import type { Action, Dir, GameState, Vec } from '../core/index';
 import type { Overlay } from '../render/index';
 import { readingCard, type Card, type Saying } from '../ui/hud';
-import { cap, DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, previewOf, readEnemy, readTile, same, STUCK, tileAt, type Forecast } from './telling';
+import { ahead, cap, DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, previewOf, readEnemy, readTile, same, STUCK, tileAt, type Forecast } from './telling';
 import { pathTiles, planWalk, type WalkPlan } from './walk';
 
 export const WAIT: Action = { type: 'wait' };
@@ -90,7 +90,8 @@ export function aroundYou(s: GameState, guided = false): string | null {
   const steps = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: ask({ type: 'move', dir }) })).filter((x) => x.f.ok);
   const turns = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: ask({ type: 'face', dir }) })).filter((x) => x.f.ok);
   const shutter = ask({ type: 'shutter' });
-  const stay = hurts(ask(WAIT));
+  const waiting = ask(WAIT);
+  const stay = hurts(waiting);
   const front = steps.find((x) => x.dir === s.player.dir)?.f;
   const out: string[] = [];
   if (stay && guided) {
@@ -100,6 +101,11 @@ export function aroundYou(s: GameState, guided = false): string | null {
     const best = safe.sort((a, b) => worth(b) - worth(a)).slice(0, 2).map((f) => lower(f.title));
     const tools = s.player.tools.some((t) => t.charges > 0);
     return best.length ? `Not hurt if you ${best.join(' or ')}.` : tools ? 'Every step and turn hurts. A tool may help.' : 'Whatever you do hurts now.';
+  }
+  // An attack that only the light holds back is a trap for whoever stands still: say how to leave it.
+  if (guided && waiting.preview.threatened.some((t) => same(t, s.player))) {
+    const clear = steps.filter(({ dir, f }) => f.preview.verb === 'move' && !hurts(f) && !f.preview.threatened.some((t) => same(t, ahead(s.player, dir)))).map((x) => DIRS[x.dir]);
+    if (clear.length) out.push(`Clear of the attack if you step ${list(clear)}.`);
   }
   if (front?.phrases.some((p) => p.text === STUCK)) out.push('What is ahead of you will not budge.');
   else if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${lower(front.title)}.`);
