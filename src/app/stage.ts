@@ -166,8 +166,11 @@ export class Stage {
   draw(now: number, covered: boolean): void {
     const gap = Math.min(100, Math.max(0, now - this.seen));
     this.seen = now;
-    this.warm += gap;
-    this.warmFrames++;
+    // A scene keeps its canvas hidden until its first picture is finished, however long that takes, and only then fades in.
+    if (this.lost || this.canvas?.style.visibility !== 'hidden') {
+      this.warm += gap;
+      this.warmFrames++;
+    }
     this.quiet += gap;
     const { fresh, busy } = this;
     const since = now - this.drawn;
