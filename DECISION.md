@@ -365,3 +365,20 @@ Played by hand and by a script that follows only the words on the screen, at 390
 | 2026-12-28 | Worker B | Two ways of measuring were thrown away: wall time without repeats, and the time of the page's thread, which gave the same at 4 and 6 times | `slow.mjs` times each turn five times in the page and keeps the best | Whatever else runs can only add time |
 | 2026-12-28 | Worker B | The turning lamp was silent; monstrance, candles and mending with ash sounded like other stone, a flare and any healing | A voice each. `ear.mjs apart` measures how far a sound is from the one most like it: the young ones 0.21 to 0.49, half of the others under 0.20. Lamp, candle of the dead, monstrance and mending stand 6.5 dB or more above any music | To be known by ear alone. The pivot is heard only when the beam turns |
 | 2026-12-28 | Worker B | The list in the picture of the ending was cut off | Title, story and picture only. All pictures and `play.webp` made anew from the rules on main | The counts mean something only to whoever played |
+
+## Round 5 — Worker A: vigils six and seven, what relics are worth, whom a run meets
+
+Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 8 (three sets of seeds, the same for every vigil; those of 6 to 8 on the first set were played on a trial copy with the same two rules). Learner: 240 descents each.
+
+| Vigil | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|---|
+| Lookahead wins | 96% | 90% | 96% | 81% | 69% | 66% | 45% | 42% | 32% |
+| Learner wins | 23% | 10% | 8% | 3% | 0% | 0% | 0% | 0% | 0% |
+| Learner, mean floor | 8.6 | 8.0 | 7.4 | 5.8 | 4.9 | 4.4 | 3.9 | 3.6 | 2.6 |
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Worker A | Vigils 6 and 7 only took boons away. Rules tried on top of vigil 5 (71%), 48 lookahead descents each: light turned over for a turn at every toll 90%, smaller hearth light 83%, only the nearest creature held 75%, a toll with every brazier lit 73%, every toll wakes all 71%, shoved stone wakes 67%, no boon after the fifth toll 48%, that and two called by a toll 31% | Vigil 6: a floor leaves a boon only if its stair is taken before the fifth toll; keepers always leave theirs. Vigil 7: the bell calls two at a time | Both are rules about the bell that change what a player does. The others left the expert where it was, or helped it |
+| 2026-12-28 | Worker A | The learner falls earlier at every vigil. The lookahead's steps from 4 to 5 and from 6 to 7 are within chance, and vigil 8 is 32%, above the target of 25% | No change; left open | With the altar cold at the fourth toll, 96 descents gave 28% at vigil 8 (against 32%) and 38% at 6 (against 49%): it moves the wrong vigil, and still misses |
+| 2026-12-28 | Worker A | One gift at the start, 100 learner descents each on paired seeds, standard error 0.23 to 0.45 floors. Most: Follow Through +2.3 floors, Vesper Ward +1.8, Sacristan's Key +1.8, Paper Shroud +1.7. No gain seen: Snuffing Cap, Blessed Salt, Lidless Saint, Glass Heart, Far Lens, Grave Candle | No relic or tool was changed. `tools/relics.ts` now also takes tools and pairs joined by +, and shows each lantern | The bots choose boons at random, so what players would leave is not known. The learner looks two turns ahead and may use tools badly. Pairs were not measured |
+| 2026-12-28 | Worker A | 200 learner descents at vigil 0. Met in: monstrance 96%, 2.0 each time, 85% of them held, 35% pushed; echo 86%, 3.5, 50% held, 15% pushed; wraith 54%; snuffer 58%. The two new kinds took 0.03 and 0.05 hearts and ended 0.5% of runs each. Special floors: lamp 18%, tide 13%, pyre 16% of runs | `npm run balance` prints these figures for every kind. No change | They are met often enough to be learned, but are hardly a danger. A special floor is seen once in several descents |
