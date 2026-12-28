@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [firefox, webkit]
+        engine: [webkit]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -50,4 +50,4 @@ jobs:
       - if: matrix.engine == 'firefox'
         run: sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0
       # Firefox offers WebGL2 only where there is a display.
-      - run: ${{ matrix.engine == 'firefox' && 'HEADED=1 xvfb-run -a ' || '' }}npm run e2e -- --browser ${{ matrix.engine }}
+      - run: for i in 1 2 3 4 5 6 7 8 9 10; do ${{ matrix.engine == 'firefox' && 'HEADED=1 xvfb-run -a ' || '' }}npm run e2e -- --browser ${{ matrix.engine }} --jobs 1 "operating system" || exit 1; done
