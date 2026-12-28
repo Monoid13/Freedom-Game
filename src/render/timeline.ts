@@ -1,4 +1,5 @@
-import type { EnemyKind, GameEvent, Vec } from '../core/index';
+import type { EnemyKind, Floor, GameEvent, Vec } from '../core/index';
+import { GATHER_BITE } from '../core/index';
 
 /** One event placed in time. `at` is when it starts, `dur` how long its main motion takes, both in ms. */
 export interface Cue { at: number; dur: number; ev: GameEvent }
@@ -14,6 +15,9 @@ export const soulAt = (i: number): number => 0.2 + Math.min(i, 7) * 0.065;
 
 /** Who is left behind when one of a pair dies. No other boss has anyone to mourn it. */
 export const TWIN: Partial<Record<EnemyKind, EnemyKind>> = { saintA: 'saintB', saintB: 'saintA' };
+
+/** On the last floors before the Sun the bell can be felt: 0 before the first toll, 1 once every toll wakes stone. */
+export const heatOf = (f: Pick<Floor, 'index' | 'boss' | 'gatherings'>): number => (f.index < 9 || f.boss ? 0 : Math.min(1, f.gatherings / GATHER_BITE));
 
 /** Hard ceiling for a turn. */
 export const TURN_MS = 340;

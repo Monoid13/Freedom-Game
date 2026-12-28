@@ -8,7 +8,7 @@ import { hash2 } from './noise';
 import { PALETTES } from './palette';
 import { Particles } from './particles';
 import { FX } from './shaders';
-import { BOSS, soulAt, type Cue, ENEMY_IMPACT, endOf, schedule, slideMs, tilesBetween, TWIN } from './timeline';
+import { BOSS, heatOf, soulAt, type Cue, ENEMY_IMPACT, endOf, schedule, slideMs, tilesBetween, TWIN } from './timeline';
 
 /** Where feet stand inside a tile. */
 export const FOOT = 0.8;
@@ -85,6 +85,8 @@ export function lampOf(f: Floor & { lamp?: Vec }): (Vec & { dir: Dir }) | null {
 const HURRY = 160;
 const angleOf = (dir: number): number => (dir - 1) * Math.PI * 0.5;
 
+const SCORCH: readonly [number, number, number] = [1.6, 0.8, 0.3];
+
 export class Scene {
   state: GameState | null = null;
   readonly actors = new Map<number, Actor>();
@@ -105,6 +107,8 @@ export class Scene {
   /** Farthest lantern-lit tile from the player, in tiles. */
   lanternReach = 4;
   inverted = 0;
+  /** 0..1, eased: how near the bell of the last floors is to waking stone. */
+  heat = 0;
   /** The great lamp of a floor whose beam turns. */
   lamp: { x: number; y: number; angle: number } | null = null;
   reveal = 1;
@@ -577,6 +581,8 @@ export class Scene {
       case 'enemyMove': {
         const a = this.actors.get(ev.id);
         if (!a) break;
+        // Its blow met nobody, and carries it on into the tile: a skid tells that from a step.
+        const missed = this.now - a.lungeAt < 240;
         const floats = a.kind === 'moth' || a.kind === 'eclipse' || a.kind === 'wraith' || a.kind === 'drownedSun';
         // Whoever sinks goes through the earth, however near the next grave is.
         if (a.sinkAt > this.now - 400) {
@@ -586,6 +592,12 @@ export class Scene {
           this.show('emerge', a.id, a.kind, ev.to.x, ev.to.y, 0, BOSS.emerge);
         }
         else this.glide(a, ev.to.x, ev.to.y, a.kind === 'lurcher' ? 90 : 130, floats ? 0 : a.kind === 'brute' ? 0.05 : 0.13);
+        if (missed) {
+          const way = Math.atan2(ev.to.y - ev.from.y, ev.to.x - ev.from.x);
+          for (let i = 1; i <= 3; i++) fx.emit(lerp(ev.from.x, ev.to.x, i / 3) + 0.5, lerp(ev.from.y, ev.to.y, i / 3) + 0.8, { count: 4, life: 0.45 + i * 0.12, size: 0.12, speed: 1.1, angle: way, spread: 1.5, lift: 0.4, color: [0.34, 0.29, 0.25], alpha: 0.6, grow: 0.22 });
+          this.chips(ev.to.x + 0.5, ev.to.y + 0.7, 7, way, 1.4, 1.8);
+          this.ring(ev.to.x + 0.5, ev.to.y + 0.72, 0.55, 300, [0.8, 0.36, 0.14]);
+        }
         if (a.kind === 'brute' || a.kind === 'sexton') { fx.emit(ev.to.x + 0.5, ev.to.y + 0.8, { count: 5, life: 0.5, size: 0.13, speed: 0.8, lift: 0.3, color: [0.2, 0.18, 0.16], alpha: 0.5, grow: 0.2 }); this.jolt(0.12); }
         break;
       }
@@ -945,6 +957,7 @@ export class Scene {
     this.turnLamp(s, dt);
     const inv = isInverted(s) ? 1 : 0;
     this.inverted += (inv - this.inverted) * approach(5, dt);
+    this.heat += (heatOf(s.floor) - this.heat) * approach(1.6, dt);
     this.reveal = this.reducedMotion ? Math.min(1, this.reveal + dt * 5) : Math.min(1, this.reveal + dt * (0.25 + this.reveal * 1.5));
     this.shake *= Math.exp(-dt * 11);
     this.flash *= Math.exp(-dt * 7);
@@ -997,6 +1010,16 @@ export class Scene {
     const { fx, player: p } = this;
     for (const b of s.floor.braziers) {
       if (b.lit && Math.random() < 0.4) fx.emit(b.x + 0.5, b.y + 0.4, { count: 1, life: 1.4, size: 0.032, speed: 0.25, lift: 0.9, gravity: -0.25, drag: 0.4, color: EMBER, jitter: 0.2, z: 0.2 });
+    }
+    // What a keeper left burns while any light is on it.
+    for (const m of s.floor.marks) if (m.kind === 'shade' && this.litAt(m.x, m.y)) fx.emit(m.x + 0.5, m.y + 0.55, { count: 2, life: 0.9, size: 0.04, speed: 0.3, lift: 1.3, gravity: -0.2, color: SCORCH, jitter: 0.32 });
+    // The heat of the last floors rises round the board, where it covers nothing.
+    if (this.heat > 0.05 && Math.random() < this.heat) {
+      const side = Math.random() < 0.5;
+      const { width: w, height: h } = s.floor;
+      const off = Math.random() * 2.6 + 0.3;
+      const flip = Math.random() < 0.5;
+      fx.emit(side ? (flip ? -off : w + off) : Math.random() * w, side ? Math.random() * h : flip ? -off : h + off, { count: 1, life: 3.4, size: 0.03, speed: 0.2, lift: 0.8, gravity: -0.12, drag: 0.1, color: [1.5, 0.5, 0.14], jitter: 0.3 });
     }
     for (const l of s.floor.lights) if (l.kind === 'flare') fx.emit(l.x + 0.7, l.y + 0.52, { count: 2, life: 0.5, size: 0.03, speed: 1.4, lift: 1.8, gravity: 5, color: FLARE_SPRAY, jitter: 0.06 });
     if (p.flame > 0.5 && Math.random() < 0.18) {

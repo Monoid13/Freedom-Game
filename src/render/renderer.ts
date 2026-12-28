@@ -866,15 +866,22 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         sp.rr = sp.rg = sp.rb = 0;
         sp.glow = 0.8 + 0.5 * Math.sin(time * 1.5 + m.id);
         putSprite(g, prop('grave'), prop('grave'));
-      } else if ((m.kind as string) === 'shade') {
-        // It gives no light to anything else, but can be found from across a dark room.
+      } else if (m.kind === 'shade') {
+        // It gives no light to anything else, but can be found from across a dark room. Light sets it on fire.
         const q = 0.5 + 0.5 * Math.sin(time * 1.7 + m.id);
+        const burns = scene.litAt(m.x, m.y) > 0;
         under(FX.gloom, x, y, 0.95, 0.85, VIOLET, 0.75);
         freshSprite(x, y);
         sp.flat = FLAT;
         sp.rr = sp.rg = sp.rb = 0;
         sp.glow = 0.95 + 0.45 * q;
         sp.scale = 1.04 + 0.03 * q;
+        if (burns) {
+          const f = 0.8 + 0.2 * Math.sin(time * 13 + m.id) * Math.sin(time * 7.7);
+          sp.tr = 1; sp.tg = 0.42; sp.tb = 0.1; sp.ta = 0.55 * f;
+          sp.rr = 2.2 * f; sp.rg = 0.95 * f; sp.rb = 0.2 * f;
+          under(FX.pool, x, y, 0.8, 0.7, WARM, 0.5 * f);
+        }
         putSprite(g, prop('shade'), prop('shade'));
         under(FX.pool, x, y, 0.95, 0.8, VIOLET, 0.28 + 0.14 * q);
       } else {
@@ -954,10 +961,15 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         else if (hold && !a.held) fx(FX.eyeShut, x, top + bob, g1 * 1.2, g1 * 1.2, ICE, 1);
         else if (free) fx(FX.eyeOpen, x, top, g1 * 0.8, g1 * 0.8, REDUI, 0.6);
         else if (hold) fx(FX.eyeShut, x, top, g1 * 0.8, g1 * 0.8, ICE, 0.5);
-      } else if (a.data.loose && !a.wind && live) fx(FX.eyeOpen, x, top, g1 * 0.85, g1 * 0.85, LOOSE, 0.9);
-      else if (a.wind && !a.held && live) {
-        const k = g1 * 1.2 * (1 + 0.08 * Math.sin(time * 8));
-        fx(FX.warn, x, top, k, k, REDUI, 1);
+      } else if (live) {
+        const strikes = a.wind && !a.held;
+        // Awake and about to strike: both signs, as light will not stop this blow.
+        const by = a.data.loose && strikes ? g1 * 1.15 : 0;
+        if (a.data.loose) fx(FX.eyeOpen, x + by, top, g1, g1, LOOSE, 0.95);
+        if (strikes) {
+          const k = g1 * 1.2 * (1 + 0.08 * Math.sin(time * 8));
+          fx(FX.warn, x - by, top, k, k, REDUI, 1);
+        }
       }
     }
     if (pv && pv.damage > 0) {
@@ -1138,7 +1150,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.uniform1f(b.u('uDust'), 0.11);
     gl.uniform1f(b.u('uTide'), scene.inverted);
     gl.uniform3fv(b.u('uPit'), pal.pit as unknown as number[]);
-    gl.uniform3fv(b.u('uFog'), pal.fog as unknown as number[]);
+    for (let i = 0; i < 3; i++) fog[i] = lerp(pal.fog[i]!, HEAT[i]!, scene.heat);
+    gl.uniform3fv(b.u('uFog'), fog);
     gl.uniform3fv(b.u('uRim'), pal.rim as unknown as number[]);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1214,6 +1227,9 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     g.layers.marks.flush();
     gl.disable(gl.BLEND);
   }
+  /** What the dark round the board turns into as the bell of the last floors goes on. */
+  const HEAT: RGB = [0.5, 0.13, 0.07];
+  const fog = [0, 0, 0];
   const SLASH: RGB = [1.1, 0.85, 0.55];
 
   function clearFrames(): void { keyCache.clear(); creatureFrames.clear(); }
