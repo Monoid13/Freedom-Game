@@ -93,20 +93,33 @@ export function createHud(command: (c: HudCommand) => void): Hud {
   const tutor = h('section', { class: 'tutor', hidden: true, 'aria-label': 'Lesson' });
 
   /** A text that is too long for its panel is set smaller, down to a size that can still be read. Beyond that it scrolls. */
+  const holds = (el: HTMLElement): boolean => el.scrollHeight <= el.clientHeight + 1;
   const fit = (): void => {
     for (const size of [1, 0.94, 0.88]) {
       tutor.style.setProperty('--fit', String(size));
-      if (tutor.scrollHeight <= tutor.clientHeight + 1) break;
+      if (holds(tutor)) break;
     }
     if (tutor.scrollHeight > tutor.clientHeight + 1) tutor.tabIndex = 0; else tutor.removeAttribute('tabindex');
   };
   new ResizeObserver(fit).observe(tutor);
+  /**
+   * Letters differ by a few pixels from browser to browser, so no forecast is short enough to rely on. One that is too
+   * long is set closer: first as one running text, then with less between the lines. Its letters are as small as they may be.
+   */
+  const pack = (el: HTMLElement): void => {
+    for (const step of ['', 'close', 'closer']) {
+      el.dataset.set = step;
+      if (holds(el)) break;
+    }
+  };
+  const refit = new ResizeObserver(([entry]) => pack(entry!.target as HTMLElement));
 
   // right: what will happen, and what you can do about it
   const fTitle = h('h3', { class: 'fc-title' });
   const fList = h('ul', { class: 'fc-list' });
   const fHint = h('p', { class: 'fc-hint' });
   const fc = h('section', { class: 'forecast', 'aria-label': 'What will happen' }, fTitle, fList, fHint);
+  refit.observe(fc);
   const cardEl = h('section', { class: 'card', hidden: true, 'aria-label': 'Details' });
   const logEl = h('ol', { class: 'log', 'aria-label': 'Turn log' });
   const live = h('div', { class: 'sr', 'aria-live': 'polite', role: 'log' });
@@ -309,6 +322,8 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       }
       setText(fHint, hint ?? '');
       fHint.hidden = !hint;
+      const now = `${f?.title}|${key}|${hint}`;
+      if (fc.dataset.said !== now) { fc.dataset.said = now; pack(fc); }
     },
     card(card, floating, low = false) {
       cardEl.hidden = !card;

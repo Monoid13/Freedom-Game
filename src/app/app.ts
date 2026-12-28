@@ -3,7 +3,7 @@ import { createAudio, type GameAudio, type MusicScene } from '../audio/index';
 import { previewAction, RELICS, step, threatenedTiles } from '../core/index';
 import type { Action, GameState, LanternId, Vec } from '../core/index';
 import { focusOn, moveFocus } from '../ui/dom';
-import { createHud, type Hud, type HudCommand } from '../ui/hud';
+import { createHud, type Hud, type HudCommand, type Saying } from '../ui/hud';
 import { deathLine } from '../ui/story';
 import * as views from '../ui/views';
 import { plural } from './telling';
@@ -86,6 +86,8 @@ export class App {
   tile(x: number, y: number): { x: number; y: number; size: number } | null { return this.stage.whereIs({ x, y }); }
   /** The scene has finished fading in. */
   get ready(): boolean { return this.settled && !this.stage.fresh; }
+  /** Put these words where the forecast stands, as the game does. */
+  say(f: Saying, hint: string | null): void { this.hud.forecast(f, hint); }
   dispatch(action: Action): boolean {
     if (!this.session.run || base(this.stack) === 'title') return false;
     return this.play.commit(action);

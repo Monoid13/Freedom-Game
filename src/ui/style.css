@@ -379,8 +379,14 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='short'] .pad { position: absolute; left: calc(0.8rem + var(--safe-l)); bottom: calc(0.5rem + var(--safe-b)); grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); }
 [data-layout='short'] .forecast { flex: 1; min-height: 0; overflow: hidden; }
 [data-layout='short'] .fc-title { font-size: 1rem; }
-[data-layout='short'] .fc-list { font-size: 0.9rem; }
+[data-layout='short'] :is(.fc-list, .fc-hint) { font-size: 0.9rem; }
 [data-layout='short'] :is(.fc-list li, .fc-hint) { line-height: 1.2; }
+/* a long one becomes one running text, as on a phone held upright, and then its lines move together */
+[data-layout='short'] .forecast:is([data-set='close'], [data-set='closer']) :is(.fc-list, .fc-list li, .fc-hint) { display: inline; margin: 0; padding: 0; }
+[data-layout='short'] .forecast:is([data-set='close'], [data-set='closer']) .fc-list li { margin-right: 0.5rem; }
+[data-layout='short'] .forecast:is([data-set='close'], [data-set='closer']) .fc-list .icon { width: 1em; height: 1em; margin-right: 0.25rem; transform: translateY(0.14em); }
+[data-layout='short'] .forecast:is([data-set='close'], [data-set='closer']) { line-height: 1.2; }
+[data-layout='short'] .forecast[data-set='closer'], [data-layout='short'] .forecast[data-set='closer'] * { line-height: 1.1; }
 [data-layout='short'] .tools { grid-auto-flow: column; grid-auto-columns: 1fr; }
 [data-layout='short'] .verbs { grid-template-columns: repeat(3, 1fr); }
 [data-layout='short'] .shutter { grid-column: span 2; }
@@ -409,6 +415,9 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='tall'] :is(.fc-title, .fc-list, .fc-list li, .fc-hint) { display: inline; margin: 0; padding: 0; font-size: 0.9rem; line-height: 1.28; }
 [data-layout='tall'] .forecast .fc-title { font-size: 1rem; margin-right: 0.6rem; }
 [data-layout='tall'] .forecast .fc-list li { margin-right: 0.6rem; }
+:is([data-layout='short'], [data-layout='tall']) .forecast:is([data-set='close'], [data-set='closer']) { font-size: 0.9rem; }
+[data-layout='tall'] .forecast[data-set='close'], [data-layout='tall'] .forecast[data-set='close'] * { line-height: 1.2; }
+[data-layout='tall'] .forecast[data-set='closer'], [data-layout='tall'] .forecast[data-set='closer'] * { line-height: 1.1; }
 [data-layout='tall'] .forecast .fc-list .icon { width: 1em; height: 1em; margin-right: 0.25rem; transform: translateY(0.14em); }
 [data-layout='tall'] .dock { grid-template-columns: minmax(0, 1fr); align-items: end; gap: 0.6rem; }
 [data-layout='tall'].with-pad .dock { grid-template-columns: auto minmax(0, 1fr); }

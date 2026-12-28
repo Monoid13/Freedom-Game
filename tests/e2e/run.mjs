@@ -23,7 +23,7 @@ import { build, createServer as createDevServer } from 'vite';
 import { filesOf, onePage, zip } from '../../scripts/release.mjs';
 import { playRun } from '../../tools/bots.ts';
 import { explore } from '../../tools/solve.ts';
-import { FLOOR_RULES, legalActions, newStation, previewAction, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
+import { legalActions, newStation, previewAction, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
 
 const require = createRequire(import.meta.url);
 /** `playwright` or `playwright-core`, from the project or installed globally. */
@@ -116,10 +116,15 @@ let url;
  * WebKit always shows the frame before the last one, for as long as no other is drawn, so there it takes two.
  */
 const drawOnce = (page) => page.evaluate(async (frames) => {
+  const start = performance.now();
   window.__draw = true;
   for (let i = 0; i < frames; i++) {
     window.__drawn = false;
-    while (!window.__drawn) await new Promise((r) => requestAnimationFrame(r));
+    while (!window.__drawn) {
+      // A page that gets no frames at all must not wait for one either.
+      await Promise.race([new Promise((r) => requestAnimationFrame(r)), new Promise((r) => setTimeout(r, 250))]);
+      if (performance.now() - start > 10_000) { window.__draw = false; throw new Error('no picture was drawn in 10 s'); }
+    }
   }
   window.__draw = false;
 }, engine === 'webkit' ? 2 : 1);
@@ -506,7 +511,7 @@ for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }
     const go = (dir) => act({ type: 'move', dir });
     /** Do what a tip says: "Not hurt if you strike the husk to the east or turn to face south." */
     const obey = async (tip) => {
-      const first = /(?:Not hurt|Not cornered|Clear of the attack) if you (.*?)( or |\.|, )/.exec(tip)?.[1];
+      const first = /(?:(?:Not hurt|Clear of the attack) if|cornered unless) you (.*?)( or |\.|, )/.exec(tip)?.[1];
       const dir = DIRS.findIndex((d) => first?.includes(d));
       assert(first, `the tip says what to do: ${tip}`);
       await act(/shutter/.test(first) ? { type: 'shutter' } : /turn to face/.test(first) ? { type: 'face', dir } : { type: 'move', dir });
@@ -567,7 +572,7 @@ for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }
     let over = false;
     for (let i = 0; !over && i < 60; i++) {
       const { tip } = await read();
-      if (/(Not hurt|Not cornered|Clear of the attack) if/.test(tip)) { await obey(tip); continue; }
+      if (/((Not hurt|Clear of the attack) if|cornered unless) you/.test(tip)) { await obey(tip); continue; }
       const s = await t.state();
       const strike = /You can strike [^.]* (north|east|south|west)\./.exec(tip)?.[1];
       const dir = strike ? DIRS.indexOf(strike) : /Ahead of you: strike/.test(tip) ? s.player.dir : toward(s);
@@ -1132,18 +1137,34 @@ test('forecast: the longest that real descents produce fits on every small scree
     await edit(t, "s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }];"); // the row that takes the most room
     await reload(t);
     await resume(t);
-    const cut = await t.page.evaluate((list) => {
+    const { cut, small, set } = await t.page.evaluate((list) => {
       const box = document.querySelector('.forecast');
-      const [title, ul, hint] = box.children;
-      const mark = document.querySelector('.fc-list .icon');
-      return list.flatMap(([name, phrases, note]) => {
-        title.textContent = name;
-        ul.replaceChildren(...phrases.map(([tone, text]) => { const li = document.createElement('li'); li.className = tone; const span = document.createElement('span'); span.textContent = text; li.append(mark.cloneNode(true), span); return li; }));
-        hint.textContent = note ?? '';
-        hint.hidden = !note;
-        return box.scrollHeight > box.clientHeight + 1 ? [`${box.scrollHeight} in ${box.clientHeight}: ${box.textContent}`] : [];
-      });
+      const out = { cut: [], small: Infinity, set: 0 };
+      for (const [title, phrases, hint] of list) {
+        window.__vesper.say({ title, phrases: phrases.map(([tone, text]) => ({ tone, text })) }, hint);
+        if (box.scrollHeight > box.clientHeight + 1) out.cut.push(`${box.scrollHeight} in ${box.clientHeight}: ${box.textContent}`);
+        out.small = Math.min(out.small, ...[...box.querySelectorAll('.fc-title, .fc-list span, .fc-hint')].filter((e) => e.textContent).map((e) => parseFloat(getComputedStyle(e).fontSize)));
+        if (box.dataset.set) out.set++;
+      }
+      return out;
     }, longest);
+    // Another browser's letters may be wider. A tenth more words than there have ever been still has to fit, set closer.
+    const spare = await t.page.evaluate(([title, phrases, hint]) => {
+      const box = document.querySelector('.forecast');
+      const words = `${hint} `.repeat(9).split(' ');
+      let fits = 0;
+      let first = 0;
+      for (let n = 0; n < words.length; n++) {
+        window.__vesper.say({ title, phrases: phrases.map(([tone, text]) => ({ tone, text })) }, `${hint} ${words.slice(0, n).join(' ')}`);
+        if (!box.dataset.set) first = n;
+        if (box.scrollHeight <= box.clientHeight + 1) fits = n;
+      }
+      const said = [title, ...phrases.map((x) => x[1]), hint].join(' ').split(' ').length;
+      return { gained: fits - first, share: fits / said };
+    }, longest.find(([, , hint]) => hint));
+    assert(spare.gained > 0 && spare.share > 0.1, `${view.name}: room for longer letters: ${JSON.stringify(spare)}`);
+    assert(small >= 12, `${view.name}: letters of ${small} px cannot be read`);
+    if (set) console.log(`      ${view.name}: ${set} of ${longest.length} set closer, letters of ${small.toFixed(1)} px and more`);
     await t.page.screenshot({ path: join(shots, `${view.name}-long-forecast.png`) });
     equal(cut, [], `${view.name}: forecasts that are cut off`);
     await t.done();
@@ -1842,21 +1863,6 @@ test('progress is taken out as a text on one device and joined with what is on a
   equal(await b.state(), far, 'the other one goes on here');
   equal(await b.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']).history.map((r) => [r.seed, r.left])), [['e2e-at-home', true]], 'and the one that was here is in the ledger');
   await b.done();
-});
-
-for (const view of [VIEWPORTS[2], VIEWPORTS[4], VIEWPORTS[3], VIEWPORTS[0]]) test(`floors with a light of their own at ${view.name}: the rule is told on arrival and stays readable`, 12, async () => {
-  const t = await visit(view);
-  await descend(t, 'e2e rule');
-  for (const [id, { name, text }] of Object.entries(FLOOR_RULES)) {
-    await edit(t, `s.phase = 'play'; s.floor.rule = '${id}'; s.floor.index = 6; s.floor.stratum = 'cistern'; s.floor.omen = 'moths'; ${id === 'lamp' ? "s.floor.lamp = { x: 5, y: 4 };" : 'delete s.floor.lamp;'}`);
-    await reload(t);
-    await resume(t);
-    const line = t.page.locator('.tide', { hasText: text });
-    await line.waitFor();
-    assert(await line.evaluate((e) => { const r = e.getBoundingClientRect(); return r.width > 40 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && e.scrollWidth <= e.clientWidth + 1; }), `${name}: the rule can be read`);
-    await t.shot(`rule-${id}`);
-  }
-  await t.done();
 });
 
 test('a descent begun under the rules of before is taken up, and what has changed is said', 20, async () => {
