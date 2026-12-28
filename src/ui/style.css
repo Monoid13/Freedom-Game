@@ -72,7 +72,7 @@ p { text-wrap: pretty; }
 
 /* ------------------------------------------------ screens */
 .layers { position: absolute; inset: 0; pointer-events: none; }
-.screen { position: absolute; inset: 0; pointer-events: auto; display: grid; overflow: hidden; padding: calc(0.8rem + var(--safe-t)) calc(0.8rem + var(--safe-r)) calc(0.8rem + var(--safe-b)) calc(0.8rem + var(--safe-l)); animation: appear 0.22s ease-out; }
+.screen { isolation: isolate; position: absolute; inset: 0; pointer-events: auto; display: grid; overflow: hidden; padding: calc(0.8rem + var(--safe-t)) calc(0.8rem + var(--safe-r)) calc(0.8rem + var(--safe-b)) calc(0.8rem + var(--safe-l)); animation: appear 0.22s ease-out; }
 .screen:not(.title) { background: rgb(7 6 9 / 0.72); }
 @keyframes appear { from { opacity: 0; } }
 .sheet { position: relative; margin: auto; width: min(100%, 46rem); max-height: 100%; display: flex; flex-direction: column; padding: 1.4rem 1.6rem 1.5rem; background: var(--sheet); border: 1px solid var(--line); min-height: 0; }
@@ -493,7 +493,9 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .redo { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; }
 
 /* keys */
-.keyboard .sheet { width: min(100%, 40rem); }
+:is(.keyboard, .carry) .sheet { width: min(100%, 40rem); }
+.carry h2 { font-size: 1.15rem; color: var(--flame); margin-top: 1.2rem; }
+.carry .hint { text-align: center; }
 .keys { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 0.2rem 1rem; align-items: center; margin: 0.9rem 0; }
 .keys dd { justify-self: end; }
 .keycap { min-width: 6.4rem; min-height: 44px; padding: 0 0.7rem; border: 1px solid var(--line); background: var(--panel); }

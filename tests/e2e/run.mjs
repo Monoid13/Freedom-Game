@@ -1181,6 +1181,9 @@ for (const view of VIEWPORTS) {
     await t.click('Change keys');
     await t.shot('keys');
     await t.press('Escape');
+    await t.click('Carry progress');
+    await t.shot('carry');
+    await t.press('Escape');
     await closed();
     await t.click('Stations');
     await t.shot('stations');
@@ -1379,6 +1382,9 @@ for (const view of [DESK, VIEWPORTS[0], VIEWPORTS[1]]) {
     await look('settings');
     await t.click('Change keys');
     await look('keys');
+    await leave('settings');
+    await t.click('Carry progress');
+    await look('carry');
     await leave('settings');
     await leave('title');
     await t.click('Credits');
@@ -1771,6 +1777,71 @@ for (const view of [VIEWPORTS[4], VIEWPORTS[2]]) test(`the end at ${view.name}: 
     await t.on('play');
   }
   await t.done();
+});
+
+test('progress is taken out as a text on one device and joined with what is on another', 20, async () => {
+  const a = await visit(VIEWPORTS[4]);
+  await descend(a, 'e2e carried');
+  await a.expectAction({ type: 'shutter' }, () => a.page.locator('.verbs').getByText('Shutter').tap());
+  const far = await a.state();
+  await a.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); p.totals.braziers = 40; p.stations = { rest: 7 }; p.killsByKind = { husk: 12 }; localStorage['vesperstone.profile'] = JSON.stringify(p); });
+  await reload(a);
+  await a.click('Settings');
+  await a.click('Carry progress');
+  await a.on('carry');
+  const text = await a.page.getByLabel('Your progress as a text').inputValue();
+  assert(/^VESPERSTONE-1\./.test(text), 'a text that says what it is');
+  await a.done();
+
+  const b = await visit(DESK);
+  await descend(b, 'e2e at home');
+  await b.expectAction({ type: 'wait' }, () => b.press('Space'));
+  const home = await b.state();
+  // In the middle of a descent it can be taken out, but not brought in.
+  await b.press('Escape');
+  await b.click('Settings');
+  await b.click('Carry progress');
+  equal(await b.page.getByLabel('Text to bring in').count(), 0, 'not while playing');
+  await b.press('Escape');
+  await b.press('Escape');
+  await b.click('Save and leave');
+  await b.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); p.totals.braziers = 3; p.stations = { rest: 5 }; p.settings.music = 0.2; localStorage['vesperstone.profile'] = JSON.stringify(p); });
+  await reload(b);
+  const bring = async (what) => {
+    await b.click('Settings');
+    await b.click('Carry progress');
+    await b.page.getByLabel('Text to bring in').fill(what);
+    await b.click('Bring it in');
+  };
+  const kept = () => b.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); return [p.totals.braziers, p.stations, p.killsByKind, p.settings.music]; });
+  await bring(text.slice(0, -40));
+  await b.page.getByText('This text is not whole').waitFor();
+  equal(await kept(), [3, { rest: 5 }, {}, 0.2], 'nothing came of it');
+  await b.press('Escape');
+  await b.press('Escape');
+  await bring(text);
+  await b.on('confirm');
+  await b.click('Keep mine');
+  await b.page.getByText('the better one was kept').waitFor();
+  equal(await kept(), [40, { rest: 5 }, { husk: 12 }, 0.2], 'the better of both, and the settings of this device');
+  await b.shot('carry-joined');
+  await b.press('Escape');
+  await b.press('Escape');
+  await b.on('title');
+  await resume(b);
+  equal(await b.state(), home, 'the descent here was kept');
+  await b.press('Escape');
+  await b.click('Save and leave');
+  await bring(text);
+  await b.on('confirm');
+  await b.click('Take the other');
+  await b.press('Escape');
+  await b.press('Escape');
+  await b.on('title');
+  await resume(b);
+  equal(await b.state(), far, 'the other one goes on here');
+  equal(await b.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']).history.map((r) => [r.seed, r.left])), [['e2e-at-home', true]], 'and the one that was here is in the ledger');
+  await b.done();
 });
 
 test('a descent begun under the rules of before is taken up, and what has changed is said', 20, async () => {

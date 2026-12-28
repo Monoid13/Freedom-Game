@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, tally, topVigil, toTry } from '../../src/app/deeds';
-import { cleanSeed, dailyLantern, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
+import { cleanSeed, dailyLantern, hash, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
 import { CURSED_HINT, HINTS, nextHint } from '../../src/app/hints';
+import { isOver, join, pack, unpack } from '../../src/app/carry';
 import { listenToPointer, type PointerHost } from '../../src/app/pointer';
 import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type KeyChoice } from '../../src/app/input';
-import { defaultProfile, loadProfile, PROFILE_KEY, PROFILE_VERSION, readProfile, recordRun, saveProfile, solved, type RunRecord } from '../../src/app/profile';
+import { defaultProfile, defaultSettings, loadProfile, PROFILE_KEY, PROFILE_VERSION, readProfile, recordRun, saveProfile, solved, type Profile, type RunRecord } from '../../src/app/profile';
 import { extend, frames, leadsTo, TRAIL_TURNS, type Trail } from '../../src/app/replay';
 import { loadRun, RUN_KEY, RUN_RULES, RUN_VERSION, saveRun, validState, type Run } from '../../src/app/runsave';
 import { back, canGo, go, open, top, type Screen, type Stack } from '../../src/app/screens';
@@ -673,6 +674,72 @@ describe('looking back', () => {
       if (s.phase === 'dead') { deaths++; expect(seen.at(-2)!.said!.fatal).toBe(true); }
     }
     expect(deaths).toBeGreaterThan(5);
+  });
+});
+
+describe('progress carried as a text', () => {
+  const probe = (s: GameState): void => void previewAction(s, { type: 'wait' });
+  const busy = (n: number): Profile => {
+    let p: Profile = { ...defaultProfile(), stations: { rest: 5 + n, 'the-cell': 9 - n }, helped: n % 2 ? ['rest'] : [], feats: [`f${n}`, 'pair'], seenEnemies: ['husk', `k${n}`], daily: {}, tutorialDone: n > 1, settings: { ...defaultSettings(), music: n / 10 } };
+    for (let i = 0; i < 3 + n; i++) p = recordRun(p, record({ at: `2026-0${n + 1}-0${i + 1}T00:00:00.000Z`, seed: `s${n}${i}`, floor: 3 + ((i * n) % 9), won: i === 2, ending: i === 2 ? 'dawn' : null, vigil: n, kind: i ? 'normal' : 'daily', score: 100 * n + i }), '2026-01-02');
+    return p;
+  };
+  const run = (s: GameState): Run => ({ version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: s, floorLog: newFloorLog(s), inscriptions: [], met: [], deepest: 2, log: ['The brazier\u2019s light.'], trail: null });
+  test('comes back exactly as it went, also with line breaks in it, and with the descent', () => {
+    for (const n of [0, 1, 2, 3]) {
+      const text = pack(busy(n), run(start()));
+      expect(unpack(text.replace(/(.{70})/g, '$1\n '), probe)).toEqual({ profile: busy(n), run: run(start()) });
+    }
+  });
+  test('whatever is not whole and unchanged is refused, and the reason is said', () => {
+    const text = pack(busy(2), null);
+    const reseal = (value: unknown): string => {
+      const body = btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      return `VESPERSTONE-1.${body}.${hash(body).toString(16).padStart(8, '0')}`;
+    };
+    for (let i = 15; i < text.length; i += 97) expect(typeof unpack(text.slice(0, i) + (text[i] === 'A' ? 'B' : 'A') + text.slice(i + 1), probe), `letter ${i}`).toBe('string');
+    for (const [bad, why] of [
+      ['', /no text/], ['hello', /not a Vesperstone text/], [text.slice(0, 200), /not whole/], [text.replace('VESPERSTONE-1', 'VESPERSTONE-2'), /newer version/], ['x'.repeat(500_000), /too long/],
+      [reseal({ profile: { ...busy(1), version: 9 }, run: null }), /newer version/], [reseal({ profile: { ...busy(1), vigilWon: 99 }, run: null }), /damaged/], [reseal({ profile: { ...busy(1), more: 1 }, run: null }), /damaged/],
+      [reseal({ profile: busy(1), run: { version: 1, state: {} } }), /damaged/], [reseal({ profile: { ...busy(1), history: [{ at: 'never' }] }, run: null }), /damaged/], [reseal([]), /damaged/], [reseal({ profile: null }), /damaged/],
+    ] as const) expect(unpack(bad, probe)).toMatch(why);
+  });
+  test('joined, neither side loses anything', () => {
+    const worse = (a: Record<string, number>, b: Record<string, number>): string[] => Object.keys(a).filter((k) => !(b[k]! >= a[k]!));
+    for (const [i, k] of [[0, 1], [1, 2], [3, 0], [2, 2]] as const) {
+      const a = busy(i);
+      const b = busy(k);
+      const both = join(a, b);
+      expect(both.settings).toEqual(a.settings);
+      for (const p of [a, b]) {
+        for (const key of ['killsByKind', 'winsByLantern', 'vigilByLantern', 'bestByLantern'] as const) expect(worse(p[key], both[key]), key).toEqual([]);
+        expect(worse({ ...p.totals } as Record<string, number>, { ...both.totals })).toEqual([]);
+        for (const key of ['feats', 'told', 'seenEnemies', 'readInscriptions', 'hinted'] as const) expect(both[key]).toEqual(expect.arrayContaining(p[key]));
+        expect(both.history).toEqual(expect.arrayContaining(p.history));
+        expect(both.daily['2026-01-02']!.score).toBeGreaterThanOrEqual(p.daily['2026-01-02']!.score);
+        for (const [id, count] of Object.entries<number>(p.stations)) if (!p.helped.includes(id)) { expect(both.stations[id]).toBeLessThanOrEqual(count); expect(both.helped).not.toContain(id); }
+      }
+      expect({ ...join(b, a), settings: null, feats: [], seenEnemies: [] }).toEqual({ ...both, settings: null, feats: [], seenEnemies: [] });
+      expect(join(both, b), 'twice changes nothing').toEqual(both);
+    }
+  });
+  test('a descent waits to be asked about when there is one here, and one that is over stays over', () => {
+    const here = new Session(memoryStore());
+    here.begin('normal', 'hooded', 0, 'here', null);
+    const there = new Session(memoryStore());
+    there.begin('normal', 'hooded', 0, 'there', null);
+    const text = there.carried();
+    const { other } = here.bring(text);
+    expect(other?.state.seed).toBe('there');
+    expect(here.run!.state.seed).toBe('here');
+    here.take(other!);
+    expect(here.run!.state.seed).toBe('there');
+    expect(here.profile.history.map((r) => r.seed)).toEqual(['here']);
+    expect(here.bring(text)).toEqual({ said: 'Everything in this text is already here.', other: null });
+    here.finish(true);
+    expect(isOver(here.profile, there.run!)).toBe(true);
+    here.bring(text);
+    expect(here.run, 'an older text does not bring it back').toBeNull();
   });
 });
 

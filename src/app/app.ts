@@ -6,6 +6,7 @@ import { focusOn, moveFocus } from '../ui/dom';
 import { createHud, type Hud, type HudCommand } from '../ui/hud';
 import { deathLine } from '../ui/story';
 import * as views from '../ui/views';
+import { plural } from './telling';
 import { cleanSeed, dailyLantern, dailySeed, hash, randomSeed, utcDay } from './daily';
 import { topVigil, toTry } from './deeds';
 import { CURSED_HINT } from './hints';
@@ -191,12 +192,16 @@ export class App {
         keys: this.session.profile.settings.keys, back: () => this.close(),
         change: (keys) => { this.session.save({ settings: { ...this.session.profile.settings, keys } }); this.applySettings(); this.audio.ui('click'); },
       });
+      case 'carry': return views.carryView({
+        text: this.session.carried(), back: () => this.close(), copy: (text) => this.copy(text),
+        bring: base(this.stack) === 'title' ? (text) => this.bringIn(text) : null,
+      });
       case 'boon': case 'path': case 'shrine': return this.choice();
       case 'summary': return this.outcome && this.summary(this.outcome);
       case 'replay': return views.replayView({ back: () => this.look(-1), on: () => this.look(1), close: () => this.go('summary') });
       case 'pause': return views.pauseView({ state: this.state!, kind: this.session.run!.kind, keys: this.session.profile.settings.keys, go: (to) => this.fromPause(to) });
       case 'settings': return views.settingsView({
-        settings: this.session.profile.settings, durable: this.session.durable, back: () => this.close(), keys: () => this.open('keys'),
+        settings: this.session.profile.settings, durable: this.session.durable, back: () => this.close(), keys: () => this.open('keys'), carry: () => this.open('carry'),
         change: (patch) => {
           this.session.save({ settings: { ...this.session.profile.settings, ...patch } });
           this.applySettings();
@@ -214,6 +219,23 @@ export class App {
       case 'credits': return views.creditsView(() => this.close());
       case 'confirm': { const c = this.confirmBox!; return views.confirmView({ ...c, answer: c.then }); }
     }
+  }
+
+  private async copy(text: string): Promise<boolean> { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } }
+
+  private bringIn(text: string): string {
+    const { said, other } = this.session.bring(text);
+    // The title offers other things now. It is made again once it can be seen.
+    this.stale = true;
+    const mine = this.session.run;
+    if (other && mine) {
+      const at = (s: GameState): string => `on floor ${s.floor.index}, after ${plural(s.stats.turns, 'turn')}`;
+      this.ask({ title: 'Two descents', text: `The one here stands ${at(mine.state)}. The one in the text stands ${at(other.state)}. If you take that one, the one here is entered in the ledger as it stands.`, yes: 'Take the other', no: 'Keep mine' }, (yes) => {
+        this.close();
+        if (yes) this.session.take(other);
+      });
+    }
+    return said;
   }
 
   private ask(text: { title: string; text: string; yes: string; no: string }, then: (yes: boolean) => void): void {
@@ -339,7 +361,7 @@ export class App {
       lantern: run.kind === 'daily' ? null : () => this.chooseLantern(),
       title: () => this.go('title'),
       replay: run.state.phase === 'dead' && run.trail?.actions.length ? () => this.lookBack() : null,
-      share: async (text) => { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } },
+      share: (text) => this.copy(text),
     });
   }
 

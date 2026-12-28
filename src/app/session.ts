@@ -6,7 +6,8 @@ import { stationId, stuck, wayOut } from './stations';
 import { INSCRIPTIONS, nextInscription, type Inscription } from '../ui/story';
 import { hash, score } from './daily';
 import { lockedIds, newFloorLog, news, topVigil, type Deed } from './deeds';
-import { defaultProfile, loadProfile, PROFILE_KEY, recordRun, saveProfile, see, solved, type Profile, type RunKind, type RunRecord } from './profile';
+import { defaultProfile, loadProfile, PROFILE_KEY, readProfile, recordRun, saveProfile, see, solved, type Profile, type RunKind, type RunRecord } from './profile';
+import { isOver, join, pack, unpack } from './carry';
 import { clearRun, loadRun, RUN_KEY, RUN_RULES, RUN_VERSION, saveRun, type Run } from './runsave';
 import type { Store } from './storage';
 
@@ -74,6 +75,35 @@ export class Session {
     this.run = null;
     this.parked = null;
     this.notice = 'All progress has been erased.';
+  }
+
+  // ------------------------------------------------------------ carrying progress elsewhere
+
+  /** Everything there is, as a text. The descent in progress goes with it, lessons and stations do not. */
+  carried(): string { return pack(this.profile, this.aside ? this.parked : this.run); }
+
+  /**
+   * Bring in what such a text holds. The better of both is kept. When both hold a descent, nothing happens to either:
+   * the one from the text is returned, to ask about.
+   */
+  bring(text: string): { said: string; other: Run | null } {
+    const parcel = unpack(text, playable);
+    if (typeof parcel === 'string') return { said: parcel, other: null };
+    const before = JSON.stringify(readProfile(this.profile));
+    this.save(join(this.profile, parcel.profile));
+    const more = JSON.stringify(this.profile) !== before;
+    const run = parcel.run && !isOver(this.profile, parcel.run) ? parcel.run : null;
+    const same = !!run && JSON.stringify(run.state) === JSON.stringify(this.run?.state);
+    if (run && !this.run) this.take(run);
+    const said = more ? 'Brought in. Wherever the two differed, the better one was kept.' : run && !same ? 'Brought in.' : 'Everything in this text is already here.';
+    return { said, other: run && !same && this.run !== run ? run : null };
+  }
+  /** Go on with a descent that was brought in. One that was here is entered in the ledger as it stands. */
+  take(run: Run): void {
+    if (this.run) this.finish(true, false);
+    this.run = run;
+    this.lastLantern = run.state.player.lantern;
+    this.persist();
   }
 
   /** Anything seen on a floor becomes a codex entry. */
