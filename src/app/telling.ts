@@ -87,9 +87,9 @@ export const toolName = (s: GameState, slot: number): string => {
 
 /** With so much to say already, only changes are told. */
 const CROWDED = 3;
-export const STUCK = 'It does not budge. The turn is spent.';
+export const STUCK = 'It will not budge.';
 /** A state never changes, so what an action would do in it is worked out once, however often it is pointed at. */
-function once<T>(work: (state: GameState, action: Action) => T): (state: GameState, action: Action) => T {
+export function once<T>(work: (state: GameState, action: Action) => T): (state: GameState, action: Action) => T {
   const known = new WeakMap<GameState, Map<string, T>>();
   return (state, action) => {
     let of = known.get(state);
@@ -115,7 +115,7 @@ function foretell(state: GameState, action: Action): Forecast {
   // Not simply damage against hearts: a relic may catch the last blow.
   const outcome = step(state, action);
   const fatal = preview.damage > 0 && (outcome.state.phase === 'dead' || (state.tutorial && preview.damage >= state.player.hp));
-  if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? (state.tutorial ? 'You fall, and the lesson starts again.' : state.station !== null ? 'You fall.' : 'You die.') : `You lose ${plural(preview.damage, 'heart')}.` });
+  if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? (state.tutorial ? 'You fall, and the lesson starts again.' : state.station !== null ? 'You fall.' : 'You die.') : `You lose ${plural(preview.damage, 'heart')} to ${listed(wounders(outcome.events))}.` });
   if (outcome.events.some((e) => e.type === 'shove' && e.result === 'blocked')) phrases.push({ tone: 'calm', ids: [], text: STUCK });
   say('good', preview.kills, 'is killed', 'are killed');
   // After the last heart nothing else matters.
@@ -128,8 +128,8 @@ function foretell(state: GameState, action: Action): Forecast {
     // An attack that was raised before and waits in the light is another matter than one raised just now.
     const aimed = outcome.state.enemies.filter((e) => e.windup?.tiles.some((t) => same(t, at)));
     const waiting = aimed.filter((e) => state.enemies.some((b) => b.id === e.id && b.windup && same(b, e)) && preview.frozen.includes(e.id));
-    if (aimed.length > waiting.length || !aimed.length) phrases.push({ tone: 'bad', ids: [], text: 'Then an attack is raised at you, to fall a turn later.' });
-    else say('held', waiting.map((e) => e.id), 'has its attack raised at you, and is held only by the light', 'have their attacks raised at you, and are held only by the light');
+    if (aimed.length > waiting.length || !aimed.length) phrases.push({ tone: 'bad', ids: [], text: 'Then an attack is raised at you, to fall next turn.' });
+    else say('held', waiting.map((e) => e.id), 'aims at you, held only by the light', 'aim at you, held only by the light');
   }
   const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
   // What stays as it was gives way when there is much that changes: it is shown whenever nothing is pointed at.
@@ -146,10 +146,12 @@ export function landing(state: GameState, action: Action, p: Preview): Vec {
 
 /** Who hurt the player this turn, for whoever cannot see the log. */
 export function woundLine(events: readonly GameEvent[]): string | null {
-  const who = [...new Set(events.flatMap((e) => (e.type === 'playerHurt' && e.amount > 0 ? [e.by === 'other' ? 'the dark' : e.by === 'pit' ? 'the pit' : nameOf(e.by)] : [])))];
-  if (!who.length) return null;
-  return `${cap(who.length < 3 ? who.join(' and ') : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`)} hurt you.`;
+  const who = wounders(events);
+  return who.length ? `${cap(listed(who))} hurt you.` : null;
 }
+const wounders = (events: readonly GameEvent[]): string[] =>
+  [...new Set(events.flatMap((e) => (e.type === 'playerHurt' && e.amount > 0 ? [e.by === 'other' ? 'the Gathering' : e.by === 'pit' ? 'the pit' : nameOf(e.by)] : [])))];
+const listed = (names: readonly string[]): string => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 export interface Reading { name: string; state: string; does: string; next: string; hp: string; traits: string[] }
 

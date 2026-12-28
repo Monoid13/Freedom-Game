@@ -17,7 +17,7 @@ export interface PointerHost {
 }
 
 export function listenToPointer(board: HTMLElement, host: PointerHost): void {
-  let press: { id: number; x: number; y: number; held: boolean; timer: number } | null = null;
+  let press: { id: number; x: number; y: number; at: number; held: boolean; timer: number } | null = null;
   const tile = (e: PointerEvent): Vec | null => host.tileAt(e.clientX, e.clientY);
   const cancel = (): void => { if (press) clearTimeout(press.timer); press = null; };
   board.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -29,7 +29,7 @@ export function listenToPointer(board: HTMLElement, host: PointerHost): void {
       return;
     }
     cancel();
-    const p = { id: e.pointerId, x: e.clientX, y: e.clientY, held: false, timer: 0 };
+    const p = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, held: false, timer: 0 };
     p.timer = window.setTimeout(() => { p.held = true; if (v) host.hold(v); }, HOLD_MS);
     press = p;
     board.setPointerCapture(e.pointerId);
@@ -38,7 +38,8 @@ export function listenToPointer(board: HTMLElement, host: PointerHost): void {
     const p = press;
     if (!p || p.id !== e.pointerId) return;
     cancel();
-    if (!p.held) host.tap(tile(e), swipe(e.clientX - p.x, e.clientY - p.y));
+    // On a busy page the timer may run out although the finger was lifted in time: what counts is when it was lifted.
+    if (!p.held || e.timeStamp - p.at < HOLD_MS) host.tap(tile(e), swipe(e.clientX - p.x, e.clientY - p.y));
   });
   board.addEventListener('pointercancel', cancel);
   board.addEventListener('pointermove', (e) => {

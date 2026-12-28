@@ -1,7 +1,8 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, tally, topVigil, toTry } from '../../src/app/deeds';
 import { cleanSeed, dailyLantern, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
 import { CURSED_HINT, HINTS, nextHint } from '../../src/app/hints';
+import { listenToPointer, type PointerHost } from '../../src/app/pointer';
 import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type KeyChoice } from '../../src/app/input';
 import { defaultProfile, loadProfile, PROFILE_KEY, PROFILE_VERSION, readProfile, recordRun, saveProfile, solved, type RunRecord } from '../../src/app/profile';
 import { extend, frames, leadsTo, TRAIL_TURNS, type Trail } from '../../src/app/replay';
@@ -12,7 +13,7 @@ import { memoryStore, openStore } from '../../src/app/storage';
 import { actionFor, aroundYou, meaning } from '../../src/app/point';
 import { bellHurried, forecast, narrate, readEnemy, readTile, same, woundLine } from '../../src/app/telling';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
-import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
+import { ENEMIES, GATHER_BITE, legalActions, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
 import { hasIcon } from '../../src/ui/icons';
 import '../../src/ui/icons-things';
 import { stationId, wayOut } from '../../src/app/stations';
@@ -423,6 +424,45 @@ describe('a way out for beginners', () => {
     expect(aroundYou(s)).toMatch(/Turning (away|.*east.*) or closing the shutter hurts\./);
     expect(step(s, { type: 'face', dir: S }).events.some((e) => e.type === 'playerHurt')).toBe(true);
   });
+  test('a corner is told a turn before it closes, and only then', () => {
+    const hurts = (r: { events: GameEvent[] }) => r.events.some((e) => e.type === 'playerHurt');
+    /** Nothing but tools could still help. */
+    const shut = (s: GameState) => s.phase === 'play' && legalActions(s).filter((a) => a.type !== 'tool').every((a) => hurts(step(s, a)));
+    let named = 0;
+    let marked = 0;
+    for (const seed of ['early5', 'early6', 'early10', 'early12', 'early14', 'new3']) playRun('naive', 'hooded', seed, 0, { depth: 1, width: 1 }, (s) => {
+      if (s.phase !== 'play' || s.floor.index > 4 || s.floor.gatherings > 3) return;
+      const tip = aroundYou(s, true) ?? '';
+      const still = step(s, wait);
+      expect(/Waiting corners you/.test(tip) && !shut(still.state), `${seed} ${s.stats.turns}: ${tip}`).toBe(false);
+      const ways = /Not cornered if you ([^.]*)\./.exec(tip)?.[1];
+      if (ways) {
+        named++;
+        const good = legalActions(s).filter((a) => a.type !== 'tool' && a.type !== 'wait' && !hurts(step(s, a)) && !shut(step(s, a).state)).map((a) => forecast(s, a).title.toLowerCase());
+        for (const w of ways.toLowerCase().split(' or ')) expect(good.some((t) => w.startsWith(t)), `${w} of ${good}`).toBe(true);
+      }
+      for (const d of /Going ([^.]*) corners you/.exec(tip)?.[1]?.split(/, | or /) ?? []) {
+        marked++;
+        const r = step(s, { type: 'move', dir: ['north', 'east', 'south', 'west'].indexOf(d) as 0 });
+        expect(!hurts(r) && shut(r.state), `${seed} ${s.stats.turns}: ${tip}`).toBe(true);
+      }
+    });
+    expect(named).toBeGreaterThan(2);
+    expect(marked).toBeGreaterThan(2);
+  });
+  test('the share the Gathering takes is told before it is due, and named when it is', () => {
+    const s = scene(`
+      ######
+      #....#
+      #.@..#
+      ######`, { dir: E });
+    const late = (gatherIn: number): GameState => ({ ...s, floor: { ...s.floor, gatherings: GATHER_BITE - 1, gatherIn } });
+    expect(aroundYou(late(5))).toMatch(/At the next bell the Gathering takes a heart/);
+    expect(aroundYou(late(1))).toMatch(/takes a heart now, unless you take the stair/);
+    expect(forecast(late(1), wait).phrases[0]!.text).toBe('You lose 1 heart to the Gathering.');
+    expect(step(late(1), wait).events.some((e) => e.type === 'playerHurt' && e.by === 'other')).toBe(true);
+    expect(aroundYou({ ...s, floor: { ...s.floor, gatherIn: 5 } })).toBeNull();
+  });
   test('a wound names who dealt it', () => {
     expect(woundLine([{ type: 'playerHurt', amount: 1, hp: 3, by: 'husk' }, { type: 'playerHurt', amount: 1, hp: 2, by: 'cantor' }])).toBe('The husk and the cantor hurt you.');
     expect(woundLine([])).toBeNull();
@@ -722,5 +762,34 @@ describe('pace: detail follows what the device can do', () => {
     expect(drawn(interval({ ...m, quiet: 5000 }), 60)).toBe(30);
     expect(drawn(interval({ ...m, quiet: 60_000 }), 60)).toBeLessThanOrEqual(17);
     expect(drawn(interval({ ...m, covered: true, picture: true }), 60)).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('a finger on the board', () => {
+  const setUp = (): { send: (type: string, timeStamp: number) => void; did: string[] } => {
+    const on = new Map<string, (e: unknown) => void>();
+    const board = { addEventListener: (type: string, f: (e: unknown) => void) => on.set(type, f), setPointerCapture: () => undefined };
+    const did: string[] = [];
+    const host: PointerHost = { tileAt: () => ({ x: 1, y: 1 }), click: () => did.push('click'), tap: () => did.push('tap'), hold: () => did.push('hold'), pointAt: () => undefined };
+    listenToPointer(board as unknown as HTMLElement, host);
+    return { did, send: (type, timeStamp) => on.get(type)!({ isPrimary: true, pointerType: 'touch', pointerId: 1, clientX: 5, clientY: 5, timeStamp }) };
+  };
+  beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('window', { setTimeout }); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  test('that rests looks, and does not also act when it is lifted', () => {
+    const { send, did } = setUp();
+    send('pointerdown', 0);
+    vi.advanceTimersByTime(600);
+    send('pointerup', 600);
+    expect(did).toEqual(['hold']);
+  });
+
+  test('that tapped still acts when a busy page hears of the lifting too late', () => {
+    const { send, did } = setUp();
+    send('pointerdown', 0);
+    vi.advanceTimersByTime(900);
+    send('pointerup', 80);
+    expect(did.at(-1)).toBe('tap');
   });
 });

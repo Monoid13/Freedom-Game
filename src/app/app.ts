@@ -44,6 +44,8 @@ export class App {
   private bestBefore: number | null = null;
   private confirmBox: { title: string; text: string; yes: string; no: string; then: (yes: boolean) => void } | null = null;
   private dead = false;
+  /** When the present input was made: a busy page may hear of it much later. */
+  private inputAt = 0;
   /** Something changed on the disk while the title was covered. */
   private stale = false;
 
@@ -62,6 +64,7 @@ export class App {
       enterPhase: () => this.enterPhase(),
       chooseAgain: () => this.show(),
       music: () => this.music(),
+      pressedAt: () => this.inputAt,
       restart: () => this.beginStation(this.state!.station!),
     });
     this.applySettings();
@@ -386,6 +389,7 @@ export class App {
 
   private listen(): void {
     const { play } = this;
+    for (const type of ['keydown', 'pointerdown', 'pointerup', 'click']) window.addEventListener(type, (e) => { this.inputAt = e.timeStamp; }, { capture: true });
     window.addEventListener('keydown', (e) => this.key(e));
     window.addEventListener('pointerdown', (e) => { this.audio.unlock(); if (this.stage.setTouch(e.pointerType === 'touch')) play.forgetPointer(); }, { capture: true });
     // A finger wakes the sound when it is lifted: before that, most browsers do not count it as a wish of the player's.
@@ -511,7 +515,7 @@ export class App {
     requestAnimationFrame(this.frame);
     for (const pad of gamepads()) {
       if (!pad?.connected || pad.mapping !== 'standard') continue;
-      for (const i of this.pad.read(pad, now)) { this.audio.unlock(); this.intent(i); }
+      for (const i of this.pad.read(pad, now)) { this.inputAt = performance.now(); this.audio.unlock(); this.intent(i); }
       break;
     }
     const covered = this.layers.lastElementChild?.classList.contains('title') === false && !this.play.waiting;

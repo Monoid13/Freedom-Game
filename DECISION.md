@@ -202,6 +202,18 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-28 | Worker C | The title now measures how slow a device is, and scenes appear sooner | A slow device starts its first floor in low detail; a scene counts as shown after 1.3 s and 8 frames instead of 2.2 s and 45 | Finding out twice costs the first seconds of the first floor, and the wait was made for slower scenes |
 | 2026-12-28 | Worker C | Two unit tests took 4 to 5 s, and up to their limit under load | Forecasts are kept for each state, and the tests split by run: at most 0.9 s each when alone, with six runs of pointing instead of four | The game gains as well: a forecast is asked for with every movement of the pointer |
 
+## Round 5 — Worker B: no standing still at the start, red means danger, stone that keeps still
+
+| Date | Agent | Data | Decision | Reasoning |
+| --- | --- | --- | --- | --- |
+| 2026-12-28 | Worker B | The page stood still for 405 to 654 ms at the start (6 runs, load 7): the browser read the new canvas back and waited for the graphics process to compile. In a trace, 884 of 957 ms were waiting and 28 ms were work | A canvas is hidden until its first picture is finished, which a fence tells without waiting. Longest task now 130 to 181 ms; title ready in 2.6 to 2.8 s, before 3.9 to 4.4 s | The menu must answer while the picture is made |
+| 2026-12-28 | Worker B | First floor after the click, 3 runs each at load 7: 1371 to 1603 ms before; 1266 to 1645 ms with the above; 784 to 1022 ms with a trial build that also prepares the board behind the menu | `Renderer.progress()` lets the app do that; Worker C has the patch for the stage | Only the app knows when the menu is quiet |
+| 2026-12-28 | Worker B | Every stone creature flickered between two shades of stone in each frame: the step down began as soon as it was fully stone | Fixed, with a test | Found by asking that nothing at all move under reduced motion |
+| 2026-12-28 | Worker B | Under reduced motion 0.6 to 0.7% of the board changed in 0.6 s | One clock drives all idle motion, and it stands at zero; now 0 pixels. A visual check named `stillness` keeps it so | A quarter of a sway is still a sway |
+| 2026-12-28 | Worker B | The lessons' red carpet read as a danger mark, and ten other rooms had cloth or trim near that red | New colours, and a test that keeps floor colours 25 degrees of hue away from the marks. In simulated protanopia and deuteranopia the marks still stand out by frame, claws and brightness | Colour alone must not carry a warning, but it must not lie either |
+| 2026-12-28 | Worker B | Pictures of all creatures in three conditions at 390x844 and 1366x768. Weakest: a resting moth had the red edge of a waking one, a flying moth looked like harmless stone, a striker looked like its neighbours | Red edges only on what can act; strikers burn orange under a larger sign that no longer covers the moth and the eclipse | One sign, one meaning |
+| 2026-12-28 | Worker B | Woken stone sounded like stone leaving the light, the last turns before the Gathering had no sound, and a deadly forecast shared the sound of a refusal | `crack`; one, two, then three strokes of a small bell in the last three turns; `ui('doom')`, two heartbeats, for the app to call | Three warnings that ask for three different answers |
+
 ## Lead: findings of the complete selection on round 5 of the interface
 
 | Date | Agent | Data | Decision | Reasoning |
@@ -227,4 +239,16 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 |---|---|---|---|---|
 | 2026-12-28 | Lead | The random-input test lost the context before the first picture was finished; the curtain then asked the new context about a fence of the old one | On restore the curtain forgets its fence and asks for a new picture (unit test) | The canvas could have stayed hidden or shown nothing |
 | 2026-12-28 | Lead | The same test asked for the context back after 60 ms, whether or not the game had been told of the loss | It now waits for the game to be told and to ask for it | A browser refuses anything else, on a slow machine at random |
+
+## Round 6 — Worker C: a warning one turn sooner, a hitch never costs a heart, the first floor made ready
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Worker C | A careless bot, 30 descents, floors 1 to 3: 74 wounds, 10 deaths. In 38 of the wounds staying hurt and a way out was open; in 33 the player was already cornered. No forecast was silent. Of the 33 corners 10 were the Gathering's share, 21 could have been avoided a turn earlier, 2 could not | The tips say one turn ahead that waiting or going somewhere corners you and what does not, and what the next bell takes. Rules unchanged | The screen spoke, but when it was too late to act on it |
+| 2026-12-28 | Worker C | Of two equally good ways out, the tips could name one after the other and lead back and forth | The way that leads nearer to the next brazier or the stair comes first | Advice must lead somewhere |
+| 2026-12-28 | Worker C | Two presses that a busy page hears of together could confirm a fatal move whose warning had not been shown yet (found by reading the code) | A press counts as an answer only if it was made after the warning was on the screen (browser test). A finger lifted in time is a tap even if the hold timer has run out by then (unit test) | The time of the press counts, not the time at which the page heard of it |
+| 2026-12-28 | Worker C | With the picture lost, an action that waited could be overtaken by the next one: one failure in a test run | What waits always goes first | Order is part of the rules |
+| 2026-12-28 | Worker C | On software GL, from "Descend" to the first floor: 1.5 to 2.3 s. Made ready on the title: 30 to 100 ms, but the longest gap between two pictures of the title grew from 233 to 433 ms at 1366x768 and from 133 to 250 ms at 390x844 | It is made ready behind the menus that cover the title, not on the title. After 2.5 s on the lantern screen the floor is there in 30 to 73 ms (6 runs); after 1 s in 0.9 to 2.7 s, against 1.6 to 2.6 s without | Nearly all of the gain for whoever reads that screen, and the title loses nothing |
+| 2026-12-28 | Worker C | Under reduced motion 38 to 50 % of the title still changed by itself: the fade was counted from the first frame, not from the first finished picture | It is counted from the first finished picture. The board may now change by 0.05 % instead of 1 % in the test | A half-dark title must not be left standing |
+| 2026-12-28 | Worker C | The newcomer, keyboard, gamepad, two-tab and full-disk tests ran in Chromium only | They are part of the selection for Firefox and WebKit | They are about how browsers differ. Not run in those engines here |
 | 2026-12-28 | Lead | "Nothing moves by itself" failed once in WebKit with 1.41 %: the first picture was taken while the light of the turn just played was still fading | The test lets a second of the scene's own time pass first; its limit is unchanged | What a turn sets in motion is not motion by itself |
