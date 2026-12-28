@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { computeLight, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, toolTargets, VIGILS, type GameState } from '../../src/core/index';
-import { KILL_OIL, MAX_TOOLS } from '../../src/core/config';
+import { CROWD, KILL_OIL, MAX_TOOLS } from '../../src/core/config';
 import { boonOffers, giveTool, pathOffers, takeOffer } from '../../src/core/offers';
 import { heal } from '../../src/core/engine';
 import { lightBits } from '../../src/core/light';
@@ -146,8 +146,11 @@ describe('relics', () => {
   relic('crow_tithe', 'one more boon, two more husks', (relics) => {
     const s = scene('###\n#@#\n###'), t = scene('###\n#@#\n###', { relics });
     expect(boonOffers(t).length).toBe(boonOffers(s).length + 1);
-    const at = (r: string[]): number => makeFloor({ seed: 'x', index: 3, omen: null, vigil: 0, lantern: 'hooded', relics: r, locked: [], nextId: 1 }).enemies.length;
-    expect(at(relics)).toBe(at([]) + 2);
+    const at = (r: string[], index: number): string[] => makeFloor({ seed: 'x', index, omen: null, vigil: 0, lantern: 'hooded', relics: r, locked: [], nextId: 1 }).enemies.map((e) => e.kind);
+    expect(at(relics, 1)).toEqual([...at([], 1), 'husk', 'husk']);
+    // A full floor makes room for them: its last creatures stay away.
+    const full = at([], 3);
+    expect(at(relics, 3)).toEqual([...full.slice(0, CROWD - 2), 'husk', 'husk']);
   });
   test('every relic has a test and every text is short', () => {
     expect([...tested].sort()).toEqual(Object.keys(RELICS).sort());

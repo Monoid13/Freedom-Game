@@ -8,12 +8,13 @@ import { hash2 } from './noise';
 import { PALETTES } from './palette';
 import { Particles } from './particles';
 import { FX } from './shaders';
-import { BOSS, type Cue, endOf, schedule, slideMs, tilesBetween } from './timeline';
+import { BOSS, type Cue, endOf, schedule, slideMs, tilesBetween, TWIN } from './timeline';
 
 /** Where feet stand inside a tile. */
 export const FOOT = 0.8;
 const STONE_CHIP = [0.62, 0.6, 0.56] as const;
 const EMBER = [1.6, 0.62, 0.16] as const;
+const FLARE_SPRAY = [1.8, 1.2, 0.6] as const;
 const ASH = [0.42, 0.4, 0.46] as const;
 
 export interface Actor {
@@ -52,6 +53,8 @@ export interface Show {
   at: number; dur: number;
   /** Next moment to emit, and how many of its turning points have passed. */
   tick: number; beat: number;
+  /** Where its light comes from, for a mourner. */
+  from: Vec;
   color: readonly [number, number, number];
 }
 
@@ -145,6 +148,7 @@ export class Scene {
     this.mask = new Uint8Array(n);
     this.maskNow = new Float32Array(n);
     this.maskTo = new Float32Array(n);
+    this.predictKey = null;
     this.boardDirty = true;
     if (!sameFloor) this.reveal = 0;
     const p = this.player;
@@ -348,9 +352,9 @@ export class Scene {
     this.rings.push({ x, y, at: this.now, dur, r, color });
   }
 
-  private show(what: ShowKind, id: number, kind: EnemyKind, x: number, y: number, after: number, dur: number, color = bossColor(kind)): void {
+  private show(what: ShowKind, id: number, kind: EnemyKind, x: number, y: number, after: number, dur: number, color = bossColor(kind), from: Vec = { x, y }): void {
     if (this.shows.length > 8) this.shows.shift();
-    this.shows.push({ what, id, kind, x, y, at: this.now + after, dur, tick: 0, beat: 0, color });
+    this.shows.push({ what, id, kind, x, y, at: this.now + after, dur, tick: 0, beat: 0, color, from: { x: from.x, y: from.y } });
   }
 
   /** Progress of a creature's sequence, or -1 when it is not in one. An entrance that has yet to begin is at 0. */
@@ -438,8 +442,8 @@ export class Scene {
         else rising(5);
       } else rising(8);
     } else if (w.what === 'mourn') {
-      // The dead twin's light crosses the floor to the one that is left. x, y is the survivor; tick source is `from`.
-      const from = this.mournFrom;
+      // The dead twin's light crosses the floor to the one that is left. x, y is the survivor.
+      const { from } = w;
       const k = clamp01(t / 0.7);
       if (k < 1) for (let i = 0; i < 3; i++) {
         const q = clamp01(k + (i - 1) * 0.06);
@@ -447,7 +451,6 @@ export class Scene {
       }
     } else rising(3);
   }
-  private readonly mournFrom = { x: 0, y: 0 };
 
   private chips(x: number, y: number, n: number, angle = 0, spread = 6.283, speed = 2.4): void {
     this.fx.emit(x, y, { mode: FX.chip, count: n, life: 0.55, size: 0.05, speed, angle, spread, lift: 2, gravity: 9, drag: 1.5, color: STONE_CHIP, z: 0.35, jitter: 0.15 });
@@ -526,9 +529,9 @@ export class Scene {
       case 'enemyMove': {
         const a = this.actors.get(ev.id);
         if (!a) break;
-        const far = Math.abs(ev.to.x - ev.from.x) + Math.abs(ev.to.y - ev.from.y) > 1;
         const floats = a.kind === 'moth' || a.kind === 'eclipse' || a.kind === 'wraith' || a.kind === 'drownedSun';
-        if (far && a.sinkAt > this.now - 400) {
+        // Whoever sinks goes through the earth, however near the next grave is.
+        if (a.sinkAt > this.now - 400) {
           this.ghosts.push({ kind: a.kind, x: a.x, y: a.y, flip: a.flip, stone: a.stone > 0.5, at: this.now, dur: 420, pit: false, seed: a.seed, wind: false, lit: a.lit, bury: true });
           this.glide(a, ev.to.x, ev.to.y, 0, 0);
           a.sinkAt = NEVER;
@@ -615,11 +618,11 @@ export class Scene {
           fx.emit(x, y, { mode: FX.leaf, count: boss ? 60 : 14, life: 1.3, size: 0.06, speed: 0.7, lift: 1, gravity: 0.6, color: ASH, jitter: 0.3, z: 0.4 });
         }
         if (boss) {
+          // Whoever dies no longer mourns.
+          for (let i = this.shows.length - 1; i >= 0; i--) if (this.shows[i]!.id === ev.id) this.shows.splice(i, 1);
           this.show('death', ev.id, ev.kind, ev.at.x, ev.at.y, 0, BOSS.death);
-          for (const o of this.actors.values()) if (isBoss(o.kind)) {
-            this.mournFrom.x = ev.at.x;
-            this.mournFrom.y = ev.at.y;
-            this.show('mourn', o.id, o.kind, o.toX, o.toY, 250, BOSS.change);
+          for (const o of this.actors.values()) if (o.kind === TWIN[ev.kind]) {
+            this.show('mourn', o.id, o.kind, o.toX, o.toY, 250, BOSS.change, bossColor(o.kind), ev.at);
           }
         }
         break;
@@ -903,6 +906,7 @@ export class Scene {
     for (const b of s.floor.braziers) {
       if (b.lit && Math.random() < 0.4) fx.emit(b.x + 0.5, b.y + 0.4, { count: 1, life: 1.4, size: 0.032, speed: 0.25, lift: 0.9, gravity: -0.25, drag: 0.4, color: EMBER, jitter: 0.2, z: 0.2 });
     }
+    for (const l of s.floor.lights) if (l.kind === 'flare') fx.emit(l.x + 0.7, l.y + 0.52, { count: 2, life: 0.5, size: 0.03, speed: 1.4, lift: 1.8, gravity: 5, color: FLARE_SPRAY, jitter: 0.06 });
     if (p.flame > 0.5 && Math.random() < 0.18) {
       const spots = FLAME_AT[s.player.lantern][p.view];
       const f = spots[Math.floor(Math.random() * spots.length)];
