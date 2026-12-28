@@ -13,10 +13,10 @@ The lead updates this section whenever responsibilities change.
 
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
-| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Integration, playable preview builds, round planning |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 5: every vigil a rule of its own, relics and tools that make a style of play, how often the new creatures are met |
-| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-round8` | Round 8: the feel of a turn, slow machines, voices for the new creatures and floors, new pictures |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-round9` | Round 9: played as a newcomer, a returning player and a winner, the next goal always in sight, faster browser tests |
+| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Nothing in progress; every finished round is on `main` |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | none | Round 5 finished. Open: vigils 4, 5, 7 and 8 against their targets, pairs of relics, relics without a gain, more dangerous monstrances and echoes |
+| Worker B | Graphics and sound | `src/render/`, `src/audio/` | none | Round 8 finished. Open: frame counts at low quality, floor 7 on a very slow machine, release pictures under the newest vigils |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | none | Round 9 finished. Open: the winner and the returning player played through, a newcomer by keys at 1366x768, faster browser tests |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.
