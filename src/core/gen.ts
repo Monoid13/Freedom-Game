@@ -196,10 +196,10 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   cast.splice(Math.max(0, CROWD - extras.length));
   cast.push(...extras);
   const rp = stream(seed, 'place', index), inFile = new Map<Enemy, boolean>();
-  // Below the cloister every second husk has learnt to hurry; from the sixth vigil on, every one everywhere has.
+  // Below the cloister every second husk has learnt to hurry.
   let husks = 0;
   for (const drawn of cast) {
-    const kind = drawn === 'husk' && (vigil >= 6 || (index > 4 && husks++ % 2 === 0)) ? 'lurcher' : drawn;
+    const kind = drawn === 'husk' && index > 4 && husks++ % 2 === 0 ? 'lurcher' : drawn;
     let spots = free(5);
     if (kind === 'cantor') { const off = spots.filter((v) => v.x !== start.x && v.y !== start.y); if (off.length) spots = off; }
     // From the second stratum on, the slow and the far-reaching keep watch over the braziers.

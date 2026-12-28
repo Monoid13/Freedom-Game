@@ -80,7 +80,7 @@ export function hurtPlayer(c: Ctx, amount: number, by: EnemyKind | 'pit' | 'othe
     return;
   }
   if (!absolute && has(s, 'glass_heart')) amount++;
-  if (!absolute && by !== 'pit' && by !== 'other' && s.vigil >= 3) amount++;
+  if (!absolute && by !== 'pit' && by !== 'other' && s.vigil >= 3) amount += s.vigil >= 6 ? 2 : 1;
   p.hp = Math.max(0, p.hp - amount);
   s.stats.damageTaken += amount;
   c.ev.push({ type: 'playerHurt', amount, hp: p.hp, by });

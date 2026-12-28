@@ -158,6 +158,12 @@ describe('the one rule', () => {
     expect(play(s, wait).s.enemies[0]!.windup).toBeNull();
     expect(play(s, wait, wait).s.enemies[0]!.windup).not.toBeNull();
   });
+  test('a lit moth with its back to a wall changes places with you, and so never walls you in', () => {
+    const s = scene('######\n#o#m##\n##B@o#\n######', { dir: N });
+    const { s: t } = play(s, move(N));
+    expect(t.player).toMatchObject({ x: 3, y: 1 });
+    expect(who(t, 'moth')).toMatchObject({ x: 3, y: 2 });
+  });
   test('a moth asleep in a doorway changes places with whoever wants through', () => {
     const s = play(scene('########\n#@..mh.#\n########', { open: false }), wait).s;
     expect([who(s, 'husk')!.x, who(s, 'moth')!.x]).toEqual([4, 5]);

@@ -62,7 +62,9 @@ export const BUDGET = [0, 5, 9, 12, 0, 15, 16, 17, 0, 20, 21.5, 23, 0];
 export const CAST = 8;
 export const CROWD = 9;
 /** How many of a floor's creatures are awake from the start: light never holds them. Index = depth. */
-export const AWAKE = [0, 0, 0, 0, 0, 1, 1, 2, 0, 3, 4, 4, 0];
+export const AWAKE = [0, 0, 0, 0, 0, 2, 2, 3, 0, 3, 4, 4, 0];
+/** From the seventh vigil on: how many turns running anything may be stone. */
+export const RESTLESS = 2;
 /** The Gathering calls no more while this many creatures stand on the floor. */
 export const GATHER_CROWD = 12;
 /** Nor while this many of those it called still stand. */

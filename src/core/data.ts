@@ -70,7 +70,7 @@ export const TOOLS: Record<string, ToolInfo> = Object.fromEntries([
   tool('hook', 'Chain Hook', 2, 'dir', 5, 'Drag the first creature within 5 to your side. If a pit lies between, it falls. Drag yourself to what cannot be shoved.'),
   tool('lens', 'Burning Glass', 1, 'none', 0, 'Every creature your lantern is lighting takes 1 damage, stone or not.'),
   tool('candle', 'Grave Candle', 2, 'tile', 1, 'Set a candle of radius 1 on a tile beside you. It burns for 12 turns.'),
-  tool('swap', 'Changeling Knot', 2, 'tile', 9, 'Trade places with a creature your lantern is lighting. Bosses refuse.'),
+  tool('swap', 'Changeling Knot', 2, 'tile', 9, 'Trade places with a creature your lantern is lighting. Keepers refuse.'),
 ]);
 
 const omen = (id: string, name: string, text: string): [string, OmenInfo] => [id, { id, name, text }];
@@ -96,7 +96,6 @@ export const LANTERNS: Record<LanternId, LanternInfo> = {
   janus: { id: 'janus', name: 'Janus Lamp', text: 'Two cones, ahead and behind, 3 tiles deep. Your sides are always dark.' },
 };
 
-/** Index = vigil level. Every level keeps the rules of the levels below it. */
 /** Rare floors with a light of their own: Floor.rule. */
 export const FLOOR_RULES: Record<FloorRule, { name: string; text: string }> = {
   lamp: { name: 'The Turning Lamp', text: 'A beam turns about the great pillar: a quarter turn every 2 turns.' },
@@ -104,6 +103,7 @@ export const FLOOR_RULES: Record<FloorRule, { name: string; text: string }> = {
   pyre: { name: 'The Field of Candles', text: 'Whatever dies here burns on as a candle for 8 turns.' },
 };
 
+/** Index = vigil level. Every level keeps the rules of the levels below it. */
 export const VIGILS: VigilInfo[] = [
   { name: 'Vespers', text: 'The descent as it was first walked.' },
   { name: 'Early Gathering', text: 'The bell tolls 14 turns sooner on every floor.' },
@@ -111,8 +111,8 @@ export const VIGILS: VigilInfo[] = [
   { name: 'Heavy Hands', text: 'Every blow from a creature takes 1 more heart.' },
   { name: 'Old Wounds', text: 'You begin with 1 less heart, and no shrine, boon or fallen keeper mends you.' },
   { name: 'The Unwalled', text: 'A wraith walks every floor that has no keeper.' },
-  { name: 'The Quick', text: 'Every husk that waits on a floor is a lurcher instead.' },
-  { name: 'Wrathful Keepers', text: 'Nothing holds a keeper two turns running, and what it raises are lurchers.' },
+  { name: 'The Weight of the Deep', text: 'Every blow takes 1 more heart again: 2 more in all.' },
+  { name: 'Restless Stone', text: 'Nothing stays stone for more than 2 turns running: then it is free for 1.' },
   { name: 'The Long Night', text: 'Your lantern holds nothing on a turn in which you step.' },
 ];
 

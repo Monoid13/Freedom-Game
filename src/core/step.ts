@@ -2,7 +2,7 @@ import type { Action, GameEvent, Offer, GameState, NewRunOptions, Preview, StepR
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
-import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, tendShade, openStairs, type Ctx } from './engine.ts';
+import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, moveEnemy, shove, trigger, addLight, isBoss, tendShade, openStairs, type Ctx } from './engine.ts';
 import { manhattan, ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
 import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
 import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
@@ -211,6 +211,12 @@ export function runTurn(s0: GameState, a: Action): Turn {
       else if (shove(c, e, a.dir) && has(s, 'procession') && s.phase === 'play' && tileAt(s.floor, to.x, to.y) === 'floor' && !enemyAt(s, to.x, to.y)) {
         trigger(c, 'procession');
         arrive(c, to);
+      } else if (e.kind === 'moth' && e.hp > 0 && same(e, to) && s.phase === 'play') {
+        // A moth in fixed light can be neither struck nor, with its back to a wall, pushed: change places, or it would wall you in.
+        const back = at(p);
+        e.windup = null;
+        arrive(c, to);
+        moveEnemy(c, e, back);
       }
     } else if (verb === 'descend') { descend(c, to); return done(c, verb); }
   } else if (a.type === 'face') {
@@ -323,9 +329,14 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (!has(s, 'blind_saint') && (!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
-  // No light holds the last saint two turns running; from the seventh vigil on, no keeper.
-  const keepers = s.enemies.filter((e) => isBoss(e.kind)), restless = s.vigil >= 7 || (keepers.length === 1 && keepers[0]!.kind !== 'sexton' && keepers[0]!.kind !== 'drownedSun');
-  for (const e of s.enemies) if (e.data.loose === 1) e.data.loose = 0; else if (restless && isBoss(e.kind) && isStoneIn(s, snap, e)) {
+  // No light holds the last saint two turns running; from the seventh vigil on nothing is held for long.
+  const saints = s.enemies.filter((e) => e.kind === 'saintA' || e.kind === 'saintB');
+  for (const e of s.enemies) {
+    if (e.data.loose) { if (e.data.loose === 1) e.data.loose = 0; e.data.still = 0; continue; }
+    const most = saints.length === 1 && e === saints[0] ? 1 : s.vigil >= 7 && e.kind !== 'moth' ? K.RESTLESS : 0;
+    if (!most) continue;
+    e.data.still = isStoneIn(s, snap, e) ? (e.data.still ?? 0) + 1 : 0;
+    if (e.data.still < most) continue;
     e.data.loose = 1;
     c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) });
   }
@@ -347,8 +358,8 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
 }
 
 /**
- * Fixed light never becomes a prison or a wall. Stone that stays in it for CRUMBLE turns falls to dust and pays
- * nothing; and a fire whose light falls on a boss goes out, one each turn.
+ * Fixed light never becomes a prison or a wall. Stone that stays in it for CRUMBLE turns wakes for good:
+ * light never holds it again. And a fire whose light falls on a boss goes out, one each turn.
  */
 function baskInFire(c: Ctx, snap: Uint8Array): void {
   const { s } = c, f = s.floor;
