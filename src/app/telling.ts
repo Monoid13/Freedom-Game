@@ -109,8 +109,13 @@ export function forecast(state: GameState, action: Action): Forecast {
   const alive = (id: number): boolean => !preview.kills.includes(id);
   say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be free', 'will be free');
   say('held', preview.frozen.filter((id) => alive(id) && !now.frozen.includes(id)), 'will be held', 'will be held');
-  if (preview.threatened.some((t) => same(t, landing(state, action, preview)))) {
-    phrases.push({ tone: 'bad', ids: [], text: 'Then an attack is raised at you, to fall a turn later.' });
+  const at = landing(state, action, preview);
+  if (preview.threatened.some((t) => same(t, at))) {
+    // An attack that was raised before and waits in the light is another matter than one raised just now.
+    const aimed = outcome.state.enemies.filter((e) => e.windup?.tiles.some((t) => same(t, at)));
+    const waiting = aimed.filter((e) => state.enemies.some((b) => b.id === e.id && b.windup && same(b, e)) && preview.frozen.includes(e.id));
+    if (aimed.length > waiting.length || !aimed.length) phrases.push({ tone: 'bad', ids: [], text: 'Then an attack is raised at you, to fall a turn later.' });
+    else say('held', waiting.map((e) => e.id), 'has its attack raised at you, and is held only by the light', 'have their attacks raised at you, and are held only by the light');
   }
   const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
   // What stays as it was gives way when there is much that changes: it is shown whenever nothing is pointed at.
@@ -123,6 +128,13 @@ export function forecast(state: GameState, action: Action): Forecast {
 /** Where the player will stand after a previewed action. */
 export function landing(state: GameState, action: Action, p: Preview): Vec {
   return action.type === 'move' && p.verb === 'move' ? ahead(state.player, action.dir) : state.player;
+}
+
+/** Who hurt the player this turn, for whoever cannot see the log. */
+export function woundLine(events: readonly GameEvent[]): string | null {
+  const who = [...new Set(events.flatMap((e) => (e.type === 'playerHurt' && e.amount > 0 ? [e.by === 'other' ? 'the dark' : e.by === 'pit' ? 'the pit' : nameOf(e.by)] : [])))];
+  if (!who.length) return null;
+  return `${cap(who.length < 3 ? who.join(' and ') : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`)} hurt you.`;
 }
 
 export interface Reading { name: string; state: string; does: string; next: string; hp: string; traits: string[] }

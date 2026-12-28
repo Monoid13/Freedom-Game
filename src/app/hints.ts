@@ -21,6 +21,7 @@ export const HINTS: readonly Hint[] = [
   { id: 'eclipse', icon: 'eclipse', when: meets('eclipse'), text: 'Your light goes out near an Eclipse. It is always flesh, and moves only every other turn: strike on the turn it rests.' },
   { id: 'snuffer', icon: 'snuffer', when: meets('snuffer'), text: 'A Snuffer puts out braziers and does not care for you. Your lantern holds it. A brazier does not.' },
   { id: 'wraith', icon: 'wraith', when: meets('wraith'), text: 'A Wraith walks through walls. Only light stops it, so do not trust your back to stone.' },
+  { id: 'goal', icon: 'brazier', when: (s) => s.floor.index === 1 && !s.floor.stairsOpen, text: 'Light every brazier to open the stair down: walk into one to light it. The bell counts the turns until something new comes.' },
   { id: 'shrine', icon: 'ash', when: (s) => s.floor.tiles.includes('shrine') && s.player.ash >= 4, text: 'There is a shrine on this floor. Walk into it to trade ash for hearts, oil or a relic.' },
   { id: 'stair', icon: 'stair', when: (s) => s.floor.stairsOpen && s.floor.index === 1, text: 'Every brazier burns, so the stair is open. Walk onto it to go down. Whatever is left up here can stay.' },
   { id: 'crumble', icon: 'brazier', when: (s) => s.enemies.some((e) => (e.data.bask ?? 0) >= CRUMBLE / 2), text: `Stone that stands ${CRUMBLE} turns in firelight falls to dust and pays nothing. Deal with it before that.` },

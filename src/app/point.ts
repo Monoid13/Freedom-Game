@@ -3,7 +3,7 @@ import { LANTERNS, previewAction, step, threatenedTiles, TOOLS } from '../core/i
 import type { Action, Dir, GameState, Vec } from '../core/index';
 import type { Overlay } from '../render/index';
 import { readingCard, type Card, type Saying } from '../ui/hud';
-import { DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, readEnemy, readTile, same, STUCK, tileAt } from './telling';
+import { cap, DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, readEnemy, readTile, same, STUCK, tileAt, type Forecast } from './telling';
 import { pathTiles, planWalk, type WalkPlan } from './walk';
 
 export const WAIT: Action = { type: 'wait' };
@@ -80,17 +80,40 @@ export const ifYouWait = (s: GameState): Saying => ({ ...forecast(s, WAIT), titl
 
 const list = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
 
-/** For whoever plays without pointing: what the key straight ahead does when it is more than a step, and which steps hurt. */
-export function aroundYou(s: GameState): string | null {
-  const steps = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: forecast(s, { type: 'move', dir }) })).filter((x) => x.f.ok);
+/**
+ * For whoever plays without pointing: what the key straight ahead does when it is more than a step, and what hurts.
+ * `guided` is for the lessons and the first descents: when staying hurts, it also names what does not.
+ */
+export function aroundYou(s: GameState, guided = false): string | null {
+  const ask = (action: Action): Forecast => forecast(s, action);
+  const hurts = (f: Forecast): boolean => f.preview.damage > 0;
+  const steps = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: ask({ type: 'move', dir }) })).filter((x) => x.f.ok);
+  const turns = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: ask({ type: 'face', dir }) })).filter((x) => x.f.ok);
+  const shutter = ask({ type: 'shutter' });
+  const stay = hurts(ask(WAIT));
   const front = steps.find((x) => x.dir === s.player.dir)?.f;
   const out: string[] = [];
+  if (stay && guided) {
+    const safe = [...steps.map((x) => x.f), ...turns.map((x) => x.f), ...(shutter.ok ? [shutter] : [])].filter((f) => !hurts(f));
+    // What ends the danger first, then what holds it, then what only gets away.
+    const worth = (f: Forecast): number => 4 * f.preview.kills.length + 2 * Number(!f.phrases.some((p) => p.tone === 'bad')) + Number(f.phrases.some((p) => p.tone === 'held'));
+    const best = safe.sort((a, b) => worth(b) - worth(a)).slice(0, 2).map((f) => lower(f.title));
+    const tools = s.player.tools.some((t) => t.charges > 0);
+    return best.length ? `Not hurt if you ${best.join(' or ')}.` : tools ? 'Every step and turn hurts. A tool may help.' : 'Whatever you do hurts now.';
+  }
   if (front?.phrases.some((p) => p.text === STUCK)) out.push('What is ahead of you will not budge.');
-  else if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${front.title.charAt(0).toLowerCase()}${front.title.slice(1)}.`);
-  const harm = steps.filter((x) => x.f.preview.damage > 0).map((x) => DIRS[x.dir]);
+  else if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${lower(front.title)}.`);
+  const harm = steps.filter((x) => hurts(x.f)).map((x) => DIRS[x.dir]);
   if (harm.length) out.push(harm.length === steps.length ? 'Every way you can go hurts.' : `Going ${list(harm)} hurts.`);
+  // While staying is safe, letting go of what the light holds is the mistake to warn of.
+  if (!stay) {
+    const away = turns.filter((x) => hurts(x.f)).map((x) => DIRS[x.dir]);
+    const what = [away.length === turns.length && away.length ? 'Turning away' : away.length ? `Turning ${list(away)}` : '', shutter.ok && hurts(shutter) ? `${s.player.shutterOpen ? 'closing' : 'opening'} the shutter` : ''].filter(Boolean);
+    if (what.length) out.push(`${cap(what.join(' or '))} hurts.`);
+  }
   return out.join(' ') || null;
 }
+const lower = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
 
 export function describe(s: GameState, v: Vec): Card {
   const e = enemyAt(s, v);

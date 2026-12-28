@@ -9,14 +9,16 @@ import { loadRun, RUN_KEY, RUN_VERSION, saveRun, validState, type Run } from '..
 import { back, canGo, go, open, top, type Screen, type Stack } from '../../src/app/screens';
 import { due, FULL, Governor, interval, ladder } from '../../src/app/pace';
 import { memoryStore, openStore } from '../../src/app/storage';
-import { actionFor, meaning } from '../../src/app/point';
-import { bellHurried, forecast, narrate, readEnemy, readTile, same } from '../../src/app/telling';
+import { actionFor, aroundYou, meaning } from '../../src/app/point';
+import { bellHurried, forecast, narrate, readEnemy, readTile, same, woundLine } from '../../src/app/telling';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
 import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
 import { hasIcon } from '../../src/ui/icons';
 import '../../src/ui/icons-things';
 import { stationId, wayOut } from '../../src/app/stations';
 import { explore } from '../../tools/solve';
+import { playRun } from '../../tools/bots';
+import { E, scene, S, wait, W } from './core-scene';
 import { deathLine, INSCRIPTIONS, nextInscription, RULES } from '../../src/ui/story';
 
 const start = (seed = 'test'): GameState => newRun({ seed, lantern: 'hooded' }).state;
@@ -336,10 +338,49 @@ describe('walking', () => {
   });
 });
 
+describe('a way out for beginners', () => {
+  test('when staying hurts, the guided tip names only what does not, or says that nothing helps', () => {
+    let named = 0;
+    for (const seed of ['new3', 'new7', 'new1']) playRun('naive', 'hooded', seed, 0, { depth: 1, width: 1 }, (s) => {
+      if (s.phase !== 'play' || forecast(s, wait).preview.damage === 0) return;
+      const free = legalActions(s).filter((a) => a.type !== 'tool' && a.type !== 'wait' && !step(s, a).events.some((e) => e.type === 'playerHurt'));
+      const tip = aroundYou(s, true)!;
+      if (!free.length) { expect(tip).toMatch(/hurts/); return; }
+      const titles = free.map((a) => forecast(s, a).title.toLowerCase());
+      const said = /^Not hurt if you (.*)\.$/.exec(tip)?.[1]?.toLowerCase();
+      expect(said, tip).toBeTruthy();
+      expect(titles.some((t) => said === t || (said!.startsWith(`${t} or `) && titles.includes(said!.slice(t.length + 4)))), `${said} of ${titles}`).toBe(true);
+      named++;
+    });
+    expect(named).toBeGreaterThan(5);
+  });
+  test('an attack that the light holds back is not announced as a new one, and turning away is warned of', () => {
+    let s = scene(`
+      ########
+      #......#
+      #.h@...#
+      #......#
+      ########`, { dir: E });
+    s = step(s, wait).state;
+    expect(s.enemies[0]!.windup, 'raised in the dark').toBeTruthy();
+    s = step(s, { type: 'face', dir: W }).state;
+    const f = forecast(s, wait);
+    expect(f.preview.damage).toBe(0);
+    expect(f.phrases.map((p) => p.text).join(' ')).toMatch(/held only by the light/);
+    expect(f.phrases.map((p) => p.text).join(' ')).not.toMatch(/Then an attack is raised/);
+    expect(aroundYou(s)).toMatch(/Turning (away|.*east.*) or closing the shutter hurts\./);
+    expect(step(s, { type: 'face', dir: S }).events.some((e) => e.type === 'playerHurt')).toBe(true);
+  });
+  test('a wound names who dealt it', () => {
+    expect(woundLine([{ type: 'playerHurt', amount: 1, hp: 3, by: 'husk' }, { type: 'playerHurt', amount: 1, hp: 2, by: 'cantor' }])).toBe('The husk and the cantor hurt you.');
+    expect(woundLine([])).toBeNull();
+  });
+});
+
 describe('hints', () => {
   test('every creature but the husk is introduced once, and every hint has a drawing', () => {
     const s = start('hints');
-    const given: string[] = [];
+    const given: string[] = ['goal'];
     for (const kind of Object.keys(ENEMIES) as EnemyKind[]) {
       const met: GameState = { ...s, floor: { ...s.floor, tiles: s.floor.tiles.map((t) => (t === 'pit' || t === 'shrine' ? 'floor' : t)) }, enemies: [{ ...s.enemies[0]!, kind }] };
       const h = nextHint(met, given);
@@ -356,6 +397,9 @@ describe('hints', () => {
     expect(nextHint(late, [])?.id).toBe('gathering');
     expect(nextHint(late, ['gathering'])?.id).toBe('oil');
     expect(nextHint(late, ['gathering', 'oil'])?.id).toBe('moth');
+  });
+  test('whoever skipped the lessons is told what the floor wants', () => {
+    expect(nextHint(start(), [])?.id).toBe('goal');
   });
   test('lessons and stations are left alone', () => {
     expect(nextHint(newRun({ seed: 'x', lantern: 'hooded', tutorial: true }).state, [])).toBeNull();
