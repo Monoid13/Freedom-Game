@@ -56,6 +56,21 @@ describe('screens', () => {
 });
 
 describe('storage', () => {
+  test('a full disk can still be read, and is durable again only when everything has been written', () => {
+    const disk = new Map([['old', 'kept']]);
+    let full = true;
+    const store = openStore(() => ({ getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => { if (full && v.length > 1 || full && k === 'vesperstone.probe') throw new Error('full'); disk.set(k, v); }, removeItem: (k: string) => { disk.delete(k); } }) as unknown as Storage);
+    expect(store.durable).toBe(false);
+    expect(store.get('old')).toBe('kept');
+    store.set('run', 'too long');
+    store.set('small', '1');
+    expect(store.durable, 'one of the two is not on the disk').toBe(false);
+    expect(store.get('run')).toBe('too long');
+    full = false;
+    store.set('run', 'too long');
+    expect(store.durable).toBe(true);
+    expect(disk.get('run')).toBe('too long');
+  });
   test('a browser without storage falls back to memory', () => {
     const s = openStore(() => { throw new Error('blocked'); });
     s.set('a', '1');
@@ -349,6 +364,23 @@ describe('walking', () => {
 });
 
 describe('a way out for beginners', () => {
+  test('an attack that the light holds back: the tip names the steps that leave it, and they do', () => {
+    let s = scene(`
+      ########
+      #......#
+      #.h@...#
+      #......#
+      ########`, { dir: E });
+    for (const a of [wait, { type: 'face', dir: W }] as const) s = step(s, a).state;
+    const named = /Clear of the attack if you step ([^.]+)\./.exec(aroundYou(s, true)!)?.[1]?.split(/, | or /);
+    expect(named).toEqual(['north', 'east', 'south'].filter((d) => named?.includes(d)));
+    for (const d of named!) {
+      const next = step(s, { type: 'move', dir: ['north', 'east', 'south', 'west'].indexOf(d) as 0 }).state;
+      expect(next.player.hp).toBe(s.player.hp);
+      expect(step(next, wait).events.some((e) => e.type === 'playerHurt'), d).toBe(false);
+    }
+    expect(aroundYou(s), 'whoever knows the game is not told').not.toMatch(/Clear of/);
+  });
   test('when staying hurts, the guided tip names only what does not, or says that nothing helps', () => {
     let named = 0;
     for (const seed of ['new3', 'new7', 'new1']) playRun('naive', 'hooded', seed, 0, { depth: 1, width: 1 }, (s) => {
