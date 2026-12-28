@@ -189,7 +189,7 @@ if (page === 'atlas') {
   let known: { key: string; whole: Int16Array } | null = null;
   /** Share of a figure's silhouette that stays visible in `crowded` compared with `alone`. */
   const visible = (crowded: GameState, alone: GameState, id: number): number => {
-    const key = JSON.stringify(alone);
+    const key = `${id} ${JSON.stringify(alone)}`;
     const whole = known?.key === key ? known.whole : swing(alone, id);
     known = { key, whole };
     const seen = swing(crowded, id);

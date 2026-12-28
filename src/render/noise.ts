@@ -6,6 +6,9 @@ export function hash2(x: number, y: number, seed = 0): number {
   return (h >>> 0) / 4294967296;
 }
 
+/** A seed of its own for every name. */
+export const seedOf = (name: string): number => [...name].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261) % 2147483647;
+
 export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
