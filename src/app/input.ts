@@ -4,7 +4,7 @@ import type { Dir } from '../core/index';
 export type Intent =
   | { type: 'dir'; dir: Dir; turn: boolean }
   | { type: 'shutter' } | { type: 'wait' } | { type: 'confirm' } | { type: 'back' } | { type: 'look' } | { type: 'turnMode' }
-  | { type: 'tool'; slot: number } | { type: 'nextTool' } | { type: 'menu' } | { type: 'undo' } | { type: 'restart' };
+  | { type: 'tool'; slot: number } | { type: 'nextTool' } | { type: 'menu' } | { type: 'undo' } | { type: 'restart' } | { type: 'help' };
 
 /** Keys that always work, so that nobody can lock themselves out. */
 const FIXED: Record<string, Intent> = {
@@ -29,6 +29,7 @@ export const COMMANDS = {
   tool3: { name: 'Third tool', code: 'Digit3', intent: { type: 'tool', slot: 2 } },
   undo: { name: 'Undo, in a station', code: 'KeyZ', intent: { type: 'undo' } },
   restart: { name: 'Start a station again', code: 'KeyR', intent: { type: 'restart' } },
+  help: { name: 'Show a step, in a station', code: 'KeyH', intent: { type: 'help' } },
   menu: { name: 'Menu', code: 'KeyP', intent: { type: 'menu' } },
 } as const satisfies Record<string, { name: string; code: string; intent: Intent }>;
 export type CommandId = keyof typeof COMMANDS;

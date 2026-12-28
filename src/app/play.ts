@@ -4,13 +4,14 @@ import { ENEMIES, previewAction, step, TOOLS, toolTargets } from '../core/index'
 import type { Action, Dir, GameEvent, GameState, Vec } from '../core/index';
 import type { Hud } from '../ui/hud';
 import { BOSS_LINES, SHADE, STRATA } from '../ui/story';
-import { tally } from './deeds';
+import { logTurn, tally } from './deeds';
 import { nextHint } from './hints';
 import type { Intent } from './input';
 import { actionFor, aroundYou, describe, ifYouWait, meaning, moveAim, toolAction, towards, WAIT, type Aim } from './point';
 import type { Session } from './session';
 import type { Stage } from './stage';
-import { ahead, bearing, distance, enemyAt, forecast, narrate, nameOf, readTile, same, tileAt } from './telling';
+import { ahead, bearing, distance, enemyAt, forecast, narrate, nameOf, plural, readTile, same, tileAt } from './telling';
+import { extend } from './replay';
 import { interrupted, planWalk, safeStep } from './walk';
 
 /** How long the last blow of a descent is left on the screen. Any input cuts it short. */
@@ -55,6 +56,7 @@ export class Play {
   private hintLeft = 0;
   private hintUntil = 0;
   /** When to say that a shade follows: after the keeper's death has been seen. Acting meanwhile does not lose it. */
+  private helpOffered = false;
   private shadeAt: number | null = null;
 
   constructor(private session: Session, private hud: Hud, private stage: Stage, private audio: GameAudio, private host: PlayHost) {}
@@ -155,8 +157,8 @@ export class Play {
     if (!ok) return false;
     this.armed = null;
     this.aim = null;
-    const lost = events.reduce((n, e) => n + (e.type === 'playerHurt' ? e.amount : 0), 0);
-    session.profile = tally(session.profile, before, events, run.floorDamage + lost);
+    const floorLog = logTurn(run.floorLog, events, state);
+    session.profile = tally(session.profile, before, events, state, floorLog);
     const newFloor = events.some((e) => e.type === 'floorEnter');
     const again = newFloor && state.floor.index === before.floor.index;
     const lines = narrate(before, events, state);
@@ -165,7 +167,7 @@ export class Play {
     if (again) lines.push('The lesson begins again.');
     const log = newFloor && !again ? [] : [...run.log, ...lines].slice(-40);
     session.remember(before);
-    session.run = { ...run, state, floorDamage: newFloor ? 0 : run.floorDamage + lost, log };
+    session.run = { ...run, state, floorLog, log, trail: session.aside ? null : extend(run.trail, before, action, state) };
     session.persist();
     session.meet(state);
     session.save();
@@ -178,7 +180,7 @@ export class Play {
     }
     this.stage.apply(state, events);
     hud.log(log);
-    // Whoever sees the board sees a raised blow. Whoever listens is told.
+    // Whoever sees the board sees a raised attack. Whoever listens is told.
     const harm = state.phase === 'play' ? ifYouWait(state).phrases.filter((p) => p.tone === 'bad').map((p) => p.text) : [];
     hud.announce([...lines, ...(harm.length ? [`If you wait: ${harm.join(' ')}`] : [])].join(' '));
     this.host.music();
@@ -209,9 +211,10 @@ export class Play {
   tick(now: number): void {
     if (this.shadeAt !== null && now >= this.shadeAt && this.host.playing()) {
       this.shadeAt = null;
-      this.hud.banner(SHADE.title, SHADE.text, `${this.state.shades} of 3`);
+      this.hud.banner(SHADE.title, SHADE.text, plural(this.state.shades, 'shade'));
     }
     if (this.stage.busy || !this.host.playing()) return;
+    if (!this.armed && !this.aim) this.offerHelp();
     if (this.pendingPhase) { if (now >= this.lookUntil) this.leaveBoard(); return; }
     if (this.queued) { const a = this.queued; this.queued = null; this.perform(a); } else if (this.walk) this.stride();
   }
@@ -242,6 +245,7 @@ export class Play {
       case 'shutter': this.act({ type: 'shutter' }); break;
       case 'wait': this.act(WAIT); break;
       case 'undo': this.undo(); break;
+      case 'help': this.help(); break;
       case 'restart': if (this.state.station !== null) this.host.restart(); break;
       case 'turnMode': this.turning = !this.turning; this.refresh(); break;
       case 'look': this.aim = null; this.lookAt = this.lookAt ? null : { x: player.x, y: player.y }; this.refresh(); break;
@@ -378,6 +382,33 @@ export class Play {
     this.refresh();
   }
 
+  /** Stations only: the next step of a way that works. The first press shows it, the second does it. */
+  help(): void {
+    if (this.state.station === null || this.stage.busy || this.pendingPhase) return;
+    const way = this.session.help();
+    if (!way) { this.audio.ui('deny'); return; }
+    if (this.armed === JSON.stringify(way.action)) { this.commit(way.action); return; }
+    if (way.back) { this.clear(); this.stage.reset(this.state); this.hud.log([]); }
+    this.refresh();
+    this.armed = JSON.stringify(way.action);
+    const s = this.state;
+    const f = forecast(s, way.action);
+    const at = way.action.type === 'tool' ? way.action.target : undefined;
+    const title = `Next: ${f.title.charAt(0).toLowerCase()}${f.title.slice(1)}${at ? `, ${bearing(s.player, at)}` : ''}`;
+    const said = `${way.back ? `${plural(way.back, 'action')} taken back. ` : ''}Press again to do it.`;
+    this.audio.ui('hover');
+    this.hud.forecast({ ...f, title }, said, true);
+    this.hud.announce(`${title}. ${f.phrases.map((p) => p.text).join(' ')} ${said}`);
+    this.stage.overlay({ preview: f.preview, ...(at ? { hover: at } : {}) });
+  }
+  /** Help has just come within reach: say so once, quietly. */
+  private offerHelp(): void {
+    if (this.helpOffered === this.session.mayHelp) return;
+    this.helpOffered = this.session.mayHelp;
+    this.refresh();
+    if (this.helpOffered) this.hud.announce('If you like, a step can be shown to you.');
+  }
+
   // ------------------------------------------------------------ pointer, already translated to tiles
 
   private get live(): boolean { return !!this.session.run && this.host.playing(); }
@@ -441,7 +472,7 @@ export class Play {
     const s = this.state;
     const hover = stage.touched ? null : this.hover;
     hud.update(s);
-    hud.mode({ turn: this.turning, look: !!this.lookAt, tool: this.aim?.slot ?? null, undo: this.session.canUndo });
+    hud.mode({ turn: this.turning, look: !!this.lookAt, tool: this.aim?.slot ?? null, undo: this.session.canUndo, help: this.session.mayHelp });
     if (s.phase !== 'play') { stage.overlay(null); return; }
 
     if (this.aim) {
