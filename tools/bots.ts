@@ -52,6 +52,8 @@ export function evaluate(s: GameState, compass: Compass): number {
   const here = f.braziers.filter((b) => b.lit).length, states = creatureStates(s);
   if (f.boss) {
     for (const e of s.enemies) if (BOSSES.has(e.kind)) v -= e.hp * 70 + Math.min(9, near(e, p)) * 3 * hurry;
+    // What every lesson teaches: a lantern that shines all round has to be closed for the blow.
+    if (p.lantern === 'votive' && p.shutterOpen && s.enemies.some((e) => BOSSES.has(e.kind) && near(e, p) <= 3)) v -= 30;
     v += here * 3;
     if (f.stairsOpen) v += 200 - compass.field(s)[p.y * f.width + p.x]! * 4;
   } else v += here * 70 * hurry + (f.stairsOpen ? 80 * hurry : 0) - compass.field(s)[p.y * f.width + p.x]! * 4 * hurry;
@@ -134,9 +136,11 @@ function pickOffer(s: GameState, r: Rng): Action {
     for (const t of ['relic', 'maxhp', 'tool']) if (afford(t) >= 0) return { type: 'choose', index: afford(t) };
     return { type: 'choose', index: -1 };
   }
-  const heal = can.find((i) => s.offers[i]!.type === 'heal') ?? -1;
-  if (heal >= 0 && s.player.maxHp - s.player.hp >= 2) return { type: 'choose', index: heal };
-  return { type: 'choose', index: can.length ? pick(r, can) : -1 };
+  const lost = s.player.maxHp - s.player.hp, mend = can.find((i) => s.offers[i]!.id === 'mend') ?? -1, boons = can.filter((i) => i !== mend);
+  if (mend >= 0 && lost >= 2) return { type: 'choose', index: mend };
+  const heal = boons.find((i) => s.offers[i]!.type === 'heal') ?? -1;
+  if (heal >= 0 && lost >= 2) return { type: 'choose', index: heal };
+  return { type: 'choose', index: boons.length ? pick(r, boons) : -1 };
 }
 
 export interface RunLog {

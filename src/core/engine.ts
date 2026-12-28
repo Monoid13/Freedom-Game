@@ -1,5 +1,5 @@
 import type { Dir, Enemy, EnemyKind, GameEvent, GameState, LightSource, Vec } from './types.ts';
-import { ASH, KILL_OIL, LAST_FLOOR } from './config.ts';
+import { ASH, KILL_OIL, LAST_FLOOR, PYRE_TURNS } from './config.ts';
 import { ENEMIES } from './data.ts';
 import { ahead, at, DX, DY, enemyAt, inside, onRim, same, tileAt } from './grid.ts';
 import { isStoneIn } from './light.ts';
@@ -10,6 +10,8 @@ export interface Ctx {
   ev: GameEvent[];
   /** Light that decides stone or flesh right now: the displayed light in the player's half, the snapshot in the enemies'. */
   bits: Uint8Array;
+  /** The way the player has just stepped, if they did. */
+  stride?: Dir;
 }
 
 export const has = (s: GameState, relic: string): boolean => s.player.relics.includes(relic);
@@ -78,7 +80,7 @@ export function hurtPlayer(c: Ctx, amount: number, by: EnemyKind | 'pit' | 'othe
     return;
   }
   if (!absolute && has(s, 'glass_heart')) amount++;
-  if (!absolute && by !== 'pit' && by !== 'other' && s.vigil >= (isBoss(by) ? 4 : 6)) amount++;
+  if (!absolute && by !== 'pit' && by !== 'other' && s.vigil >= 3) amount++;
   p.hp = Math.max(0, p.hp - amount);
   s.stats.damageTaken += amount;
   c.ev.push({ type: 'playerHurt', amount, hp: p.hp, by });
@@ -114,6 +116,7 @@ export function killEnemy(c: Ctx, e: Enemy, cause: Cause): void {
       heal(c, 1);
     }
   }
+  if (f.rule === 'pyre') addLight(c, 'candle', e, 1, PYRE_TURNS);
   // What the Gathering brings, and what the Sexton raises, is hollow: it pays nothing.
   if (!e.data.hollow) {
     gainAsh(c, ASH[e.kind] * (cause === 'pit' ? 2 : 1));

@@ -1,6 +1,6 @@
-import type { Brazier, Enemy, EnemyKind, Floor, GameState, LanternId, LightSource, Offer, Pickup, Stratum, Tile, Vec } from './types.ts';
+import type { Brazier, Enemy, EnemyKind, Floor, FloorRule, GameState, LanternId, LightSource, Offer, Pickup, Stratum, Tile, Vec } from './types.ts';
 import { ASH, AWAKE, BRAZIERS, BUDGET, CAST, CROWD, GATHER_FIRST, HP, SPAWN } from './config.ts';
-import { BOSS_TEMPLATES, TEMPLATES, type Template } from './templates.ts';
+import { BOSS_TEMPLATES, SET_PIECES, TEMPLATES, type Template } from './templates.ts';
 import { chance, int, pick, shuffle, stream, weighted, type Rng } from './rng.ts';
 import { dirTo, distSq, DX, DY, manhattan, onRim, same } from './grid.ts';
 import { TOOLS } from './data.ts';
@@ -53,13 +53,14 @@ export interface Layout { floor: Floor; start: Vec; sites: Vec[]; spawns: { char
 export function layout(template: Template, rows: string[], index: number, group: (letter: string) => Tile): Layout {
   const width = rows[0]!.length, height = rows.length, tiles: Tile[] = [], sites: Vec[] = [], spawns: Layout['spawns'] = [];
   const lights: LightSource[] = [], marks: Floor['marks'] = [];
-  let start: Vec = { x: 1, y: 1 }, stairs: Vec = { x: 1, y: 1 };
+  let start: Vec = { x: 1, y: 1 }, stairs: Vec = { x: 1, y: 1 }, lamp: Vec | null = null;
   rows.forEach((row, y) => [...row].forEach((c, x) => {
     let tile: Tile = 'floor';
     if (c === '#') tile = 'wall';
     else if (c === 'o') tile = 'pillar';
     else if (c === 'g') tile = 'glass';
     else if (c === '^') tile = 'pit';
+    else if (c === 'T') { tile = 'pillar'; lamp = { x, y }; }
     else if (c === 'E') { tile = 'stairs'; stairs = { x, y }; }
     else if (c === 'S') start = { x, y };
     else if (c === 'B') sites.push({ x, y });
@@ -73,12 +74,21 @@ export function layout(template: Template, rows: string[], index: number, group:
     index, stratum: stratumOf(index), width, height, tiles, braziers: [], lights, pickups: [], stairs, stairsOpen: false,
     omen: null, boss: false, turn: 0, gatherIn: GATHER_FIRST, gatherings: 0, darks: [], marks, shrineStock: [], name: template.name,
   };
+  if (lamp) floor.lamp = lamp;
   return { floor, start, sites, spawns };
 }
 
 export function setBraziers(f: Floor, sites: Vec[]): void {
   f.braziers = sites.map((v, i): Brazier => ({ id: i + 1, x: v.x, y: v.y, lit: false }));
   for (const v of sites) f.tiles[v.y * f.width + v.x] = 'brazier';
+}
+
+/** Which floor of this descent, if any, has a light of its own. */
+export function setPiece(seed: string): { index: number; rule: FloorRule; template: Template } | null {
+  const r = stream(seed, 'set piece');
+  if (!chance(r, 0.75)) return null;
+  const p = pick(r, SET_PIECES);
+  return { index: pick(r, p.on), rule: p.rule, template: p.template };
 }
 
 function build(seed: string, index: number, omen: string | null, r: Rng): Layout {
@@ -90,7 +100,7 @@ function build(seed: string, index: number, omen: string | null, r: Rng): Layout
     return made;
   }
   const order = shuffle(stream(seed, 'templates', stratum), TEMPLATES[stratum]);
-  const template = order[(index - 1) % 4]!;
+  const piece = setPiece(seed), special = piece?.index === index ? piece : null, template = special?.template ?? order[(index - 1) % 4]!;
   for (let attempt = 0; ; attempt++) {
     const groups = new Map<string, Tile>();
     const palette = omen === 'pits' ? ([...PALETTE[stratum], ['pit', 6]] as const) : PALETTE[stratum];
@@ -102,6 +112,7 @@ function build(seed: string, index: number, omen: string | null, r: Rng): Layout
     };
     const made = layout(template, flip(template.rows, chance(r, 0.5), chance(r, 0.5)), index, group);
     const { floor, start } = made;
+    if (special) floor.rule = special.rule;
     if (chance(r, 0.5)) {
       // Walk it the other way round.
       floor.tiles[floor.stairs.y * floor.width + floor.stairs.x] = 'floor';
@@ -175,7 +186,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   // Few bodies, well spent: the fewer places are left for the budget, the costlier the creatures that may fill them.
   while (budget >= 1 && cast.length < CAST) {
     const each = budget / (CAST - cast.length);
-    const open = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 8 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : k.kind === 'brute' ? (index < 9 ? 1 : 2) : 3));
+    const open = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 8 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : k.kind === 'brute' ? 1 : 3));
     const worthy = open.filter((k) => k.cost >= each - 0.75), kinds = worthy.length ? worthy : open;
     if (!kinds.length) break;
     const k = weighted(ro, kinds.map((x) => [x, x.weight] as const));
@@ -185,10 +196,10 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   cast.splice(Math.max(0, CROWD - extras.length));
   cast.push(...extras);
   const rp = stream(seed, 'place', index), inFile = new Map<Enemy, boolean>();
-  // In the deep every second husk has learnt to hurry; from the third vigil on, every one everywhere has.
+  // Below the cloister every second husk has learnt to hurry.
   let husks = 0;
   for (const drawn of cast) {
-    const kind = drawn === 'husk' && (vigil >= 3 || (index > 8 && husks++ % 2 === 0)) ? 'lurcher' : drawn;
+    const kind = drawn === 'husk' && index > 4 && husks++ % 2 === 0 ? 'lurcher' : drawn;
     let spots = free(5);
     if (kind === 'cantor') { const off = spots.filter((v) => v.x !== start.x && v.y !== start.y); if (off.length) spots = off; }
     // From the second stratum on, the slow and the far-reaching keep watch over the braziers.
@@ -218,8 +229,12 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   }
 
   // Some have stood in the light too long before you came. Those light never holds.
-  const light = shuffle(stream(seed, 'awake', index), enemies.filter((e) => e.kind === 'husk' || e.kind === 'lurcher' || e.kind === 'cantor' || e.kind === 'wraith'));
-  for (const e of light.slice(0, AWAKE[index]! + (vigil >= 2 ? 4 : 0) + (vigil >= 8 ? 3 : 0))) e.data.loose = 2;
+  const light = shuffle(stream(seed, 'awake', index), enemies.filter((e) => e.kind === 'husk' || e.kind === 'lurcher' || e.kind === 'cantor' || e.kind === 'wraith' || e.kind === 'echo'));
+  // Whoever is awake starts well away: the first choices on a floor are the player's.
+  light.sort((a, b) => Math.min(9, manhattan(b, start)) - Math.min(9, manhattan(a, start)));
+  // Never more than half of all that live here: the rest obeys the one rule.
+  const eyes = Math.min(AWAKE[index]! + (vigil >= 2 ? 2 : 0), Math.floor(enemies.length / 2));
+  for (const e of light.slice(0, eyes)) e.data.loose = 2;
 
   // Things worth walking for.
   const ri = stream(seed, 'items', index);
