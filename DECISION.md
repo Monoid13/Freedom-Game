@@ -159,3 +159,18 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-28 | Worker B | A keeper's shade was drawn as salt, and woken stone looked like any other stone | The shade lies aslant in violet and shows in the dark; woken creatures burn along their edges under an open eye | Both change what the player should do next |
 | 2026-12-28 | Worker B | Two creatures, their steps and three rooms were drawn before their rules exist; tried on a scratch copy with the newer rules and the two kinds added by hand | Shipped now, unused until the rules know them | The rules can land without waiting for pictures |
 | 2026-12-28 | Worker B | Film of 18 turns by a bot with real keys: 90 frames, 640x384, 1863 kB | `docs/play.webp`, made again with `node tests/visual/loop.mjs` | A moving picture explains the light faster than words |
+## Round 4 — Worker C: looking back, help in the Stations, the other ending, reasons to return, one glossary
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-27 | Worker C | Forecasts are exact, but after a death there was no way to check that against memory | The last 12 turns are kept with the descent and can be stepped through on the board, each with the forecast that was given; "Try again" keeps the focus | A death is accepted when it can be seen to have been foretold |
+| 2026-12-27 | Worker C | The solver proves a shortest way for every station | After three times par (at least 15 actions) or four minutes a step is offered: it takes back what led astray, shows the step, and does it on a second press. The station is marked "with help" until solved alone. Hidden until the core carries the solutions | Being stuck should end neither the evening nor the honesty of the record |
+| 2026-12-27 | Worker C | Stations change places this round; records were kept by place | Records are kept by a lasting id; profile version 3 moves old ones | An update must not hand one room's record to another |
+| 2026-12-27 | Worker C | Read as a list, the 10 deeds were done by simply getting deeper; after the first ending only the vigils and the other ending were left | Eight deeds that ask for another way to play, each paid with a letter to read; vigils shown for each lantern; four weeks of dailies; one thing to try named after a descent | Something new at 5 and 20 hours, without grind and without power |
+| 2026-12-27 | Worker C | One thing had several names (frozen, held, stone; blow, wind-up, raised attack; run, descent; win, ending); 10 rule texts were over 25 words | One glossary; a unit test holds rules, hints and deeds to it and to 25 words. Voices on the walls are exempt | Rules are read in a hurry |
+| 2026-12-27 | Worker C | A device drawing a frame in 190 ms was judged after 13 of them | Eight frames in a row over 90 ms are verdict enough | Nobody should wait for the obvious |
+## Fix — Worker A: the first lesson
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Worker A | Found by Worker C playing as a newcomer: the shortest way through lesson 1 took 39 actions, mostly turning in place to wear down an 8-heart Bellringer, which no text taught; following the text led to a blow with no way out | A husk instead of the Bellringer, and the brazier straight up the alcove with the stair beside it. The shortest way is now 9 actions, all of them steps, and it is the way the text describes | Earlier tests proved only that the lesson could be solved and not skipped. They now also bound the length of all four lessons (9, 15, 11 and 10 actions) and play the text of each one literally to its end |

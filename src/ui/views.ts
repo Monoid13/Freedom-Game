@@ -4,6 +4,7 @@ import type { EnemyKind, GameState, LanternId, Offer } from '../core/index';
 import { dailyLantern, shareText } from '../app/daily';
 import { DEEDS, deedFor, hasLantern, isDone, lockedIds, topVigil, type Deed } from '../app/deeds';
 import { LANTERN_IDS, type Profile, type RunKind, type RunRecord, type Settings } from '../app/profile';
+import { helpExists, stationId } from '../app/stations';
 import { offlineReady } from '../app/offline';
 import { cap, nameOf, plural } from '../app/telling';
 import { bind, canBind, capOf, COMMAND_IDS, COMMANDS, keyFor, type CommandId, type KeyChoice } from '../app/input';
@@ -55,18 +56,20 @@ export const offerView = (yes: () => void, no: () => void): HTMLElement =>
 // ---------------------------------------------------------------- stations
 
 const DEPTHS = ['cloister', 'cistern', 'undersun'] as const;
-export function stationsView(o: { best: Record<string, number>; start: (index: number) => void; back: () => void }): HTMLElement {
-  const next = STATIONS.findIndex((_, i) => o.best[i] === undefined);
+export function stationsView(o: { best: Record<string, number>; helped: readonly string[]; start: (index: number) => void; back: () => void }): HTMLElement {
+  const next = STATIONS.findIndex((_, i) => o.best[stationId(i)] === undefined);
   const card = (i: number): HTMLElement => {
     const s = STATIONS[i]!;
-    const best = o.best[i];
-    const perfect = best !== undefined && best <= s.par;
-    const said = best === undefined ? `Not yet solved. It can be done in ${s.par}.` : perfect ? `Solved in ${best}, as few as it can be done in.` : `Solved in ${best}. It can be done in ${s.par}.`;
+    const id = stationId(i);
+    const best = o.best[id];
+    const shown = o.helped.includes(id);
+    const perfect = !shown && best !== undefined && best <= s.par;
+    const said = best === undefined ? `Not yet solved. It can be done in ${s.par}.` : shown ? `Solved with help. It can be done in ${s.par}.` : perfect ? `Solved in ${best}, as few as it can be done in.` : `Solved in ${best}. It can be done in ${s.par}.`;
     return h('button', { type: 'button', class: `station ${best === undefined ? '' : 'done'} ${i === next ? 'next' : ''}`, 'aria-label': `${i + 1}. ${s.title}. ${said}`, title: said, onclick: () => o.start(i) },
       h('span', { class: 'num' }, String(i + 1)), h('strong', {}, s.title),
-      h('small', {}, best === undefined ? `par ${s.par}` : [icon(perfect ? 'star' : 'check'), `${best} of ${s.par}`]));
+      h('small', {}, best === undefined ? `par ${s.par}` : shown ? [icon('help'), 'with help'] : [icon(perfect ? 'star' : 'check'), `${best} of ${s.par}`]));
   };
-  const done = Object.keys(o.best).length;
+  const done = STATIONS.filter((_, i) => o.best[stationId(i)] !== undefined).length;
   return sheet('The Stations', 'stations', [
     h('p', { class: 'lead' }, 'Small rooms with one answer each. Nothing is left to chance, and anything can be taken back.'),
     h('p', { class: 'hint' }, `${done} of ${STATIONS.length} solved. Par is the fewest actions a station can be done in.`),
@@ -75,20 +78,20 @@ export function stationsView(o: { best: Record<string, number>; start: (index: n
   ], o.back);
 }
 
-export function solvedView(o: { index: number; actions: number; before: number | null; next: () => void; again: () => void; all: () => void }): HTMLElement {
+export function solvedView(o: { index: number; actions: number; before: number | null; helped: boolean; next: () => void; again: () => void; all: () => void }): HTMLElement {
   const { title, par } = STATIONS[o.index]!;
   const last = o.index === STATIONS.length - 1;
-  const best = o.before === null ? '' : o.actions < o.before ? ` Your best before was ${o.before}.` : o.actions > o.before ? ` Your best is ${o.before}.` : '';
+  const best = o.before === null || o.helped ? '' : o.actions < o.before ? ` Your best before was ${o.before}.` : o.actions > o.before ? ` Your best is ${o.before}.` : '';
   return sheet(title, 'solved', [
-    h('p', { class: 'lead' }, o.actions <= par ? `Solved in ${o.actions}. It cannot be done in fewer.` : `Solved in ${o.actions}. It can be done in ${par}.`),
+    h('p', { class: 'lead' }, o.helped ? 'Solved with help. Come back when you have forgotten how, and it is yours.' : o.actions <= par ? `Solved in ${o.actions}. It cannot be done in fewer.` : `Solved in ${o.actions}. It can be done in ${par}.`),
     best ? h('p', { class: 'hint' }, best.trim()) : null,
     h('div', { class: 'row' }, last ? null : button('Next station', o.next, 'primary'), button('Again', o.again, last ? 'primary' : ''), button('All stations', o.all)),
   ]);
 }
 
-export const fallenView = (o: { undo: () => void; again: () => void; all: () => void }): HTMLElement => sheet('You fall', 'fallen', [
+export const fallenView = (o: { help: (() => void) | null; undo: () => void; again: () => void; all: () => void }): HTMLElement => sheet('You fall', 'fallen', [
   h('p', { class: 'lead' }, 'One blow is enough here. Take back the last action, or as many as you like.'),
-  h('div', { class: 'row' }, button('Undo', o.undo, 'primary'), button('Start again', o.again), button('All stations', o.all)),
+  h('div', { class: 'row' }, button('Undo', o.undo, 'primary'), o.help ? button('Show a step', o.help) : null, button('Start again', o.again), button('All stations', o.all)),
 ]);
 
 // ---------------------------------------------------------------- lantern select
@@ -124,7 +127,7 @@ export function lanternView(o: { profile: Profile; start: (lantern: LanternId, v
       icon(open ? id : 'lock', 'big'),
       h('h3', {}, LANTERNS[id].name),
       h('p', {}, open ? LANTERNS[id].text : `To unlock: ${deed?.how ?? ''}`),
-      open ? h('small', {}, wins ? plural(wins, 'win') : best ? `Deepest: floor ${best}` : 'Not yet carried') : deed ? meter(deed, o.profile) : null);
+      open ? h('small', {}, wins ? `${plural(wins, 'ending')}, up to vigil ${o.profile.vigilByLantern[id] ?? 0}` : best ? `Deepest: floor ${best}` : 'Not yet carried') : deed ? meter(deed, o.profile) : null);
     cards.set(id, el);
     return el;
   }));
@@ -134,7 +137,7 @@ export function lanternView(o: { profile: Profile; start: (lantern: LanternId, v
     grid,
     h('div', { class: 'run-options' },
       h('div', { class: 'vigil' }, h('span', { class: 'label' }, 'Vigil'), h('div', { class: 'stepper' }, down, vName, up),
-        vList, h('p', { class: 'hint' }, max < 8 ? `Each vigil adds a rule against you. Win at vigil ${max} to open vigil ${max + 1}.` : 'Every vigil is open.')),
+        vList, h('p', { class: 'hint' }, max < 8 ? `Each vigil adds a rule against you. Reach an ending at vigil ${max} to open vigil ${max + 1}.` : 'Every vigil is open.')),
       h('div', { class: 'seed' }, h('label', { class: 'label', for: 'seed' }, 'Seed'), seed, h('p', { class: 'hint' }, 'The same seed and lantern give the same descent.'))),
     h('div', { class: 'row' }, button('Descend', () => o.start(chosen, vigil, seed.value), 'primary'), button('Back', o.back)),
   ]);
@@ -221,7 +224,7 @@ function controls(keys: KeyChoice): HTMLElement {
   const k = (...ids: CommandId[]): string => ids.map((id) => keyFor(keys, id).label).join(' ');
   const rows: [string, string][] = [
     [`Arrows, or ${k('north', 'west', 'south', 'east')}`, 'Step, strike, shove, light'], [`Shift or ${k('turn')}, then a direction`, 'Turn in place'], [k('shutter'), 'Shutter'], [k('wait'), 'Wait'],
-    [k('tool1', 'tool2', 'tool3'), 'Tools'], [k('look'), 'Look around'], [`${k('undo')}, ${k('restart')}`, 'Undo, start again (stations)'], ['Click', 'Act, or walk there'], ['Right click', 'Turn towards'],
+    [k('tool1', 'tool2', 'tool3'), 'Tools'], [k('look'), 'Look around'], [helpExists() ? k('undo', 'restart', 'help') : k('undo', 'restart'), helpExists() ? 'Undo, start again, show a step (stations)' : 'Undo, start again (stations)'], ['Click', 'Act, or walk there'], ['Right click', 'Turn towards'],
     ['Swipe or tap', 'Act'], ['Hold', 'Inspect'], ['Pad: A, X, B', 'Confirm or wait, shutter, back'], ['Pad: LB, Y, RB', 'Turn, look, next tool'], ['Pad: Back', 'Undo (stations)'],
   ];
   return h('details', { class: 'controls', 'aria-label': 'Controls' }, h('summary', {}, 'Controls'), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
@@ -285,7 +288,7 @@ export function keysView(o: { keys: KeyChoice; change: (keys: KeyChoice) => void
     }
   };
   const set = (next: KeyChoice): void => { keys = next; o.change(keys); };
-  const list = h('dl', { class: 'keys' }, COMMAND_IDS.map((id) => {
+  const list = h('dl', { class: 'keys' }, COMMAND_IDS.filter((id) => id !== 'help' || helpExists()).map((id) => {
     const el = h('button', { type: 'button', class: 'keycap', onclick: () => { open = open === id ? null : id; setText(said, open ? 'Press the new key, or Escape to leave it as it is.' : ''); show(); } });
     el.addEventListener('blur', () => { if (open === id) { open = null; show(); } });
     caps.set(id, el);
@@ -371,31 +374,70 @@ export function recordsView(profile: Profile, day: string, back: () => void): HT
   const fastest = wins.length ? Math.min(...wins.map((r) => r.turns)) : null;
   const best = profile.history.length ? Math.max(...profile.history.map((r) => r.score)) : null;
   return tabbed('Ledger', 'records', [
-    ['Deeds', () => h('ul', { class: 'deeds' }, DEEDS.map((d) => {
-      const done = isDone(d, profile);
-      return h('li', { class: done ? 'done' : '' }, icon(done ? 'check' : 'lock'), h('div', {}, h('h3', {}, d.name), h('p', {}, d.how), h('p', { class: 'kicker' }, `${done ? 'Unlocked' : 'Unlocks'}: ${d.gives}`)), done ? null : meter(d, profile));
-    }), h('li', { class: profile.vigilWon >= 8 ? 'done' : '' }, icon(profile.vigilWon >= 8 ? 'check' : 'lock'), h('div', {}, h('h3', {}, 'Vigils'), h('p', {}, 'Win a descent to open the next vigil. Each one adds a rule against you.'), h('p', { class: 'kicker' }, `Highest vigil open: ${topVigil(profile)}`))))],
+    ['Deeds', () => {
+      const deed = (d: Deed): HTMLElement => {
+        const done = isDone(d, profile);
+        return h('li', { class: done ? 'done' : '' }, icon(done ? 'check' : 'lock'),
+          h('div', {}, h('h3', {}, d.name), h('p', {}, d.how), done && d.letter ? h('blockquote', { class: 'letter' }, d.letter) : h('p', { class: 'kicker' }, `${done ? 'Unlocked' : 'Unlocks'}: ${d.gives}`)), done ? null : meter(d, profile));
+      };
+      const written = DEEDS.filter((d) => d.letter);
+      return h('div', {}, h('ul', { class: 'deeds' }, DEEDS.filter((d) => !d.letter).map(deed)),
+        h('h2', {}, 'Letters'), h('p', { class: 'hint' }, `Written by the lamplighter before you, and never sent. You have found ${written.filter((d) => isDone(d, profile)).length} of ${written.length}.`),
+        h('ul', { class: 'deeds' }, written.map(deed)));
+    }],
     ['Descents', () => profile.history.length ? h('ol', { class: 'history' }, profile.history.map((r) =>
       h('li', { class: r.won ? 'won' : '' }, icon(r.lantern), h('div', {}, h('strong', {}, r.won ? (r.ending === 'dusk' ? 'Evening' : 'A long afternoon') : r.left ? `Turned back on floor ${r.floor}` : `Floor ${r.floor}${r.killedBy ? `, ${nameOf(r.killedBy)}` : ''}`),
         h('p', { class: 'kicker' }, `${r.at.slice(0, 10)}${r.kind === 'daily' ? ', daily' : ''}, vigil ${r.vigil}, ${plural(r.turns, 'turn')}, ${plural(r.kills, 'kill')}, seed ${r.seed}`)), h('span', { class: 'num' }, String(r.score)))))
       : h('p', { class: 'empty' }, 'No descents yet. The first line is yours to write.')],
+    ['Vigils', () => {
+      const open = topVigil(profile);
+      const levels = VIGILS.map((_, v) => v);
+      return h('div', {}, h('p', {}, 'Reach an ending to open the next vigil, with any lantern. Each vigil adds one rule against you and keeps those before it.'),
+        h('div', { class: 'vigil-table' }, LANTERN_IDS.map((id) => {
+          const won = profile.vigilByLantern[id];
+          const said = won === undefined ? 'no ending yet' : `endings up to vigil ${won}`;
+          return h('div', { class: 'vigil-row', role: 'img', 'aria-label': `${LANTERNS[id].name}: ${said}` }, icon(id), h('span', {}, LANTERNS[id].name),
+            h('span', { class: 'marks' }, levels.map((v) => h('i', { class: won !== undefined && v <= won ? 'lit' : v <= open ? 'open' : '' }, String(v)))));
+        })),
+        h('ol', { class: 'vigil-list' }, VIGILS.map((v, i) => h('li', { class: i <= open ? '' : 'closed' }, h('span', { class: 'num' }, String(i)), h('div', {}, h('h3', {}, v.name), h('p', {}, i <= open ? v.text : `Opens when you reach an ending at vigil ${i - 1}.`))))));
+    }],
     ['Daily', () => {
       const days = Object.entries(profile.daily);
-      return h('div', {}, h('p', {}, `One descent for everyone, from midnight to midnight UTC. Today, ${day}: the ${LANTERNS[dailyLantern(day)].name}, lent to you whether or not you own it. Every relic can appear.`),
+      return h('div', {}, h('p', {}, `One descent for everyone, from midnight to midnight UTC. Today, ${day}: the ${LANTERNS[dailyLantern(day)].name}, lent to you if need be. Every relic can appear.`),
+        days.length ? calendar(profile, day) : null,
         days.length ? h('ol', { class: 'history' }, days.map(([d, r]) => h('li', { class: r.won ? 'won' : '' }, icon(dailyLantern(d)), h('div', {}, h('strong', {}, d), h('p', { class: 'kicker' }, `${r.won ? 'Won' : `Floor ${r.floor}`}, ${plural(r.tries, 'try', 'tries')}`)), h('span', { class: 'num' }, String(r.score)))))
           : h('p', { class: 'empty' }, 'No daily descents yet.'));
     }],
-    ['Totals', () => h('dl', { class: 'totals' }, line('Descents', t.runs), line('Wins', t.wins), line('Deepest floor', t.deepest || 'None'), line('Best score', best ?? 'None'),
-      line('Fastest win', fastest === null ? 'None' : plural(fastest, 'turn')), line('Creatures killed', t.kills), line('Dropped into pits', t.pitKills), line('Braziers lit', t.braziers), line('Turns taken', t.turns),
-      LANTERN_IDS.flatMap((id) => line(LANTERNS[id].name, `${plural(profile.winsByLantern[id] ?? 0, 'win')}, deepest ${profile.bestByLantern[id] ?? 0}`)))],
+    ['Totals', () => h('dl', { class: 'totals' }, line('Descents', t.runs), line('Endings', t.wins), line('Deepest floor', t.deepest || 'None'), line('Best score', best ?? 'None'),
+      line('Fastest ending', fastest === null ? 'None' : plural(fastest, 'turn')), line('Creatures killed', t.kills), line('Dropped into pits', t.pitKills), line('Braziers lit', t.braziers), line('Turns taken', t.turns),
+      LANTERN_IDS.flatMap((id) => line(LANTERNS[id].name, `${plural(profile.winsByLantern[id] ?? 0, 'ending')}, deepest ${profile.bestByLantern[id] ?? 0}`)))],
   ], back);
+}
+
+/** The last four weeks: how deep each daily descent went. */
+function calendar(profile: Profile, today: string): HTMLElement {
+  const end = Date.parse(`${today}T00:00:00Z`);
+  const days = Array.from({ length: 28 }, (_, i) => new Date(end - (27 - i) * 86_400_000).toISOString().slice(0, 10));
+  const played = Object.values(profile.daily);
+  const depth = played.map((r) => r.floor).sort((a, b) => a - b);
+  const won = played.filter((r) => r.won).length;
+  return h('figure', { class: 'calendar' },
+    h('div', { class: 'weeks', role: 'img', 'aria-label': `The last four weeks: played on ${plural(days.filter((d) => profile.daily[d]).length, 'day')}.` }, days.map((d) => {
+      const r = profile.daily[d];
+      return h('span', { class: `day ${r ? 'played' : ''} ${r?.won ? 'won' : ''} ${d === today ? 'today' : ''}`, title: r ? `${d}: ${r.won ? 'an ending' : `floor ${r.floor}`}, score ${r.score}` : d }, h('i', { style: `height:${((r?.floor ?? 0) / 12) * 100}%` }), h('b', {}, String(Number(d.slice(8)))));
+    })),
+    h('figcaption', {}, `${plural(played.length, 'daily descent')} in the book. ${won ? `${plural(won, 'ending')}. ` : ''}Your usual depth is floor ${depth[depth.length >> 1]}, your deepest floor ${depth[depth.length - 1]}.`));
 }
 
 // ---------------------------------------------------------------- summary, credits
 
 export function summaryView(o: {
   record: RunRecord; state: GameState; line: string; deeds: Deed[]; day: string | null; vigilOpened: number | null;
-  again: () => void; title: () => void; share: (text: string) => Promise<boolean>;
+  /** A deed worth trying next. */
+  toTry: Deed | null;
+  again: () => void; title: () => void;
+  /** Null when there is nothing to look back at. */
+  replay: (() => void) | null; share: (text: string) => Promise<boolean>;
 }): HTMLElement {
   const { record: r, state } = o;
   const end = r.ending ? ENDINGS[r.ending] : null;
@@ -415,12 +457,25 @@ export function summaryView(o: {
     h('p', { class: 'fate' }, r.won ? `You reached the end in ${plural(r.turns, 'turn')}.` : r.left ? `You left on floor ${r.floor}.` : `${killer ? `${cap(killer)} killed you` : 'You died'} on floor ${r.floor}, ${state.floor.name}.`),
     h('div', { class: 'tallies' }, stat('stair', r.floor, 'floor'), stat('wait', r.turns, 'turns'), stat('sword', r.kills, 'kills'), stat('brazier', state.stats.braziersLit, 'braziers'), stat('ash', r.ash, 'ash'), stat('omen', r.score, 'score')),
     state.player.relics.length ? h('ul', { class: 'relics', 'aria-label': 'Relics carried' }, state.player.relics.map((id) => h('li', { class: 'relic', title: RELICS[id]?.name ?? id }, icon(hasIcon(id) ? id : 'relic'), h('span', { class: 'sr' }, RELICS[id]?.name ?? id)))) : null,
-    o.deeds.length || o.vigilOpened !== null ? h('section', { class: 'unlocked' }, h('h2', {}, 'Deeds done'), h('ul', {}, o.deeds.map((d) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, d.name), `: ${d.gives}`))),
+    o.replay ? h('div', { class: 'look-back' }, button('See how it ended', o.replay)) : null,
+    o.deeds.length || o.vigilOpened !== null ? h('section', { class: 'unlocked' }, h('h2', {}, 'Deeds done'), h('ul', {}, o.deeds.map((d) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, d.name), `: ${d.gives}${d.letter ? ', to read in the ledger' : ''}`))),
       o.vigilOpened !== null ? h('li', {}, icon('check'), h('span', {}, h('strong', {}, `Vigil ${o.vigilOpened}`), ` is open: ${VIGILS[o.vigilOpened]?.name ?? ''}`)) : null)) : null,
-    end?.note ? h('p', { class: 'hint' }, end.note) : null,
+    end?.note ? h('p', { class: 'hint' }, end.note) : o.toTry ? h('p', { class: 'hint to-try' }, `Something to try: ${o.toTry.how}`) : null,
     h('div', { class: 'row' }, button(r.won ? 'Descend again' : 'Try again', o.again, 'primary'), share, button('Title', o.title)),
     said, box, h('p', { class: 'hint' }, `Seed ${r.seed}`),
   ]);
+}
+
+/** The bar under a replay. The board and the words beside it are the usual ones. */
+export const replayView = (o: { back: () => void; on: () => void; close: () => void }): HTMLElement =>
+  h('section', { class: 'screen replay', role: 'dialog', 'aria-labelledby': 'replay-at' }, h('div', { class: 'replay-bar' },
+    h('h1', { id: 'replay-at', role: 'status' }),
+    h('div', { class: 'replay-steps' }, button('Back', o.back, 'back'), button('Forward', o.on, 'on primary')), button('Close', o.close)));
+export function tellReplay(view: Element, text: string, back: boolean, on: boolean): void {
+  setText(view.querySelector('h1')!, text);
+  // Not disabled: the focus would fall out of the button.
+  view.querySelector('.back')!.setAttribute('aria-disabled', String(!back));
+  view.querySelector('.on')!.setAttribute('aria-disabled', String(!on));
 }
 
 export const creditsView = (back: () => void): HTMLElement => sheet('Credits', 'credits', [
@@ -433,5 +488,5 @@ export const creditsView = (back: () => void): HTMLElement => sheet('Credits', '
 ], back);
 
 export const failureView = (detail: string): HTMLElement => sheet('No light here', 'failure', [
-  h('p', {}, 'Vesperstone draws with WebGL2, and this browser is not offering it. Turning on hardware acceleration, or using a current version of Firefox, Chrome, Edge or Safari, usually fixes this.'),
+  h('p', {}, 'Vesperstone draws with WebGL2, which this browser does not offer. Turn on hardware acceleration, or use a current Firefox, Chrome, Edge or Safari.'),
   h('p', { class: 'hint' }, detail)]);
