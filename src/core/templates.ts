@@ -292,9 +292,9 @@ export const BOSS_TEMPLATES: Record<Stratum, Template> = {
 export const TUTORIAL_TEMPLATES: Template[] = [
   t('The Porch', `
     #############
-    ########B####
-    #######..E###
-    #S.........r#
+    #######B#####
+    #######.E####
+    #S........h.#
     #############`),
   t('The Long Passage', `
     ###########
