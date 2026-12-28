@@ -3,7 +3,7 @@ import type { EnemyKind, GameEvent, GameState } from '../../src/core/index';
 import { newRun } from '../../src/core/index';
 import { collect } from '../../src/audio/sfx';
 import type { Plan } from '../../src/render/art/atlas';
-import { type GL, program } from '../../src/render/gl';
+import { Curtain, type GL, program } from '../../src/render/gl';
 import { seedOf } from '../../src/render/noise';
 import { Scene } from '../../src/render/scene';
 import { Sheet } from '../../src/render/sheet';
@@ -160,5 +160,34 @@ describe('what only some rule sets know', () => {
     s.enemies = [foe(1, 'monstrance' as EnemyKind, 2, 2), foe(2, 'echo' as EnemyKind, 5, 5)];
     const moves: GameEvent[] = s.enemies.map((e) => ({ type: 'enemyMove', id: e.id, from: { x: e.x, y: e.y }, to: { x: e.x + 1, y: e.y } }));
     expect(collect(moves, s).map((h) => h.id).sort()).toEqual(['chest', 'glass']);
+  });
+});
+
+describe('the curtain', () => {
+  const at = (status: string): { gl: GL; canvas: HTMLCanvasElement; curtain: Curtain } => {
+    const { gl } = fakeGl({ getSyncParameter: status });
+    const canvas = { style: { visibility: '' } } as HTMLCanvasElement;
+    return { gl, canvas, curtain: new Curtain(gl, canvas) };
+  };
+
+  it('hides the canvas until the driver has finished the first picture', () => {
+    const { canvas, curtain } = at('SIGNALED');
+    expect(curtain.ready()).toBe(true);
+    expect(canvas.style.visibility).toBe('hidden');
+    curtain.drawn();
+    expect(canvas.style.visibility).toBe('hidden');
+    expect(curtain.ready()).toBe(true);
+    expect(canvas.style.visibility).toBe('');
+  });
+
+  it('asks for no second picture before that, but does not keep a script waiting that cannot let time pass', async () => {
+    const { canvas, curtain } = at('UNSIGNALED');
+    curtain.drawn();
+    expect(curtain.ready()).toBe(false);
+    await Promise.resolve();
+    expect(curtain.ready()).toBe(false);
+    expect(canvas.style.visibility).toBe('hidden');
+    expect(curtain.ready()).toBe(true);
+    expect(canvas.style.visibility).toBe('');
   });
 });

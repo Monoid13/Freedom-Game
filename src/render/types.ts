@@ -34,6 +34,13 @@ export interface Renderer {
   screenToTile(cssX: number, cssY: number): Vec | null;
   tileToScreen(v: Vec): { x: number; y: number; size: number };
   busy(): boolean;
+  /**
+   * How far the first picture is. `waiting`: the driver compiles, and drawing on another canvas would hold up the page
+   * until it is done. `painting`: a few ms of work a frame. `shown`: finished, from now on for good.
+   * A renderer may be made before it is needed, on a canvas that is not on the page, and given any state and its frames
+   * until it says `shown`; reset() to the real state is then quick.
+   */
+  progress(): 'waiting' | 'painting' | 'shown';
   dispose(): void;
 }
 

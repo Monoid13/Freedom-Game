@@ -6,7 +6,7 @@ import { type BoardArt, paintBoard } from './art/board';
 import { roomOf } from './art/rooms';
 import { isBoss } from './art/creatures';
 import { REACH, clamp01, lerp, outBack, outCubic, recoil } from './easing';
-import { type GL, type Program, QuadBatch, type Target, type TargetFormat, freeTarget, getContext, pickHdr, program, target, texture, uploadCanvas } from './gl';
+import { Curtain, collect, type GL, type Program, QuadBatch, type Target, type TargetFormat, freeTarget, getContext, pickHdr, program, target, texture, uploadCanvas } from './gl';
 import { type Layout, NO_INSETS, computeLayout, pickTile, tileRect } from './layout';
 import { hash2 } from './noise';
 import { PALETTES, type RGB, type StratumPalette } from './palette';
@@ -47,9 +47,6 @@ const RED: RGB = [0.92, 0.12, 0.05];
 const HELD: RGB = [0.62, 0.68, 0.78];
 const RIM_FLESH: RGB = [0.4, 0.04, 0.025];
 const BLOOM_LEVELS = { high: 5, low: 2 } as const;
-/** Frames given to a driver that is still compiling, and ms spent on its results in one frame. */
-const LINK_POLLS = 30;
-const LINK_MS = 4;
 /** The cheap path draws the lit scene at this share of CSS resolution; marks stay at full sharpness. */
 const LOW_SCALE = 0.62;
 /** But never so few pixels a tile that figures stop being readable. */
@@ -101,8 +98,11 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   /* ---------- resources ---------- */
 
-  let linked = false;
-  const unlink = (): void => { linked = false; polls = collected = 0; fence = null; };
+  /** The driver compiles while the floor is painted. True once its programs can be used. */
+  let linked = (): boolean => false;
+  const link = (g: Gpu): void => { linked = collect(gl, [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final]); };
+  let compiled = false;
+  const curtain = new Curtain(gl, canvas);
   const defines = (): string => (quality === 'low' ? '#define LOW 1\n' : '');
 
   function build(): Gpu {
@@ -132,38 +132,9 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       shadowRt: target(gl, SHADOW_RES, MAX_LIGHTS, small, gl.NEAREST), hdr,
       main: null, reflect: null, mips: [], ups: [],
     };
-    unlink();
+    link(g);
     return g;
   }
-
-  /**
-   * The driver compiles while the floor is painted. After that it is given a few more frames, and its programs are
-   * collected for a few ms a frame, so that waiting for it never holds up the page. True once all can be used.
-   */
-  function link(g: Gpu): boolean {
-    if (linked) return true;
-    const all = [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final];
-    // Any question to the driver waits for all it was told before. A fence can be looked at without waiting.
-    if (!fence) {
-      fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      return false;
-    }
-    const busy = gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.UNSIGNALED || !all.every((p) => p.ready());
-    if (busy && polls++ < LINK_POLLS) return false;
-    const until = performance.now() + LINK_MS;
-    for (; collected < all.length; collected++) {
-      if (performance.now() > until) return false;
-      all[collected]!.finish();
-    }
-    linked = true;
-    gl.deleteSync(fence);
-    fence = null;
-    return false;
-  }
-  let fence: WebGLSync | null = null;
-  let polls = 0;
-  let collected = 0;
 
   function freeTargets(g: Gpu): void {
     freeTarget(gl, g.main);
@@ -1261,7 +1232,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           gl.deleteProgram(gpu.sprite.id);
           gpu.board = program(gl, BOARD_VS, defines() + BOARD_FS);
           gpu.sprite = program(gl, SPRITE_VS, defines() + SPRITE_FS);
-          unlink();
+          link(gpu);
         }
         sizeDirty = true;
         scene.boardDirty = true;
@@ -1275,8 +1246,9 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const s = scene.state;
       if (!s || !gpu || gl.isContextLost()) return;
       if (layout.scrolls) relayout();
+      const usable = compiled = linked();
       // The clock waits until the picture can be drawn whole. Meanwhile there is darkness, and not the floor we have left.
-      if (!ensureSheet(gpu, s) || !ensureBoard(gpu, s) || !link(gpu)) {
+      if (!ensureSheet(gpu, s) || !ensureBoard(gpu, s) || !usable) {
         if (shown !== boardKey(s) && shown) {
           bindTarget(null);
           gl.clearColor(0.012, 0.012, 0.02, 1);
@@ -1284,6 +1256,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         }
         return;
       }
+      if (!curtain.ready()) return;
       time += dt / 1000;
       scene.update(dt);
       const on = overlay?.preview?.ok && s.phase === 'play' ? 1 : 0;
@@ -1298,6 +1271,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       ensureTargets(gpu);
       uploadMask(gpu);
       draw(gpu, s);
+      curtain.drawn();
     },
     resize(cssW, cssH, dpr, ins) {
       css = { w: Math.max(1, cssW), h: Math.max(1, cssH), dpr: Math.min(3, Math.max(0.5, dpr)) };
@@ -1310,6 +1284,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     screenToTile: (x, y) => pickTile(layout, x, y),
     tileToScreen: (v) => tileRect(layout, v),
     busy: () => scene.busy(),
+    progress: () => (!curtain.down ? 'shown' : curtain.asked || !compiled ? 'waiting' : 'painting'),
     dispose() {
       if (disposed) return;
       disposed = true;

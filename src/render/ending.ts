@@ -4,7 +4,7 @@ import { paintCreature } from './art/atlas';
 import { FOLK, SEATED, TOWER, paintFar, paintFolk, paintMeadow, paintSeated, paintSteps, paintTower } from './art/endings';
 import { HERO, SPAN, paintHero } from './art/title';
 import { clamp01, inOut } from './easing';
-import { type GL, type Program, QuadBatch, getContext, program, texture, uploadCanvas } from './gl';
+import { Curtain, collect, type GL, type Program, QuadBatch, getContext, program, texture, uploadCanvas } from './gl';
 import { Pace, SLOWEST, fadeIn } from './pace';
 import { Particles } from './particles';
 import { Post } from './post';
@@ -126,6 +126,10 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
   const dusk = kind === 'dusk';
   const motes = new Particles(low ? 40 : 110);
   let gpu: Gpu | null = null;
+  let linked = (): boolean => false;
+  const curtain = new Curtain(gl, canvas);
+  /** The frame before this one was drawn too, so the time between them tells how long that took. */
+  let drew = false;
   let css = { w: 1, h: 1, dpr: 1 };
   let dirty = true;
   let last = -1;
@@ -180,9 +184,9 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
         return f;
       }, (f) => { g.figs.set(name, { t: upload(f.albedo), e: dusk ? upload(f.emissive) : null, w: f.w, foot: f.foot }); }));
     }
-    // The driver compiles while we paint. Asking for the result any earlier would only be waiting.
-    g.jobs.push(() => targets(g), ...[g.layer, g.fx, ...g.post.programs].map((p) => () => p.finish()));
+    g.jobs.push(() => targets(g));
     g.jobs.reverse();
+    linked = collect(gl, [g.layer, g.fx, ...g.post.programs]);
     return g;
   }
 
@@ -344,12 +348,16 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
         do gpu.jobs.pop()!(); while (gpu.jobs.length && performance.now() < until);
         return;
       }
+      // The driver compiles while we paint.
+      if (!linked() || !curtain.ready()) { drew = false; return; }
       if (age < 0) age = (opts.from ?? 0) * 1000;
-      else { age += Math.min(SLOWEST, gap); if (pace.tell(gap)) dirty = true; }
+      else { age += Math.min(SLOWEST, gap); if (drew && pace.tell(gap)) dirty = true; }
       time += dt;
       motes.update(dt);
       targets(gpu);
       draw(gpu, dt);
+      curtain.drawn();
+      drew = true;
     },
     resize(w, h, dpr) { css = { w: Math.max(1, w), h: Math.max(1, h), dpr: Math.min(3, Math.max(0.5, dpr)) }; dirty = true; },
     dispose() {

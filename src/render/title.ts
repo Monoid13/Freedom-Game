@@ -3,7 +3,7 @@ import type { EnemyKind } from '../core/index';
 import { paintCreature } from './art/atlas';
 import { DEPTHS, HERO, HORIZON, SPAN, WINDOW, paintArcade, paintHero, paintNave, paintRose } from './art/title';
 import { clamp01, inOut } from './easing';
-import { type GL, type Program, QuadBatch, coverage, getContext, program, texture, uploadCanvas } from './gl';
+import { Curtain, collect, type GL, type Program, QuadBatch, coverage, getContext, program, texture, uploadCanvas } from './gl';
 import { NO_INSETS, computeLayout } from './layout';
 import { Pace, SLOWEST, fadeIn } from './pace';
 import { Particles } from './particles';
@@ -135,6 +135,10 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
   const motes = new Particles(low ? 60 : 160);
   const stone = STATUES.map(() => 1);
   let gpu: Gpu | null = null;
+  let linked = (): boolean => false;
+  const curtain = new Curtain(gl, canvas);
+  /** The frame before this one was drawn too, so the time between them tells how long that took. */
+  let drew = false;
   let css = { w: 1, h: 1, dpr: 1 };
   let dirty = true;
   let last = -1;
@@ -228,10 +232,9 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
         ];
       }),
       () => targets(g),
-      // The driver compiles while we paint. Asking for the result any earlier would only be waiting.
-      ...[g.layer, g.fx, ...g.post.programs].map((p) => () => p.finish()),
     );
     g.jobs.reverse();
+    linked = collect(gl, [g.layer, g.fx, ...g.post.programs]);
     return g;
   }
 
@@ -401,12 +404,16 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
         do gpu.jobs.pop()!(); while (gpu.jobs.length && performance.now() < until);
         return;
       }
+      // The driver compiles while we paint.
+      if (!linked() || !curtain.ready()) { drew = false; return; }
       if (age < 0) age = (opts.from ?? 0) * 1000;
-      else { age += Math.min(SLOWEST, gap); if (pace.tell(gap)) dirty = true; }
+      else { age += Math.min(SLOWEST, gap); if (drew && pace.tell(gap)) dirty = true; }
       time += dt;
       motes.update(dt);
       targets(gpu);
       draw(gpu, dt);
+      curtain.drawn();
+      drew = true;
       // The player is reading the menu: a good time to paint the creatures of the first floor.
       const { tile } = computeLayout(css.w, css.h, css.dpr, NO_INSETS, 11, 9, { x: 5, y: 4 });
       paintAhead(sheetScale(low ? 'low' : 'high', tile, css.dpr), AHEAD_MS);
