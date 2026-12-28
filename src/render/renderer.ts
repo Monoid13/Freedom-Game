@@ -1221,6 +1221,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (disposed) return;
     gpu = build();
     rest.stir();
+    curtain.restored();
     sizeDirty = true;
     scene.boardDirty = true;
     scene.maskDirty = true;

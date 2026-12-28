@@ -1322,7 +1322,11 @@ for (const view of MONKEYS) {
       hide: async () => { trail.push('hide'); await page.evaluate(() => window.__hide(true)); if (random() < 0.5) await t.press(any(KEYS)); await page.evaluate(() => window.__hide(false)); },
       lose: async () => {
         trail.push('lose the picture');
-        await page.evaluate(() => { const gl = window.__gl; if (!gl || gl.isContextLost()) return; const ext = gl.getExtension('WEBGL_lose_context'); ext.loseContext(); setTimeout(() => ext.restoreContext(), 60); });
+        await page.evaluate(() => { const gl = window.__gl; if (!gl || gl.isContextLost()) return; const ext = gl.getExtension('WEBGL_lose_context');
+          // It can only come back after the game was told of the loss and asked for it. A scene that has just ended does not ask.
+          gl.canvas.addEventListener('webglcontextlost', (e) => { if (e.defaultPrevented) setTimeout(() => ext.restoreContext(), 60); }, { once: true });
+          ext.loseContext();
+        });
         await t.press(any(KEYS));
         await page.waitForTimeout(90);
       },

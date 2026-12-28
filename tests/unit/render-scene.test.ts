@@ -202,6 +202,20 @@ describe('the curtain', () => {
     expect(curtain.ready()).toBe(true);
     expect(canvas.style.visibility).toBe('');
   });
+
+  it('asks again when the picture was lost while it was being made', () => {
+    const { gl, calls } = fakeGl({ getSyncParameter: 'SIGNALED' });
+    const canvas = { style: { visibility: '' } } as HTMLCanvasElement;
+    const curtain = new Curtain(gl, canvas);
+    curtain.drawn();
+    curtain.restored();
+    expect(curtain.ready()).toBe(true);
+    expect(calls.getSyncParameter, 'the old context is asked nothing').toBeUndefined();
+    expect(canvas.style.visibility).toBe('hidden');
+    curtain.drawn();
+    curtain.ready();
+    expect(canvas.style.visibility).toBe('');
+  });
 });
 
 describe('the last turns before the Gathering', () => {
