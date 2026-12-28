@@ -221,3 +221,10 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-28 | Lead | "Gamepad alone" failed once in CI: a slider moved two steps on one press, because a slow frame passed the 320 ms after which a held direction repeats | One look adds at most 100 ms to the time a direction counts as held | A hitch must never turn one step into two; in this game that can end a run |
 | 2026-12-28 | Lead | WebKit: a title drawn once stays at brightness 5.8 for 3 s and becomes 46.0 only when another frame is drawn | The tests draw two frames there before they take a picture. The game must draw at least one more frame after the last change | WebKit shows the frame before the last one; two earlier guesses about waiting were wrong |
 | 2026-12-28 | Lead | Firefox warned about memory that was never cleared, only while the tests held drawing back | The tests let through clears of off-screen memory | The game clears it; the rig had swallowed the call |
+
+## Lead: a picture lost while it is being made
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Lead | The random-input test lost the context before the first picture was finished; the curtain then asked the new context about a fence of the old one | On restore the curtain forgets its fence and asks for a new picture (unit test) | The canvas could have stayed hidden or shown nothing |
+| 2026-12-28 | Lead | The same test asked for the context back after 60 ms, whether or not the game had been told of the loss | It now waits for the game to be told and to ask for it | A browser refuses anything else, on a slow machine at random |

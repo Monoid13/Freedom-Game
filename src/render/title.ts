@@ -387,7 +387,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
   const order = STATUES.map((_, i) => i).sort((a, b) => STATUES[b]!.d - STATUES[a]!.d);
 
   const lost = (e: Event): void => { e.preventDefault(); gpu = null; };
-  const restored = (): void => { if (!disposed) { gpu = build(); pace = new Pace(); dirty = true; } };
+  const restored = (): void => { if (!disposed) { gpu = build(); curtain.restored(); pace = new Pace(); dirty = true; } };
   canvas.addEventListener('webglcontextlost', lost);
   canvas.addEventListener('webglcontextrestored', restored);
   gpu = build();

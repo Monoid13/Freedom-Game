@@ -1204,6 +1204,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   const onRestored = (): void => {
     if (disposed) return;
     gpu = build();
+    curtain.restored();
     sizeDirty = true;
     scene.boardDirty = true;
     scene.maskDirty = true;
