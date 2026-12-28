@@ -137,3 +137,13 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-27 | Worker B | Firefox warned of texture memory used before it was written. A probe that keeps count of it found the same uses in Chromium | Every render target and sprite sheet is cleared when made; the probe stays in the visual checks | Slow lazy clearing and a dirty console |
 | 2026-12-27 | Worker B | Songs and rays drew strike marks on walls and pillars: 540 red pixels on a wall tile, now 0 | Marks only on floor, pit, stairs, or where a creature is | A mark must mean that somebody can be hit |
 | 2026-12-27 | Worker B | `run.mjs --quick` took 53 s at load 7 to 12, the full run 397 s | A fixed sample for every change, the full run at the end of a piece of work | Checks that take minutes are not run |
+
+## Round 3 — Lead: review findings of pull request 3
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Lead | Pull request 3 was merged with 10 review comments unread | Every comment is now checked, fixed or answered before a merge; the rule stands in AGENTS.md | A review that nobody reads protects nobody |
+| 2026-12-28 | Worker B | 9 of the 10 findings held: 5 were live faults (flare sparks, shared seeds, mipmaps per sprite, the bench cache, a second shove), 4 were traps that today's rules or callers do not reach | All nine fixed at the cause, with tests where logic allows | A trap costs less to remove than to remember |
+| 2026-12-28 | Worker B | Finding on scene.ts:529, "any sinking creature is drawn as buried": only the Sexton ever sinks (`src/core/engine.ts:151`) | Does not apply; a sink to a neighbouring grave was shown as a walk and is fixed instead | The picture already matches the only rule that uses it |
+| 2026-12-28 | Worker B | The review counted 11 and showed 10; reading the diff again found three more faults | Fixed and tested: sprites from empty mip levels, light sent to a dead Saint, a forecast missing after a reset | The missing one cannot be named, so the whole change was read again |
+| 2026-12-28 | Lead | A random-input run left the page once, and an offline test failed once in CI | Both were treated as faults, not as flaky tests | Both were real: 47 of 240 swipes left the game, and early offline play had no copy |
