@@ -358,7 +358,7 @@ const tests = {
     }
   },
 
-  /** A scene that stands still is not drawn over and over, a change is drawn at once, and a hidden page writes no music. */
+  /** A scene that stands still is drawn once a second, a change is drawn at once, and a hidden page writes no music. */
   async rest() {
     const { page } = await bench('still=1&s=cistern', { width: 700, height: 560 });
     const r = await page.evaluate(async () => {
@@ -369,9 +369,9 @@ const tests = {
       s.player.shutterOpen = true;
       window.settle(s);
       let t = 1e5;
-      const run = (frames) => { n = 0; for (let i = 0; i < frames; i++) window.r.frame(t += 100); return n; };
+      const run = (frames) => { let shown = 0; for (let i = 0; i < frames; i++) { n = 0; window.r.frame(t += 100); if (n) shown++; } return shown; };
       for (let i = 0; i < 400 && run(1); i++);
-      const still = run(100);
+      const still = run(100); // ten seconds
       window.r.setOverlay({ hover: { x: 5, y: 4 } });
       const woken = run(3);
       const timers = new Set();
@@ -391,8 +391,8 @@ const tests = {
     });
     await page.close();
     console.log(`    ${JSON.stringify(r)}`);
-    assert(r.still === 0, 'a still scene is drawn again');
-    assert(r.woken > 0, 'a change is not drawn');
+    assert(r.still === 10, 'a still scene is not drawn once a second');
+    assert(r.woken === 3, 'a change is not drawn');
     assert(r.playing === 1 && r.hidden === 0 && r.asked === 0 && r.back === 1, 'the music timer does not follow the page');
   },
 

@@ -233,15 +233,20 @@ describe('the last turns before the Gathering', () => {
 describe('rest', () => {
   const drawn = (rest: Rest, frames: number, gap: number, still = true): number => { let n = 0; for (let i = 0; i < frames; i++) if (!rest.skip(gap, still)) n++; return n; };
 
-  it('draws nothing once a still scene has settled, but always two pictures more than needed', () => {
+  it('draws a settled scene once a second, but first two pictures more than needed', () => {
     // Whatever the pace of the frames, even one so slow that a single gap covers the whole settling.
     for (const gap of [16, 100, 330, 6000]) {
       const rest = new Rest();
       const needed = Math.ceil(6000 / gap) - 1;
-      expect(drawn(rest, 2000, gap), `${gap} ms`).toBe(needed + 2);
-      expect(drawn(rest, 50, gap)).toBe(0);
+      const first = (): void => {
+        expect(drawn(rest, needed + 2, gap), `${gap} ms`).toBe(needed + 2);
+        const minute = Math.round(60_000 / gap);
+        expect(drawn(rest, minute, gap), `${gap} ms, at rest`).toBeLessThanOrEqual(60);
+        expect(drawn(rest, minute, gap), `${gap} ms, at rest`).toBeGreaterThanOrEqual(Math.min(minute, 45));
+      };
+      first();
       rest.stir();
-      expect(drawn(rest, 2000, gap), 'after a change').toBe(needed + 2);
+      first();
     }
   });
 
