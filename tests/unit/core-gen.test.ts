@@ -24,7 +24,7 @@ describe('generation', () => {
     }
   });
   test('and every room was among them', () => {
-    expect(names.size).toBe(27);
+    expect(names.size).toBe(39);
   });
   test('a floor never opens with a crowd, whatever is added to it', () => {
     for (let index = 1; index <= 11; index++) {

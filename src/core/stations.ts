@@ -56,7 +56,7 @@ export const STATION_DATA: Station[] = [
       #######`,
   },
   {
-    id: 'two-thirsts', title: 'Two Thirsts', way: '* E E N N E E S', epigraph: 'One flame, two thirsts, and a husk between them.', goal: 'kill', par: 8, weight: 7.5, dir: 1,
+    id: 'two-thirsts', title: 'Two Thirsts', way: 'n E E W N E n E', epigraph: 'One flame, two thirsts, and a husk between them.', goal: 'kill', par: 8, weight: 7.1, dir: 1,
     art: `
       #######
       #.....#
