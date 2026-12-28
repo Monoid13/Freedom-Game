@@ -196,3 +196,22 @@ Measured with `npm run balance`, seed `final`, on the committed rules: 300 learn
 | 2026-12-28 | Worker A | Exact expected effort of a random and a greedy player, share of traps, tempting steps and number of shortest ways, for each station | Stations stand in the order of measured difficulty, with lasting ids and exposed solutions. The Overreach and Two Haloes replace Stepping Stones (60 shortest ways) and Three and a Moon; Let It Work lost a way round its idea | Difficulty rises from 3.7 to 47.6. The Overreach has one shortest way and six tempting wrong steps |
 | 2026-12-28 | Worker A | A reader who does only what the tips say got stuck in lesson 5 (measured by Worker C) | Worker C's smaller room with two braziers | That reader wins it in 24 turns under the earlier rules |
 | 2026-12-28 | Worker A | Unit tests of the core hit their 5 s limit on a busy machine | Large tests are split by seed, and each lesson is searched once; the speed test takes smaller samples | The same seeds and checks, and no limit was raised |
+
+## Round 5 — Worker B: no standing still at the start, red means danger, stone that keeps still
+
+| Date | Agent | Data | Decision | Reasoning |
+| --- | --- | --- | --- | --- |
+| 2026-12-28 | Worker B | The page stood still for 405 to 654 ms at the start (6 runs, load 7): the browser read the new canvas back and waited for the graphics process to compile. In a trace, 884 of 957 ms were waiting and 28 ms were work | A canvas is hidden until its first picture is finished, which a fence tells without waiting. Longest task now 130 to 181 ms; title ready in 2.6 to 2.8 s, before 3.9 to 4.4 s | The menu must answer while the picture is made |
+| 2026-12-28 | Worker B | First floor after the click, 3 runs each at load 7: 1371 to 1603 ms before; 1266 to 1645 ms with the above; 784 to 1022 ms with a trial build that also prepares the board behind the menu | `Renderer.progress()` lets the app do that; Worker C has the patch for the stage | Only the app knows when the menu is quiet |
+| 2026-12-28 | Worker B | Every stone creature flickered between two shades of stone in each frame: the step down began as soon as it was fully stone | Fixed, with a test | Found by asking that nothing at all move under reduced motion |
+| 2026-12-28 | Worker B | Under reduced motion 0.6 to 0.7% of the board changed in 0.6 s | One clock drives all idle motion, and it stands at zero; now 0 pixels. A visual check named `stillness` keeps it so | A quarter of a sway is still a sway |
+| 2026-12-28 | Worker B | The lessons' red carpet read as a danger mark, and ten other rooms had cloth or trim near that red | New colours, and a test that keeps floor colours 25 degrees of hue away from the marks. In simulated protanopia and deuteranopia the marks still stand out by frame, claws and brightness | Colour alone must not carry a warning, but it must not lie either |
+| 2026-12-28 | Worker B | Pictures of all creatures in three conditions at 390x844 and 1366x768. Weakest: a resting moth had the red edge of a waking one, a flying moth looked like harmless stone, a striker looked like its neighbours | Red edges only on what can act; strikers burn orange under a larger sign that no longer covers the moth and the eclipse | One sign, one meaning |
+| 2026-12-28 | Worker B | Woken stone sounded like stone leaving the light, the last turns before the Gathering had no sound, and a deadly forecast shared the sound of a refusal | `crack`; one, two, then three strokes of a small bell in the last three turns; `ui('doom')`, two heartbeats, for the app to call | Three warnings that ask for three different answers |
+
+## Lead: a picture lost while it is being made
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Lead | The random-input test lost the context before the first picture was finished; the curtain then asked the new context about a fence of the old one | On restore the curtain forgets its fence and asks for a new picture (unit test) | The canvas could have stayed hidden or shown nothing |
+| 2026-12-28 | Lead | The same test asked for the context back after 60 ms, whether or not the game had been told of the loss | It now waits for the game to be told and to ask for it | A browser refuses anything else, on a slow machine at random |

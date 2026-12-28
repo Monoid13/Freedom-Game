@@ -331,6 +331,33 @@ const tests = {
     }
   },
 
+  /** With reduced motion nothing breathes, flickers or sways by itself. */
+  async stillness() {
+    for (const st of quick ? ['cistern'] : ['cloister', 'cistern', 'undersun']) {
+      const { page } = await bench(`still=1&s=${st}`, { width: 700, height: 560 });
+      const moved = await page.evaluate((stratum) => {
+        const s = window.room(stratum, 'hooded', 11, 9);
+        s.player.y = 5;
+        s.player.shutterOpen = true;
+        s.floor.braziers = [{ id: 50, x: 5, y: 4, lit: true }];
+        ['husk', 'moth', 'eclipse', 'wraith', 'brute', 'cantor', 'snuffer', 'sexton', 'moth'].forEach((kind, i) => s.enemies.push({ id: i + 1, kind, x: 1 + i, y: i % 3 + 1, hp: 2, maxHp: 2, dir: 1, data: {}, windup: i % 2 ? { tiles: [{ x: 1 + i, y: i % 3 + 2 }], damage: 1 } : null }));
+        window.settle(s);
+        let t = 1e5;
+        for (let i = 0; i < 60; i++) window.r.frame(t += 50);
+        const a = window.pixels();
+        for (let i = 0; i < 37; i++) window.r.frame(t += 17);
+        const b = window.pixels();
+        let n = 0;
+        // One step of 255 is a last bit of easing, not motion.
+        for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 1) n++;
+        return n;
+      }, st);
+      console.log(`    ${st}: ${moved} values changed in 0.6 s`);
+      await page.close();
+      assert(moved === 0, 'something moves by itself');
+    }
+  },
+
   /** Texture reads per pixel of the lit board, the dearest shader, counted by the shader itself. */
   async cost() {
     for (const low of quick ? [''] : ['', '&low=1']) for (const st of quick ? ['cistern'] : ['cloister', 'cistern', 'undersun']) {

@@ -31,14 +31,14 @@ const room = (laying: Laying, tint: string, lean: number, inlay: Inlay, cloth: s
   ({ laying, tint, lean, inlay, cloth, trim, litter, mess, face, air });
 
 const ROOMS: Record<string, Room> = {
-  'The Broken Nave': room('flags', '#8d8776', 0, 'aisle', '#7c2f2c', '#c79a4a', 'rubble', 0.16, 'stone', [1, 1, 1]),
+  'The Broken Nave': room('flags', '#8d8776', 0, 'aisle', '#3f4468', '#c79a4a', 'rubble', 0.16, 'stone', [1, 1, 1]),
   'Ivy Cloister': room('cobble', '#83906a', 0.4, 'border', '#4d6338', '#8a9a52', 'leaves', 0.34, 'stone', [0.88, 1.16, 0.86]),
   'The Chapter House': room('cheque', '#8a8a92', 0.3, 'star', '#33415f', '#b9b4a4', 'candles', 0.12, 'niches', [1, 1, 1.05]),
-  'Candle Walk': room('brick', '#a0714e', 0.5, 'transept', '#5d3a22', '#d0a860', 'candles', 0.3, 'niches', [1.18, 1, 0.86]),
+  'Candle Walk': room('brick', '#a0714e', 0.5, 'transept', '#54482a', '#d0a860', 'candles', 0.3, 'niches', [1.18, 1, 0.86]),
   'The Bell Court': room('plates', '#7b8794', 0.4, 'rings', '#4a5a70', '#a8b4bc', 'leaves', 0.12, 'windows', [0.92, 1.02, 1.12]),
   'Two Aisles': room('flags', '#a08c78', 0.35, 'transept', '#38476b', '#b8a878', 'rubble', 0.14, 'drapes', [1.08, 0.98, 1]),
-  'The Reading Room': room('boards', '#a87c52', 0.62, 'none', '#6a3d2c', '#b08850', 'books', 0.24, 'shelves', [1.14, 1, 0.88]),
-  'The Lady Chapel': room('cheque', '#a894a0', 0.35, 'rose', '#7d3f58', '#d8c0b0', 'petals', 0.3, 'windows', [1.1, 0.94, 1.08]),
+  'The Reading Room': room('boards', '#a87c52', 0.62, 'none', '#3f5248', '#b08850', 'books', 0.24, 'shelves', [1.14, 1, 0.88]),
+  'The Lady Chapel': room('cheque', '#a894a0', 0.35, 'rose', '#654680', '#d8c0b0', 'petals', 0.3, 'windows', [1.1, 0.94, 1.08]),
   "The Sexton's Garden": room('cobble', '#77705a', 0.45, 'none', '#4d4030', '#8a7a58', 'bones', 0.2, 'stone', [0.92, 1.1, 0.95]),
 
   'The Sluice': room('plates', '#7a8a8e', 0.4, 'none', '#3f5a60', '#8aa8a4', 'rubble', 0.2, 'pipes', [0.9, 1, 1.08]),
@@ -52,18 +52,18 @@ const ROOMS: Record<string, Room> = {
   'The Chapel of the Twins': room('cheque', '#8e9aa0', 0.35, 'star', '#2f5a68', '#c0d0c8', 'glass', 0.16, 'windows', [1, 1, 1.05]),
 
   'Ossuary': room('cobble', '#8a7c6c', 0.45, 'none', '#5a4a3c', '#b8a484', 'bones', 0.34, 'skulls', [1.08, 1, 0.92]),
-  'The Gilded Rib': room('hex', '#8a6a4a', 0.35, 'aisle', '#7a2a24', '#e0aa48', 'rubble', 0.12, 'gilt', [1.12, 1, 0.86]),
-  'The Black Transept': room('cheque', '#4a4654', 0.4, 'transept', '#2a1a2a', '#a07058', 'candles', 0.18, 'drapes', [0.92, 0.95, 1.14]),
-  'Corona': room('hex', '#7c6070', 0.3, 'sun', '#9a4a24', '#e8b050', 'rubble', 0.1, 'ribs', [1.14, 0.96, 0.92]),
-  'Hall of the Swallowed': room('flags', '#7a5a60', 0.45, 'border', '#5a1f28', '#b06a50', 'bones', 0.2, 'ribs', [1.16, 0.9, 0.95]),
+  'The Gilded Rib': room('hex', '#8a6a4a', 0.35, 'aisle', '#4a3468', '#e0aa48', 'rubble', 0.12, 'gilt', [1.12, 1, 0.86]),
+  'The Black Transept': room('cheque', '#4a4654', 0.4, 'transept', '#2a1a2a', '#9a8450', 'candles', 0.18, 'drapes', [0.92, 0.95, 1.14]),
+  'Corona': room('hex', '#7c6070', 0.3, 'sun', '#6e5a24', '#e8bc50', 'rubble', 0.1, 'ribs', [1.14, 0.96, 0.92]),
+  'Hall of the Swallowed': room('flags', '#7a5a60', 0.45, 'border', '#3a2a52', '#a08a5a', 'bones', 0.2, 'ribs', [1.16, 0.9, 0.95]),
   'The Cracked Dome': room('plates', '#6a7088', 0.4, 'rings', '#39406a', '#a8a0c0', 'glass', 0.26, 'windows', [0.88, 1, 1.18]),
-  'The Last Choir': room('boards', '#805c50', 0.6, 'rose', '#6a2a3a', '#c89060', 'books', 0.2, 'drapes', [1.1, 0.96, 0.96]),
+  'The Last Choir': room('boards', '#805c50', 0.6, 'rose', '#34495e', '#c8a464', 'books', 0.2, 'drapes', [1.1, 0.96, 0.96]),
   'Procession of Bone': room('brick', '#93877a', 0.45, 'aisle', '#4a3048', '#c8b494', 'petals', 0.22, 'skulls', [1.02, 1, 1.02]),
 
   'The Turning Lamp': room('plates', '#8a8272', 0.4, 'sun', '#4a5a78', '#d0ac58', 'rubble', 0.1, 'windows', [1, 1.01, 1]),
   'The Drowned Choir': room('cheque', '#6f9090', 0.45, 'rings', '#1f6464', '#9fd0c0', 'reeds', 0.28, 'niches', [0.88, 1.06, 1.02]),
-  'The Field of Candles': room('cobble', '#7c6470', 0.4, 'none', '#5a2c3c', '#d8a860', 'candles', 0.42, 'skulls', [1.06, 0.97, 1.02]),
-  'The Drowned Sun': room('hex', '#74505a', 0.25, 'sun', '#8a3a1c', '#f0b050', 'bones', 0.12, 'gilt', [1.1, 0.96, 0.92]),
+  'The Field of Candles': room('flags', '#7c6470', 0.4, 'border', '#3e3560', '#d8a860', 'candles', 0.42, 'skulls', [1.06, 0.97, 1.02]),
+  'The Drowned Sun': room('hex', '#74505a', 0.25, 'sun', '#6a5a2a', '#f0b050', 'bones', 0.12, 'gilt', [1.1, 0.96, 0.92]),
 };
 
 const PLAIN: Record<Stratum, Room> = {
