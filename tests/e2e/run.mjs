@@ -743,6 +743,49 @@ for (const view of VIEWPORTS.slice(0, 3)) test(`a fatal move needs a second pres
   await t.done();
 });
 
+test('stations: a step is offered only after a while, leads back to the way, and is marked as help', 20, async () => {
+  const t = await visit(SMALL);
+  const { page } = t;
+  const start = newStation(0).state;
+  const { id, par, solution } = STATIONS[0];
+  await t.click('Stations');
+  await t.on('stations');
+  await page.getByRole('button', { name: /^1\. / }).click();
+  await t.on('play');
+  const help = page.locator('.act.help');
+  assert(!(await help.isVisible()), 'nobody is helped who has not asked for time');
+  await t.press('h');
+  equal(await t.state(), start, 'nor by the key');
+  // The first right step, then a good deal of going astray.
+  const right = step(start, solution[0]).state;
+  await t.expectAction(solution[0], () => pressAction(t, solution[0], 0));
+  let strayed = 0;
+  for (; strayed < Math.max(15, 3 * par) + 2 && !(await help.isVisible()); strayed++) {
+    const s = await t.state();
+    const a = [{ type: 'shutter' }, { type: 'wait' }].find((x) => step(s, x).state.phase === 'play');
+    if (!a) { await t.press('z'); continue; }
+    await t.expectAction(a, () => t.press(a.type === 'wait' ? 'Space' : 'f'));
+  }
+  assert(await help.isVisible(), 'after a while it is offered');
+  await t.shot('station-help');
+  await help.click();
+  await t.settled();
+  equal(await t.state(), right, 'everything that led astray is taken back, and nothing else');
+  assert(/^Next: /.test(await page.locator('.fc-title').innerText()), 'the step is shown before it is done');
+  for (const a of solution.slice(1)) {
+    const want = step(await t.state(), a).state;
+    await help.click();
+    if (want.phase === 'won') break;
+    await page.waitForFunction((n) => window.__vesper.settled && window.__vesper.state.stats.turns === n, want.stats.turns);
+    equal(await t.state(), want, 'the second press does what was shown');
+    await help.click();
+  }
+  await t.on('solved');
+  assert(/with help/.test(await page.locator('.solved .lead').innerText()), 'it says so');
+  equal(await page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); return [Object.keys(p.stations), p.helped]; }), [[id], [id]], 'and keeps it so');
+  await t.done();
+});
+
 test('the inscriptions are true: what the keepers leave can be taken, and the last one can be sat with or burnt', 30, async () => {
   const t = await visit(SMALL);
   await t.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); p.settings.motion = 'full'; localStorage['vesperstone.profile'] = JSON.stringify(p); });

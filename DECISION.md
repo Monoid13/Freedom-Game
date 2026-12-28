@@ -137,3 +137,15 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-27 | Worker B | Firefox warned of texture memory used before it was written. A probe that keeps count of it found the same uses in Chromium | Every render target and sprite sheet is cleared when made; the probe stays in the visual checks | Slow lazy clearing and a dirty console |
 | 2026-12-27 | Worker B | Songs and rays drew strike marks on walls and pillars: 540 red pixels on a wall tile, now 0 | Marks only on floor, pit, stairs, or where a creature is | A mark must mean that somebody can be hit |
 | 2026-12-27 | Worker B | `run.mjs --quick` took 53 s at load 7 to 12, the full run 397 s | A fixed sample for every change, the full run at the end of a piece of work | Checks that take minutes are not run |
+
+## Round 4 — Worker C: looking back, help in the Stations, the other ending, reasons to return, one glossary
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-27 | Worker C | Forecasts are exact, but after a death there was no way to check that against memory | The last 12 turns are kept with the descent and can be stepped through on the board, each with the forecast that was given; "Try again" keeps the focus | A death is accepted when it can be seen to have been foretold |
+| 2026-12-27 | Worker C | The solver proves a shortest way for every station | After three times par (at least 15 actions) or four minutes a step is offered: it takes back what led astray, shows the step, and does it on a second press. The station is marked "with help" until solved alone | Being stuck should end neither the evening nor the honesty of the record |
+| 2026-12-27 | Worker C | Stations change places this round; records were kept by place | Records are kept by a lasting id; profile version 3 moves old ones | An update must not hand one room's record to another |
+| 2026-12-27 | Worker C | Read as a list, the 10 deeds were done by simply getting deeper; after the first ending only the vigils and the other ending were left | Eight deeds that ask for another way to play, each paid with a letter to read; vigils shown for each lantern; four weeks of dailies; one thing to try named after a descent | Something new at 5 and 20 hours, without grind and without power |
+| 2026-12-27 | Worker C | The other ending became a choice, and its rules are written nowhere in the interface | Three inscriptions tell what to do: how it was lost to a candle, how a shadow is picked up, whom to bring. A browser test that does what they say reaches dusk | It should be worked out, and must then work |
+| 2026-12-27 | Worker C | One thing had several names (frozen, held, stone; blow, wind-up, raised attack; run, descent; win, ending); 10 rule texts were over 25 words | One glossary; a unit test holds rules, hints and deeds to it and to 25 words. Voices on the walls are exempt | Rules are read in a hurry |
+| 2026-12-27 | Worker C | A device drawing a frame in 190 ms was judged after 13 of them | Eight frames in a row over 90 ms are verdict enough | Nobody should wait for the obvious |
