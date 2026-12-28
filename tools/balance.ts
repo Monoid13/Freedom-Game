@@ -73,6 +73,7 @@ function report(bot: BotName, logs: RunLog[]): void {
   for (const l of dead) killers[l.killedBy ?? 'none'] = (killers[l.killedBy ?? 'none'] ?? 0) + 1;
   for (const l of logs) for (const f of l.floors) for (const [k, n] of Object.entries(f.hurtBy)) hurt[k] = (hurt[k] ?? 0) + n;
   const allHurt = Object.values(hurt).reduce((a, b) => a + b, 0);
+  console.log('ended by:', (['bell', 'called', 'creature'] as const).map((k) => `${k} ${pct(dead.filter((l) => l.end === k).length, dead.length)}`).join(', '));
   console.log('killers:', Object.entries(killers).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${pct(n, dead.length)}`).join(', '));
   console.log('damage: ', Object.entries(hurt).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${pct(n, allHurt)}`).join(', '));
   table(Array.from({ length: 12 }, (_, i) => i + 1).map((index) => {

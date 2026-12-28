@@ -16,12 +16,23 @@ export function prove(share: number, of: number): void {
         for (const a of g.solution) s = step(s, a).state;
         expect(s).toMatchObject({ phase: 'won', stats: { turns: info.par } });
       }, 60_000);
+      test('its solution solves it in par actions', () => {
+        let s = start;
+        expect(info.solution).toHaveLength(info.par);
+        for (const a of info.solution) {
+          expect(s.phase).toBe('play');
+          const r = step(s, a);
+          expect(r.ok).toBe(true);
+          s = r.state;
+        }
+        expect(s.phase).toBe('won');
+      });
       test('starts quietly', () => {
         expect(start).toMatchObject({ phase: 'play', station: i, tutorial: false });
         expect(threatenedTiles(start)).toEqual([]);
         expect(JSON.parse(JSON.stringify(start))).toEqual(start);
       });
-      for (const idea of STATION_IDEAS[i]!) {
+      for (const idea of STATION_IDEAS[info.id]!) {
         test(`cannot be finished without: ${idea}`, () => {
           const g = explore(start, (s, r) => !IDEAS[idea](s, r), 400_000, true);
           expect(g).toMatchObject({ solutionLength: null, complete: true });

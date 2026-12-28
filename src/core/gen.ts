@@ -1,5 +1,5 @@
 import type { Brazier, Enemy, EnemyKind, Floor, GameState, LanternId, LightSource, Offer, Pickup, Stratum, Tile, Vec } from './types.ts';
-import { ASH, BRAZIERS, BUDGET, CAST, CROWD, GATHER_FIRST, HP, SPAWN } from './config.ts';
+import { ASH, AWAKE, BRAZIERS, BUDGET, CAST, CROWD, GATHER_FIRST, HP, SPAWN } from './config.ts';
 import { BOSS_TEMPLATES, TEMPLATES, type Template } from './templates.ts';
 import { chance, int, pick, shuffle, stream, weighted, type Rng } from './rng.ts';
 import { dirTo, distSq, DX, DY, manhattan, onRim, same } from './grid.ts';
@@ -139,13 +139,12 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   const enemies: Enemy[] = [];
   const place = (kind: EnemyKind, v: Vec): void => { enemies.push(makeEnemy(id++, kind, v.x, v.y, start)); };
 
-  floor.gatherIn = GATHER_FIRST - (vigil >= 3 ? 10 : 0) - (omen === 'restless' ? 14 : 0) + (floor.boss ? 25 : 0);
+  floor.gatherIn = GATHER_FIRST - (vigil >= 1 ? 14 : 0) - (omen === 'restless' ? 14 : 0) + (floor.boss ? 25 : 0);
   if (floor.boss) {
     for (const s of spawns) {
       if (s.char === 'K') place(index === 4 ? 'sexton' : index === 8 ? 'saintA' : 'drownedSun', s);
       if (s.char === 'J') place('saintB', s);
     }
-    if (vigil >= 5) for (const e of enemies) { e.hp += 2; e.maxHp += 2; }
   }
 
   const field = walkField(floor, start);
@@ -171,12 +170,12 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   if (omen === 'embers') extra('snuffer', 1);
   if (omen === 'reliquary') extra('brute', 1);
   if (omen === 'pilgrim') extra('husk', 2);
-  if (vigil >= 2) extra('husk', 1);
   if (spec.relics.includes('crow_tithe')) extra('husk', 2);
+  if (vigil >= 5 && !floor.boss) extra('wraith', 1);
   // Few bodies, well spent: the fewer places are left for the budget, the costlier the creatures that may fill them.
   while (budget >= 1 && cast.length < CAST) {
     const each = budget / (CAST - cast.length);
-    const open = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 8 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : 3));
+    const open = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 8 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : k.kind === 'brute' ? (index < 9 ? 1 : 2) : 3));
     const worthy = open.filter((k) => k.cost >= each - 0.75), kinds = worthy.length ? worthy : open;
     if (!kinds.length) break;
     const k = weighted(ro, kinds.map((x) => [x, x.weight] as const));
@@ -185,14 +184,27 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   }
   cast.splice(Math.max(0, CROWD - extras.length));
   cast.push(...extras);
-  const rp = stream(seed, 'place', index);
-  for (const kind of cast) {
+  const rp = stream(seed, 'place', index), inFile = new Map<Enemy, boolean>();
+  // In the deep every second husk has learnt to hurry; from the third vigil on, every one everywhere has.
+  let husks = 0;
+  for (const drawn of cast) {
+    const kind = drawn === 'husk' && (vigil >= 3 || (index > 8 && husks++ % 2 === 0)) ? 'lurcher' : drawn;
     let spots = free(5);
     if (kind === 'cantor') { const off = spots.filter((v) => v.x !== start.x && v.y !== start.y); if (off.length) spots = off; }
     // From the second stratum on, the slow and the far-reaching keep watch over the braziers.
     if (index > 4 && (kind === 'brute' || kind === 'eclipse' || kind === 'cantor')) {
       const post = spots.filter((v) => floor.braziers.some((b) => (kind === 'cantor' ? (b.x === v.x || b.y === v.y) && manhattan(b, v) <= 5 : distSq(b, v) <= 4)));
       if (post.length) spots = post;
+    }
+    // From floor 3 on, some walk in file: whoever stands behind another is in its shadow when your light comes.
+    if (index > 2 && enemies.length % 2 && !(kind === 'moth' || kind === 'snuffer')) {
+      const file = spots.filter((v) => enemies.some((e) => manhattan(e, v) === 1 && field[v.y * floor.width + v.x]! > field[e.y * floor.width + e.x]! && inFile.get(e) === undefined && e.kind !== 'moth'));
+      if (file.length) {
+        const v = pick(rp, file), front = enemies.find((e) => manhattan(e, v) === 1 && inFile.get(e) === undefined)!;
+        place(kind, v);
+        inFile.set(front, true); inFile.set(enemies.at(-1)!, true);
+        continue;
+      }
     }
     if (!spots.length) spots = free(3);
     if (!spots.length) break;
@@ -202,8 +214,12 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
       const v = pick(rp, spots), d = Math.min(20, ...enemies.map((e) => distSq(e, v)));
       if (d > score) { score = d; best = v; }
     }
-    place(vigil >= 8 && kind === 'husk' ? 'lurcher' : kind, best);
+    place(kind, best);
   }
+
+  // Some have stood in the light too long before you came. Those light never holds.
+  const light = shuffle(stream(seed, 'awake', index), enemies.filter((e) => e.kind === 'husk' || e.kind === 'lurcher' || e.kind === 'cantor' || e.kind === 'wraith'));
+  for (const e of light.slice(0, AWAKE[index]! + (vigil >= 2 ? 4 : 0) + (vigil >= 8 ? 3 : 0))) e.data.loose = 2;
 
   // Things worth walking for.
   const ri = stream(seed, 'items', index);
@@ -215,7 +231,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   };
   const flasks = omen === 'drought' ? 0 : 1 + (omen === 'moths' ? 1 : 0);
   for (let i = 0; i < flasks; i++) drop('oil', 1);
-  if (index % 4 === 3 || omen === 'fog') drop('heart', 1);
+  if (omen === 'fog') drop('heart', 1);
   if (!floor.boss && chance(ri, 0.5)) drop('ash', 2 + int(ri, 2));
   if (omen === 'reliquary') {
     const tools = Object.keys(TOOLS).filter((k) => !spec.locked.includes(k));

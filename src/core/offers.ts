@@ -32,8 +32,8 @@ function toolOrder(s: GameState, label: string): string[] {
 }
 
 export function boonOffers(s: GameState): Offer[] {
-  const f = s.floor, r = stream(s.seed, 'boon', f.index), wantsHeal = chance(r, 0.3);
-  const count = Math.max(1, 3 + (has(s, 'crow_tithe') ? 1 : 0) + (f.omen === 'restless' ? 1 : 0) - (s.vigil >= 6 ? 1 : 0));
+  const f = s.floor, r = stream(s.seed, 'boon', f.index), wantsHeal = chance(r, 0.3) && s.vigil < 7;
+  const count = Math.max(1, 3 + (has(s, 'crow_tithe') ? 1 : 0) + (f.omen === 'restless' ? 1 : 0));
   const relics = relicOrder(s, 'boonRelics', f.boss), tools = toolOrder(s, 'boonTools'), out: Offer[] = [];
   const hurt = s.player.hp < s.player.maxHp;
   for (let i = 0; i < count; i++) {
@@ -59,7 +59,7 @@ export function shrineOffers(s: GameState): Offer[] {
   if (tool) out.push({ id: tool, type: 'tool', cost: SHRINE_PRICES.tool });
   if (relic) out.push({ id: relic, type: 'relic', cost: SHRINE_PRICES.relic });
   out.push({ id: 'maxhp', type: 'maxhp', cost: SHRINE_PRICES.maxhp });
-  return out;
+  return s.vigil < 7 ? out : out.filter((o) => o.type !== 'heal');
 }
 
 export function giveTool(s: GameState, id: string): void {
