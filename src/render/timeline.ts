@@ -9,6 +9,9 @@ export interface Cue { at: number; dur: number; ev: GameEvent }
  */
 export const BOSS = { enterAfter: 450, enter: 1700, emerge: 460, change: 1300, death: 2300, blast: 0.46 } as const;
 
+/** When the grave with this number gives up its dead, as a share of the Sexton's end. */
+export const soulAt = (i: number): number => 0.2 + Math.min(i, 7) * 0.065;
+
 /** Who is left behind when one of a pair dies. No other boss has anyone to mourn it. */
 export const TWIN: Partial<Record<EnemyKind, EnemyKind>> = { saintA: 'saintB', saintB: 'saintA' };
 

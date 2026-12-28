@@ -64,6 +64,8 @@ export interface Score {
   form: readonly Section[];
   /** Layer -> [intensity at which it enters, level]. */
   layers: Partial<Record<LayerId, readonly [number, number]>>;
+  /** Decibels that bring the piece near its neighbours, so that no change of scene makes one reach for the volume. */
+  level: number;
   /** Chance that a note of an `air` cell sounds. */
   chatter: number;
   /** The octave the tune sits in, over the root. */
@@ -74,7 +76,7 @@ const part = (chords: readonly number[], texture: Texture, ...song: Section['son
 
 export const SCORES: Record<MusicScene, Score> = {
   title: {
-    root: 50, mode: MODES.dorian, bpm: 54, chatter: 0.45,
+    root: 50, mode: MODES.dorian, bpm: 54, level: 0, chatter: 0.45,
     form: [
       part([0, 3, 6, 0, 5, 3, 4, 4], FULL, 'theme', 'air', 'answer', 'rest'),
       part([0, 6, 3, 4, 0, 2, 3, 0], VOICES, 'climb', 'far', ['theme', 2], 'air'),
@@ -83,7 +85,7 @@ export const SCORES: Record<MusicScene, Score> = {
     layers: { drone: [0, 0.8], pad: [0, 1], choir: [0, 0.6], bell: [0, 0.9] },
   },
   cloister: {
-    root: 50, mode: MODES.aeolian, bpm: 60, chatter: 0.5,
+    root: 50, mode: MODES.aeolian, bpm: 60, level: 0.7, chatter: 0.5,
     form: [
       part([0, 5, 3, 0, 5, 2, 6, 4], FULL, 'theme', 'air', 'echo', 'rest'),
       part([0, 3, 5, 6, 0, 3, 4, 4], THIN, 'answer', 'rest', 'climb', 'air'),
@@ -93,7 +95,7 @@ export const SCORES: Record<MusicScene, Score> = {
     layers: { drone: [0, 0.9], pad: [0, 0.8], bell: [0, 0.8], choir: [0.35, 0.9], pulse: [0.55, 0.7], drum: [0.75, 0.7] },
   },
   cistern: {
-    root: 54, mode: MODES.dorian, bpm: 56, chatter: 0.7,
+    root: 54, mode: MODES.dorian, bpm: 56, level: 1.3, chatter: 0.7,
     form: [
       part([0, 6, 3, 0, 2, 6, 3, 4], FULL, 'ripple', 'air', ['ripple', 2], 'rest'),
       part([3, 3, 0, 0, 6, 6, 3, 0], VOICES, 'far', 'air', 'theme', 'air'),
@@ -103,7 +105,7 @@ export const SCORES: Record<MusicScene, Score> = {
     layers: { drone: [0, 0.8], pad: [0, 0.85], drop: [0, 1.1], bell: [0.25, 0.5], choir: [0.4, 0.8], pulse: [0.55, 0.65], drum: [0.8, 0.6] },
   },
   undersun: {
-    root: 48, mode: MODES.phrygian, bpm: 64, chatter: 0.4, register: 2,
+    root: 48, mode: MODES.phrygian, bpm: 64, level: -0.5, chatter: 0.4, register: 2,
     form: [
       part([0, 1, 0, 6, 0, 5, 1, 0], VOICES, 'chant', 'rest', ['chant', 2], 'air'),
       part([0, 0, 1, 1, 5, 6, 0, 0], FULL, 'theme', 'air', 'rest', 'echo'),
@@ -113,38 +115,43 @@ export const SCORES: Record<MusicScene, Score> = {
     layers: { drone: [0, 1.1], choir: [0, 0.7], gong: [0, 0.7], bell: [0, 0.75], pad: [0.3, 0.6], pulse: [0.45, 0.8], drum: [0.65, 0.9] },
   },
   boss: {
-    root: 50, mode: MODES.harmonic, bpm: 92, chatter: 0.55,
+    root: 50, mode: MODES.harmonic, bpm: 92, level: -2, chatter: 0.55,
     form: [
       part([0, 0, 5, 4, 0, 3, 5, 4], FULL, 'grind', 'air', 'grind', ['echo', 2]),
       part([0, 5, 3, 4, 0, 5, 3, 4], VOICES, ['theme', 0], 'climb', ['theme', 2], 'air'),
       part([3, 3, 0, 0, 5, 5, 4, 4], THIN, 'spiral', 'rest', ['spiral', 2], 'air'),
       part([0, 0, 0, 0, 3, 0, 4, 4], { ...FULL, pad: 0, choir: 0.7 }, 'rest', ['grind', 2], 'fall', 'answer'),
+      part([5, 5, 3, 3, 0, 4, 5, 4], FULL, ['climb', -2], 'far', 'air', 'grind'),
     ],
     layers: { drone: [0, 0.9], choir: [0, 1], pulse: [0, 0.95], drum: [0, 1], gong: [0.3, 0.8], bell: [0.45, 0.75], pad: [0.2, 0.55] },
   },
   dead: {
-    root: 45, mode: MODES.aeolian, bpm: 44, chatter: 0.25,
+    root: 45, mode: MODES.aeolian, bpm: 44, level: 1.5, chatter: 0.25,
     form: [
       part([0, 5, 3, 0, 5, 6, 0, 0], FULL, ['theme', 0], 'rest', 'echo', 'air'),
       part([3, 3, 0, 0, 5, 4, 0, 0], BARE, 'far', 'air', 'answer', 'rest'),
+      part([5, 5, 3, 3, 0, 6, 0, 0], THIN, 'air', 'fall', 'rest', 'echo'),
     ],
     layers: { drone: [0, 0.9], pad: [0, 0.6], bell: [0, 0.8] },
   },
   /** Dawn: everything is saved and nothing moves. Bright, full, and it goes round and round. */
   won: {
-    root: 50, mode: MODES.ionian, bpm: 60, chatter: 0.65,
+    root: 50, mode: MODES.ionian, bpm: 60, level: 0, chatter: 0.65,
     form: [
       part([0, 3, 5, 4, 0, 3, 4, 0], FULL, 'theme', 'climb', 'answer', 'home'),
       part([3, 4, 5, 5, 3, 4, 0, 0], VOICES, 'fall', 'air', ['theme', 2], 'home'),
+      part([0, 4, 3, 0, 5, 3, 1, 4], THIN, 'air', 'echo', ['ripple', 2], 'far'),
+      part([5, 4, 3, 0, 3, 4, 0, 0], FULL, ['answer', 2], 'air', 'spiral', 'home'),
     ],
     layers: { drone: [0, 0.6], pad: [0, 1], choir: [0, 1], bell: [0, 1] },
   },
   /** Dusk: slower and lower, with long rests. Night is allowed to be quiet. */
   dusk: {
-    root: 50, mode: MODES.mixolydian, bpm: 50, chatter: 0.4,
+    root: 50, mode: MODES.mixolydian, bpm: 50, level: 1.7, chatter: 0.4,
     form: [
       part([0, 0, 6, 3, 0, 0, 3, 0], THIN, 'home', 'rest', 'far', 'air'),
       part([3, 3, 0, 0, 6, 3, 0, 0], VOICES, 'answer', 'air', 'rest', 'home'),
+      part([0, 4, 3, 3, 5, 3, 0, 0], BARE, 'echo', 'rest', 'fall', 'air'),
     ],
     layers: { drone: [0, 0.8], pad: [0, 0.95], choir: [0, 0.7], bell: [0, 0.85] },
   },
