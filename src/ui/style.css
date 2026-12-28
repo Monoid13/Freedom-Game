@@ -552,11 +552,12 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-screen='replay'] .dock { visibility: hidden; }
 .replay-bar { pointer-events: auto; width: 15.7rem; display: grid; gap: 0.5rem; padding: 0.7rem; background: var(--sheet); border: 1px solid var(--line); }
 .replay-bar h1 { font-size: 1.05rem; text-align: center; }
-.replay-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.replay-steps { display: grid; grid-template-columns: 3fr 4fr; gap: 0.5rem; }
 .replay-bar .btn { min-width: 0; padding-inline: 0.4rem; }
 .replay-bar .btn[aria-disabled='true'] { color: var(--faint); border-color: var(--line-2); cursor: default; }
 [data-layout='short'] .screen.replay { padding: 0.5rem calc(0.8rem + var(--safe-r)) calc(0.5rem + var(--safe-b)); }
 [data-layout='short'] .replay-bar { width: 11.5rem; gap: 0.35rem; padding: 0.5rem; }
+[data-layout='short'] .replay-bar .btn { padding-inline: 0.2rem; }
 [data-layout='tall'] .screen.replay { padding: 0 0.6rem calc(0.5rem + var(--safe-b)); justify-items: stretch; }
 [data-layout='tall'] .replay-bar { width: auto; }
 .look-back { display: flex; justify-content: center; margin-top: 0.8rem; }
