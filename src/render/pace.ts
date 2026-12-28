@@ -28,6 +28,37 @@ export class Pace {
   }
 }
 
+/** Milliseconds after the last deed by which every blow, spark, ring and fade is over. */
+const SETTLED = 6000;
+/** Safari shows each picture only when the next is drawn, so the last one is drawn twice more. */
+const ECHO = 2;
+/** Then one a second, so that nothing stays wrong for long, should a browser ever drop a picture by itself. */
+const BEAT = 1000;
+
+/**
+ * With reduced motion a scene comes to rest, and a picture that would be the same is hardly ever drawn.
+ * Ask before each picture; call `stir` whenever anything may change it.
+ */
+export class Rest {
+  private ms = 0;
+  private echoes = 0;
+  private since = 0;
+
+  stir(): void { this.ms = this.echoes = this.since = 0; }
+
+  /** `still`: nothing moves by itself. True when this picture can be left out. */
+  skip(dtMs: number, still: boolean): boolean {
+    if (!still) this.stir();
+    else this.ms += dtMs;
+    if (this.ms < SETTLED) return false;
+    this.since += dtMs;
+    if (this.echoes >= ECHO && this.since < BEAT) return true;
+    this.echoes++;
+    this.since = 0;
+    return false;
+  }
+}
+
 /** Opacity of a scene `ms` after its first frame. That frame can take long and already shows something. */
 export function fadeIn(ms: number, over: number): number {
   const t = Math.min(1, 0.25 + ms / over);

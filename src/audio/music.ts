@@ -26,7 +26,7 @@ export class Piece {
     this.wetBus = ctx.createGain();
     for (const g of [this.bus, this.wetBus]) {
       g.gain.setValueAtTime(0, start);
-      g.gain.linearRampToValueAtTime(1, start + (scene === 'boss' ? 0.4 : 1.2));
+      g.gain.linearRampToValueAtTime(10 ** (this.score.level / 20), start + (scene === 'boss' ? 0.4 : 1.2));
     }
     this.bus.connect(dry);
     this.wetBus.connect(wet);

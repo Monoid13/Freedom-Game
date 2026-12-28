@@ -5,10 +5,10 @@ import { FOLK, SEATED, TOWER, paintFar, paintFolk, paintMeadow, paintSeated, pai
 import { HERO, SPAN, paintHero } from './art/title';
 import { clamp01, inOut } from './easing';
 import { Curtain, collect, type GL, type Program, QuadBatch, getContext, program, texture, uploadCanvas } from './gl';
-import { Pace, SLOWEST, fadeIn } from './pace';
+import { Pace, Rest, SLOWEST, fadeIn } from './pace';
 import { Particles } from './particles';
 import { Post } from './post';
-import { FX_SOFT_FS, FX_LAYOUT, FX_STRIDE, FX_VS } from './shaders';
+import { FX, FX_SOFT_FS, FX_LAYOUT, FX_STRIDE, FX_VS } from './shaders';
 import type { Quality, TitleScene } from './types';
 
 export type EndingKind = 'dawn' | 'dusk';
@@ -58,16 +58,23 @@ vec3 duskSky(vec2 p){
   return c;
 }
 void main(){
-  if (uKind == 0) { o = vec4((uDusk > .5 ? duskSky(vP) : dawnSky(vP))*uHdr, 1.); return; }
+  // At dawn uNight runs from 0 to 1 while the sun comes back: first the sky, then the ground, from the tower towards us.
+  float rise = uDusk > .5 ? 1. : smoothstep(0., .5, uNight);
+  float come = uDusk > .5 ? 1. : smoothstep(0., .45, uNight*2.1-.25-distance(vP, uSun));
+  if (uKind == 0) {
+    vec3 c = uDusk > .5 ? duskSky(vP) : dawnSky(vP);
+    if (rise < 1.) c *= mix(vec3(.05,.06,.12) + smoothstep(.12, .07, distance(vP, uSun))*.5, vec3(1.), smoothstep(-.35, .25, rise*2.2-.4-distance(vP, uSun)));
+    o = vec4(c*uHdr, 1.); return;
+  }
   if (uKind == 4) { // air between the hill and us
     vec2 q = vP-uSun; float r = length(q);
     if (uDusk > .5) { float n = fbm(vec2(vP.x*2.2+uTime*.012, vP.y*9.)); float m = exp(-pow((vP.y-.70)*13.,2.))*smoothstep(.3,.8,n); o = vec4(vec3(.085,.085,.17)*m*uHdr, m*.35); return; }
     float a = atan(q.x, q.y); float ray = pow(vnoise(vec2(a*8.+uTime*.012, 3.))*.6+vnoise(vec2(a*21.-uTime*.02, 9.))*.4, 1.8);
-    float m = ray*exp(-r*2.1)*smoothstep(1.5,.2,abs(a))*smoothstep(.1,.32,r); o = vec4(vec3(1.,.66,.3)*m*.42*smoothstep(1.04, .9, vP.y)*uHdr, 0.); return;
+    float m = ray*exp(-r*2.1)*smoothstep(1.5,.2,abs(a))*smoothstep(.1,.32,r); o = vec4(vec3(1.,.66,.3)*m*(.42+.5*rise*(1.-uNight))*rise*smoothstep(1.04, .9, vP.y)*uHdr, 0.); return;
   }
   vec2 uv = vUv; if (uFlip > .5) uv.x = 1.-uv.x;
   if (uKind == 3) { // a long shadow
-    float s = textureLod(uA, vec2(uv.x, 1.-uv.y), 1.5+vUv.y*3.).a; o = vec4(vec3(0.), s*mix(.62,.12,vUv.y)*smoothstep(1.1, .95, vP.y)); return;
+    float s = textureLod(uA, vec2(uv.x, 1.-uv.y), 1.5+vUv.y*3.).a; o = vec4(vec3(0.), s*mix(.62,.12,vUv.y)*smoothstep(1.1, .95, vP.y)*come); return;
   }
   if (uKind == 5) { vec4 w = texture(uA, uv); float fl = .85+.15*sin(uTime*1.3+vP.x*160.); o = vec4(w.rgb*w.rgb*2.6*fl*uGlow*uHdr, 0.); return; }
   if (uKind == 1) uv.y = (min(vP.y, 1.02)-(${SPAN.y}))/${SPAN.h.toFixed(3)};
@@ -87,7 +94,7 @@ void main(){
     c = mix(c, vec3(.95,.60,.36), uHaze);
   }
   if (uKind == 2) { vec4 l = texture(uB, uv); c += l.rgb*l.rgb*2.4*uGlow/t.a; }
-  c *= uDim; if (uKind == 1) c = mix(c, vec3(.012,.010,.016), smoothstep(.9, 1.08, vP.y)); // below the picture: dark ground for text
+  c *= uDim*mix(vec3(.05,.06,.10), vec3(1.), come); if (uKind == 1) c = mix(c, vec3(.012,.010,.016), smoothstep(.9, 1.08, vP.y)); // below the picture: dark ground for text
   o = vec4(c*t.a*uHdr, t.a);
 }`;
 
@@ -130,6 +137,7 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
   const curtain = new Curtain(gl, canvas);
   /** The frame before this one was drawn too, so the time between them tells how long that took. */
   let drew = false;
+  const rest = new Rest();
   let css = { w: 1, h: 1, dpr: 1 };
   let dirty = true;
   let last = -1;
@@ -212,7 +220,7 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
     const pan = -0.52 * (1 - wide);
     const drift = Math.sin(time * 0.07) * 0.012 * calm;
     const sx = (2 * zoom) / aspect;
-    const night = dusk ? (calm ? inOut(clamp01((time - 2) / 16)) : 1) : 0;
+    const night = !calm ? 1 : dusk ? inOut(clamp01((time - 2.6) / 16)) : inOut(clamp01((time - 0.2) / 3.2));
     const setView = (p: Program, depth: number): void => { gl.uniform4f(p.u('uView'), sx, -2 * zoom, (pan + drift * depth) * sx, 1 + (zoom > 1 ? 1.24 * (zoom - 1) : 0)); };
     post.into(post.main);
     // On from the start, though the sky is solid: some drivers compile a shader anew for each way of blending.
@@ -316,6 +324,17 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
     gl.uniform1f(g.fx.u('uHdr'), post.scale);
     gl.uniform1f(g.fx.u('uMirror'), 0);
     setView(g.fx, 1);
+    // The lamp by the step has nothing left to do, and goes out.
+    const lamp = dusk && calm ? 1 - clamp01((time - 1.7) / 0.7) : 0;
+    if (lamp > 0) {
+      const o = g.batch.next();
+      const q = lamp * (0.85 + 0.15 * Math.sin(time * 19) * Math.sin(time * 7));
+      const x = HERO_AT.dusk.x + 0.66 * HERO_AT.dusk.s;
+      const y = HERO_AT.dusk.y - 0.13 * HERO_AT.dusk.s;
+      if (o >= 0) g.batch.data.set([x, y - 0.004, 0.011, 0.02 * (0.4 + 0.6 * q), 1.5, 0.85, 0.32, Math.min(1, q * 1.6), FX.flame, 0, 1.3, 0], o);
+      const p = g.batch.next();
+      if (p >= 0) g.batch.data.set([x, y, 0.15, 0.13, 1, 0.55, 0.2, 0.5 * q, FX.pool, 0, 0, 0], p);
+    } else if (dusk && calm && time < 3.4 && Math.random() < dt * 24) motes.emit(HERO_AT.dusk.x + 0.66 * HERO_AT.dusk.s, HERO_AT.dusk.y - 0.17 * HERO_AT.dusk.s, { count: 1, life: 2.4, size: 0.007, speed: 0.004, lift: 0.045, gravity: -0.005, drag: 0.4, color: [0.3, 0.3, 0.36], alpha: 0.35, grow: 0.012 });
     motes.draw(g.batch);
     g.batch.flush();
     gl.disable(gl.BLEND);
@@ -352,12 +371,15 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
       if (!linked() || !curtain.ready()) { drew = false; return; }
       if (age < 0) age = (opts.from ?? 0) * 1000;
       else { age += Math.min(SLOWEST, gap); if (drew && pace.tell(gap)) dirty = true; }
+      if (dirty) rest.stir();
       if (calm) time += dt;
       motes.update(dt);
-      targets(gpu);
-      draw(gpu, dt);
-      curtain.drawn();
-      drew = true;
+      drew = !rest.skip(Math.min(SLOWEST, gap), !calm);
+      if (drew) {
+        targets(gpu);
+        draw(gpu, dt);
+        curtain.drawn();
+      }
     },
     resize(w, h, dpr) { css = { w: Math.max(1, w), h: Math.max(1, h), dpr: Math.min(3, Math.max(0.5, dpr)) }; dirty = true; },
     dispose() {

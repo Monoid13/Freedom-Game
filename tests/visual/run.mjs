@@ -358,6 +358,44 @@ const tests = {
     }
   },
 
+  /** A scene that stands still is drawn once a second, a change is drawn at once, and a hidden page writes no music. */
+  async rest() {
+    const { page } = await bench('still=1&s=cistern', { width: 700, height: 560 });
+    const r = await page.evaluate(async () => {
+      const P = WebGL2RenderingContext.prototype;
+      let n = 0;
+      for (const k of ['drawArrays', 'drawArraysInstanced']) { const f = P[k]; P[k] = function (...a) { n++; return f.apply(this, a); }; }
+      const s = window.room('cistern', 'hooded', 11, 9);
+      s.player.shutterOpen = true;
+      window.settle(s);
+      let t = 1e5;
+      const run = (frames) => { let shown = 0; for (let i = 0; i < frames; i++) { n = 0; window.r.frame(t += 100); if (n) shown++; } return shown; };
+      for (let i = 0; i < 400 && run(1); i++);
+      const still = run(100); // ten seconds
+      window.r.setOverlay({ hover: { x: 5, y: 4 } });
+      const woken = run(3);
+      const timers = new Set();
+      const [on, off] = [window.setInterval, window.clearInterval];
+      window.setInterval = (...a) => { const id = on(...a); timers.add(id); return id; };
+      window.clearInterval = (id) => { timers.delete(id); off(id); };
+      const { buildAudio } = await import('/src/audio/engine.ts');
+      const audio = buildAudio();
+      audio.unlock();
+      const playing = timers.size;
+      audio.suspend();
+      const hidden = timers.size;
+      audio.setMusic('boss', 1);
+      const asked = timers.size;
+      audio.resume();
+      return { still, woken, playing, hidden, asked, back: timers.size };
+    });
+    await page.close();
+    console.log(`    ${JSON.stringify(r)}`);
+    assert(r.still === 10, 'a still scene is not drawn once a second');
+    assert(r.woken === 3, 'a change is not drawn');
+    assert(r.playing === 1 && r.hidden === 0 && r.asked === 0 && r.back === 1, 'the music timer does not follow the page');
+  },
+
   /** Texture reads per pixel of the lit board, the dearest shader, counted by the shader itself. */
   async cost() {
     for (const low of quick ? [''] : ['', '&low=1']) for (const st of quick ? ['cistern'] : ['cloister', 'cistern', 'undersun']) {

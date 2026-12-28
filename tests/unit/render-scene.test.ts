@@ -5,7 +5,8 @@ import { collect } from '../../src/audio/sfx';
 import type { Plan } from '../../src/render/art/atlas';
 import { Curtain, type GL, program } from '../../src/render/gl';
 import { seedOf } from '../../src/render/noise';
-import { Scene } from '../../src/render/scene';
+import { Rest } from '../../src/render/pace';
+import { Scene, lampOf } from '../../src/render/scene';
 import { Sheet } from '../../src/render/sheet';
 
 const painted = vi.hoisted(() => [] as string[]);
@@ -226,5 +227,39 @@ describe('the last turns before the Gathering', () => {
     expect(strokes(2, 2), 'no turn has passed').toBe(0);
     expect(strokes(3), 'a run just loaded').toBe(0);
     expect(strokes(30, 1), 'it has come').toBe(0);
+  });
+});
+
+describe('rest', () => {
+  const drawn = (rest: Rest, frames: number, gap: number, still = true): number => { let n = 0; for (let i = 0; i < frames; i++) if (!rest.skip(gap, still)) n++; return n; };
+
+  it('draws a settled scene once a second, but first two pictures more than needed', () => {
+    // Whatever the pace of the frames, even one so slow that a single gap covers the whole settling.
+    for (const gap of [16, 100, 330, 6000]) {
+      const rest = new Rest();
+      const needed = Math.ceil(6000 / gap) - 1;
+      const first = (): void => {
+        expect(drawn(rest, needed + 2, gap), `${gap} ms`).toBe(needed + 2);
+        const minute = Math.round(60_000 / gap);
+        expect(drawn(rest, minute, gap), `${gap} ms, at rest`).toBeLessThanOrEqual(60);
+        expect(drawn(rest, minute, gap), `${gap} ms, at rest`).toBeGreaterThanOrEqual(Math.min(minute, 45));
+      };
+      first();
+      rest.stir();
+      first();
+    }
+  });
+
+  it('never leaves a picture out while something moves by itself', () => {
+    expect(drawn(new Rest(), 3000, 16, false)).toBe(3000);
+  });
+});
+
+describe('the turning lamp', () => {
+  it('points up first and goes a quarter turn to the right every second turn', () => {
+    const { floor } = newRun({ seed: 'lamp', lantern: 'hooded' }).state;
+    expect(lampOf(floor)).toBeNull();
+    const dirs = Array.from({ length: 10 }, (_, turn) => lampOf({ ...floor, turn, lamp: { x: 5, y: 4 } })!.dir);
+    expect(dirs).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 0, 0]);
   });
 });
