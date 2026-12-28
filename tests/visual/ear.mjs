@@ -74,7 +74,7 @@ if ('music'.includes(only)) {
 let failed = 0;
 if ('mix'.includes(only)) {
   /** Sounds that tell the player something they must act on. */
-  const critical = ['hurt', 'windup', 'wake', 'freeze', 'spawn', 'gather', 'toll', 'chant', 'swing', 'cut', 'crash', 'ignite', 'snuff', 'stairs', 'lowOil', 'lampOut', 'pickup', 'heal', 'chime', 'deny', 'wrath', 'turning'];
+  const critical = ['hurt', 'windup', 'wake', 'freeze', 'spawn', 'gather', 'toll', 'chant', 'swing', 'cut', 'crash', 'ignite', 'snuff', 'stairs', 'lowOil', 'lampOut', 'pickup', 'heal', 'chime', 'deny', 'wrath', 'turning', 'near', 'crack', 'ui_doom'];
   const known = await page.evaluate(() => window.audio.sounds);
   console.log(`effects: ${known.join(' ')}`);
   console.log('margin of each important effect over the full music (its loudest tenth), in the effect\'s own strongest bands');

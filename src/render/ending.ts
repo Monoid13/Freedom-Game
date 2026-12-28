@@ -352,7 +352,7 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
       if (!linked() || !curtain.ready()) { drew = false; return; }
       if (age < 0) age = (opts.from ?? 0) * 1000;
       else { age += Math.min(SLOWEST, gap); if (drew && pace.tell(gap)) dirty = true; }
-      time += dt;
+      if (calm) time += dt;
       motes.update(dt);
       targets(gpu);
       draw(gpu, dt);

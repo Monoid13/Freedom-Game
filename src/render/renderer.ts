@@ -305,7 +305,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   function gatherLights(s: GameState, p: StratumPalette): void {
     lightN = 0;
     const pl = scene.player;
-    const calm = scene.reducedMotion ? 0.25 : 1;
+    const calm = scene.reducedMotion ? 0 : 1;
     const t = time;
     // A lamp low on oil gutters: the warning is in the light itself.
     const thirst = s.player.oil < 8 && s.player.oil > 0 ? (8 - s.player.oil) / 8 : 0;
@@ -558,7 +558,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   function drawActor(g: Gpu, a: Actor): void {
     const now = scene.now;
-    const calm = scene.reducedMotion ? 0.3 : 1;
+    const calm = scene.reducedMotion ? 0 : 1;
     const y = a.y + FOOT + (isBoss(a.kind) ? 0.06 : 0);
     const floats = a.kind === 'eclipse' || a.kind === 'wraith' || a.kind === 'moth' || a.kind === 'drownedSun';
     const live = a.held ? 0.12 : 1;
@@ -581,19 +581,23 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (windT < 1) sp.squash *= 1 - 0.2 * Math.sin(windT * Math.PI) * (a.wind ? 1 : -0.5);
     sp.lean = (a.toX - a.fromX) * -0.13 * Math.sin(m * Math.PI) + (a.hitX ? 0.26 * a.hitX : 0.12 * -a.flip) * hit * hit;
     sp.lift = Math.sin(m * Math.PI) * a.hop;
-    if (floats) sp.lift += (0.07 + 0.045 * Math.sin(time * 1.9 + a.seed)) * (a.held ? 0.3 : 1) + (a.kind === 'moth' && !a.held ? 0.12 : 0);
-    if (a.kind === 'wraith') { sp.alpha = 0.9; sp.lean += 0.05 * Math.sin(time * 1.4 + a.seed) * alive; }
+    if (floats) sp.lift += (0.07 + 0.045 * calm * Math.sin(time * 1.9 + a.seed)) * (a.held ? 0.3 : 1) + (a.kind === 'moth' && !a.held ? 0.12 : 0);
+    if (a.kind === 'wraith') { sp.alpha = 0.9; sp.lean += 0.05 * Math.sin(time * 1.4 + a.seed) * alive * calm; }
     if (born < 1) { sp.tall = outBack(born); sp.dissolve = (1 - born) * 0.8; }
     const sink = clamp01((now - a.sinkAt) / 200);
     if (sink < 1) sp.tall = 1 - sink;
-    const blink = Math.sin(time * 0.9 + a.seed * 3) > 0.985 ? 0.15 : 1;
+    const blink = calm && Math.sin(time * 0.9 + a.seed * 3) > 0.985 ? 0.15 : 1;
     // Stone that still moves (a moth in the light) keeps its eyes: that is the tell.
     sp.glow = (a.held && a.stone < 0.5 ? 0.25 : 1) * blink * (a.wind ? 1.35 + 0.35 * Math.sin(time * 7) : 1) + (!a.held && a.stone > 0.5 ? 1 : 0);
     const dark = 1 - a.lit;
-    const rim = flesh * (0.55 + dark * 0.75) + (contrast ? 0.35 : 0);
+    // Red edges mean one thing: this can hurt you now. What rests has none, and what flies as stone keeps them.
+    const awake = a.held ? 0.12 * flesh : Math.max(flesh, 1.4 * a.stone);
+    const strike = a.wind && !a.held ? 0.85 + 0.25 * Math.sin(time * 7) : 0;
+    const rim = awake * (0.55 + dark * 0.75) + strike + (contrast ? 0.35 : 0);
     sp.rr = RIM_FLESH[0] * rim + pal.rim[0] * 0.13 * dark;
     sp.rg = RIM_FLESH[1] * rim + pal.rim[1] * 0.13 * dark;
     sp.rb = RIM_FLESH[2] * rim + pal.rim[2] * 0.13 * dark;
+    if (strike) sp.rg += 0.22 * strike;
     if (a.stone > 0.5) { const q = (contrast ? 0.3 : 0.1) * a.stone; sp.rr += q; sp.rg += q; sp.rb += q; }
     if (a.data.loose) {
       // Light has no hold on it: it burns along its edges.
@@ -627,7 +631,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const m = p.moveDur > 0 ? clamp01((now - p.moveAt) / p.moveDur) : 1;
     const lunge = scene.lungeOf(p.lungeAt, IMPACT / REACH);
     const hurt = clamp01(1 - (now - p.hurtAt) / 260);
-    const calm = scene.reducedMotion ? 0.3 : 1;
+    const calm = scene.reducedMotion ? 0 : 1;
     const knock = 0.26 * recoil((now - p.hurtAt) / 260) * calm;
     // The cloak arrives a moment after its bearer.
     const after = clamp01((now - p.moveAt - p.moveDur) / 200);
@@ -905,7 +909,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     for (const a of scene.actors.values()) {
       const boss = isBoss(a.kind);
       const fr = framesOf(a.kind)[0]!;
-      const head = boss ? (a.kind === 'drownedSun' ? 2.35 : 1.98) : a.kind === 'lurcher' ? 0.72 : a.kind === 'moth' ? 1.1 : 1.24;
+      const head = boss ? (a.kind === 'drownedSun' ? 2.35 : 1.98) : a.kind === 'lurcher' ? 0.72 : a.kind === 'moth' ? 1.34 : a.kind === 'eclipse' ? 1.5 : 1.24;
       const x = a.x + 0.5;
       const y = a.y + FOOT;
       // Marks wait until their owner has arrived.
@@ -934,7 +938,10 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         else if (free) fx(FX.eyeOpen, x, top, g1 * 0.8, g1 * 0.8, REDUI, 0.6);
         else if (hold) fx(FX.eyeShut, x, top, g1 * 0.8, g1 * 0.8, ICE, 0.5);
       } else if (a.data.loose && !a.wind && live) fx(FX.eyeOpen, x, top, g1 * 0.85, g1 * 0.85, LOOSE, 0.9);
-      else if (a.wind && !a.held && live) fx(FX.warn, x, top, g1 * (1 + 0.08 * Math.sin(time * 8)), g1 * (1 + 0.08 * Math.sin(time * 8)), REDUI, 1);
+      else if (a.wind && !a.held && live) {
+        const k = g1 * 1.2 * (1 + 0.08 * Math.sin(time * 8));
+        fx(FX.warn, x, top, k, k, REDUI, 1);
+      }
     }
     if (pv && pv.damage > 0) {
       const b = o?.hover && pv.verb === 'move' ? o.hover : s.player;
@@ -1257,7 +1264,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         return;
       }
       if (!curtain.ready()) return;
-      time += dt / 1000;
+      // Everything that sways, breathes or flickers by itself runs on this clock. At zero all of it is at rest.
+      time = scene.reducedMotion ? 0 : time + dt / 1000;
       scene.update(dt);
       const on = overlay?.preview?.ok && s.phase === 'play' ? 1 : 0;
       predictMix += (on - predictMix) * Math.min(1, dt * 0.016);

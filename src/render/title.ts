@@ -131,7 +131,7 @@ interface Gpu {
 export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: boolean; quality?: Quality; from?: number } = {}): TitleScene {
   const gl: GL = getContext(canvas);
   const low = opts.quality === 'low';
-  const calm = opts.reducedMotion ? 0.2 : 1;
+  const calm = opts.reducedMotion ? 0 : 1;
   const motes = new Particles(low ? 60 : 160);
   const stone = STATUES.map(() => 1);
   let gpu: Gpu | null = null;
@@ -408,7 +408,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       if (!linked() || !curtain.ready()) { drew = false; return; }
       if (age < 0) age = (opts.from ?? 0) * 1000;
       else { age += Math.min(SLOWEST, gap); if (drew && pace.tell(gap)) dirty = true; }
-      time += dt;
+      if (calm) time += dt;
       motes.update(dt);
       targets(gpu);
       draw(gpu, dt);
