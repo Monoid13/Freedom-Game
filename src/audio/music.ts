@@ -5,6 +5,10 @@ import { type Bar, type LayerId, SCORES, STEPS, type Score, hz, layerLevel, plan
 const LAYERS: readonly LayerId[] = ['drone', 'pad', 'choir', 'bell', 'drop', 'pulse', 'drum', 'gong'];
 const SEND: Record<LayerId, number> = { bell: 0.75, choir: 0.75, drop: 0.75, drone: 0.18, drum: 0.18, pad: 0.42, pulse: 0.42, gong: 0.42 };
 
+/** What full heat brings: this much more speed, and at least this intensity. */
+const QUICKER = 0.18;
+const HOT = 0.85;
+
 /** One playing piece. Asked from time to time to schedule what is due; keeps no timers of its own. */
 export class Piece {
   private readonly bus: GainNode;
@@ -17,8 +21,9 @@ export class Piece {
   private plan: Bar | null = null;
   private seed = 7;
   private ended = false;
+  private heat = 0;
 
-  constructor(private readonly kit: Kit, dry: AudioNode, wet: AudioNode, readonly scene: MusicScene, start: number, intensity: number, from = 0) {
+  constructor(private readonly kit: Kit, dry: AudioNode, wet: AudioNode, readonly scene: MusicScene, start: number, private intensity: number, from = 0) {
     this.bar = from;
     const { ctx } = kit;
     this.score = SCORES[scene];
@@ -44,6 +49,19 @@ export class Piece {
   }
 
   setIntensity(v: number, now: number): void {
+    this.intensity = v;
+    this.level(now);
+  }
+
+  /** The bell of the last floors, 0..1: the piece quickens, its low bell comes round more often, and it is never calm again. */
+  setHeat(v: number, now: number): void {
+    if (v === this.heat || this.scene !== 'undersun') return;
+    this.heat = v;
+    this.level(now);
+  }
+
+  private level(now: number): void {
+    const v = Math.max(this.intensity, HOT * this.heat);
     for (const [id, g] of this.layers) g.gain.setTargetAtTime(layerLevel(this.score, id, v), now, 0.9);
   }
 
@@ -70,7 +88,7 @@ export class Piece {
   /** Schedule every step that starts before `until`. */
   run(until: number, now: number): void {
     if (this.ended) return;
-    const eighth = 30 / this.score.bpm;
+    const eighth = 30 / (this.score.bpm * (1 + QUICKER * this.heat));
     // After a long sleep pick up from now instead of rushing through the bars that were missed.
     if (this.nextAt < now) this.nextAt = now + 0.05;
     while (this.nextAt < until) {
@@ -100,7 +118,7 @@ export class Piece {
         for (const n of bar.chord) choir(kit, c, t + 0.05, n - (dark ? 12 : 0), 0.12 * dress('choir'), len * 0.9, dark);
       }
       const g = at('gong');
-      if (g && this.bar % 4 === 0) { bell(kit, g, t, hz(bar.bass) * 1.02, 0.26, 6); hiss(kit, g, t, { freq: 240, q: 0.7, gain: 0.05, attack: 0.02, decay: 2 }); }
+      if (g && this.bar % (this.heat < 0.3 ? 4 : this.heat < 0.8 ? 2 : 1) === 0) { bell(kit, g, t, hz(bar.bass) * 1.02, 0.26, 6); hiss(kit, g, t, { freq: 240, q: 0.7, gain: 0.05, attack: 0.02, decay: 2 }); }
     }
     const b = at('bell');
     const dr = at('drop');

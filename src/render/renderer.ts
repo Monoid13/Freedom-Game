@@ -183,7 +183,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     for (const t of ['glass', 'shrine'] as const) if (f.tiles.includes(t)) yield t;
     if (f.marks.some((m) => m.kind === 'grave')) yield 'grave';
     // Any keeper may leave one, and the last blow is no moment to paint it.
-    if (f.boss) yield 'shade';
+    if (f.boss || s.shades) yield 'shade';
     for (const p of f.pickups) yield p.kind;
     for (const l of f.lights) if (l.kind !== 'moon') yield l.kind === 'sun' ? 'sunDisc' : l.kind;
     for (const e of s.enemies) for (const pose of ['idle', 'windup'] as const) for (const st of [false, true]) yield creatureKey(e.kind, pose, st);
@@ -345,7 +345,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (scene.lamp) addLight(scene.lamp.x + 0.5, scene.lamp.y + 0.5, 0.8, 6.4, p.brazier, 3, 1, Math.cos(scene.lamp.angle), Math.sin(scene.lamp.angle), 0.66, 0.07);
     // A shining reliquary: light falls on it, and it passes that on.
     for (const a of scene.actors.values()) {
-      if (a.lit > 0.02 && (a.kind as string) === 'monstrance') addLight(a.x + 0.5, a.y + 0.5, 0.9, 3.2, p.brazier, 2 * a.lit * (1 + calm * 0.05 * Math.sin(t * 6.1 + a.seed)), 0);
+      if (a.lit > 0.02 && a.kind === 'monstrance') addLight(a.x + 0.5, a.y + 0.5, 0.9, 3.2, p.brazier, 2 * a.lit * (1 + calm * 0.05 * Math.sin(t * 6.1 + a.seed)), 0);
     }
     bodyN = 0;
     for (const a of scene.actors.values()) {
@@ -635,7 +635,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const fr = framesOf(a.kind);
     const w = a.wind ? 2 : 0;
     putSprite(g, fr[w]!, fr[w + 1]!);
-    if (!mirror && (a.kind as string) === 'monstrance' && a.lit > 0.02) fx(FX.pool, sp.x, y - 0.8, 0.7, 0.7, HOT, 0.45 * a.lit, 0, y);
+    if (!mirror && a.kind === 'monstrance' && a.lit > 0.02) fx(FX.pool, sp.x, y - 0.8, 0.7, 0.7, HOT, 0.45 * a.lit, 0, y);
   }
   const BLACK: RGB = [0, 0, 0];
   const STONE: RGB = [0.34, 0.33, 0.31];
@@ -653,6 +653,18 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const after = clamp01((now - p.moveAt - p.moveDur) / 200);
     const dead = p.deadAt > 0 || scene.state!.phase === 'dead' ? clamp01((now - p.deadAt) / 1300) : 0;
     const y = p.y + FOOT + 0.01;
+    // Each shade that was taken goes along as one shadow too many.
+    if (!mirror) for (let i = 0; i < s.shades; i++) {
+      const side = i ? -p.flip : p.flip;
+      freshSprite(p.x + 0.5 - side * 0.44, p.y + 0.84 + 0.02 * Math.sin(time * 1.3 + i * 2));
+      sp.flat = FLAT;
+      sp.flip = side;
+      sp.scale = 0.62;
+      sp.alpha = 0.9 * (1 - dead);
+      sp.rr = sp.rg = sp.rb = 0;
+      const shadow = prop('shade');
+      putSprite(g, shadow, shadow);
+    }
     freshSprite(p.x + 0.5 + p.lungeX * lunge + p.hurtX * knock, y + p.lungeY * lunge + p.hurtY * knock);
     sp.seed = BEARER_SEED;
     sp.flip = p.flip;
@@ -866,15 +878,22 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         sp.rr = sp.rg = sp.rb = 0;
         sp.glow = 0.8 + 0.5 * Math.sin(time * 1.5 + m.id);
         putSprite(g, prop('grave'), prop('grave'));
-      } else if ((m.kind as string) === 'shade') {
-        // It gives no light to anything else, but can be found from across a dark room.
+      } else if (m.kind === 'shade') {
+        // It gives no light to anything else, but can be found from across a dark room. Light sets it on fire.
         const q = 0.5 + 0.5 * Math.sin(time * 1.7 + m.id);
+        const burns = scene.litAt(m.x, m.y) > 0;
         under(FX.gloom, x, y, 0.95, 0.85, VIOLET, 0.75);
         freshSprite(x, y);
         sp.flat = FLAT;
         sp.rr = sp.rg = sp.rb = 0;
         sp.glow = 0.95 + 0.45 * q;
         sp.scale = 1.04 + 0.03 * q;
+        if (burns) {
+          const f = 0.8 + 0.2 * Math.sin(time * 13 + m.id) * Math.sin(time * 7.7);
+          sp.tr = 1; sp.tg = 0.42; sp.tb = 0.1; sp.ta = 0.55 * f;
+          sp.rr = 2.2 * f; sp.rg = 0.95 * f; sp.rb = 0.2 * f;
+          under(FX.pool, x, y, 0.8, 0.7, WARM, 0.5 * f);
+        }
         putSprite(g, prop('shade'), prop('shade'));
         under(FX.pool, x, y, 0.95, 0.8, VIOLET, 0.28 + 0.14 * q);
       } else {
@@ -954,10 +973,15 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         else if (hold && !a.held) fx(FX.eyeShut, x, top + bob, g1 * 1.2, g1 * 1.2, ICE, 1);
         else if (free) fx(FX.eyeOpen, x, top, g1 * 0.8, g1 * 0.8, REDUI, 0.6);
         else if (hold) fx(FX.eyeShut, x, top, g1 * 0.8, g1 * 0.8, ICE, 0.5);
-      } else if (a.data.loose && !a.wind && live) fx(FX.eyeOpen, x, top, g1 * 0.85, g1 * 0.85, LOOSE, 0.9);
-      else if (a.wind && !a.held && live) {
-        const k = g1 * 1.2 * (1 + 0.08 * Math.sin(time * 8));
-        fx(FX.warn, x, top, k, k, REDUI, 1);
+      } else if (live) {
+        const strikes = a.wind && !a.held;
+        // Awake and about to strike: both signs, as light will not stop this blow.
+        const by = a.data.loose && strikes ? g1 * 1.15 : 0;
+        if (a.data.loose) fx(FX.eyeOpen, x + by, top, g1, g1, LOOSE, 0.95);
+        if (strikes) {
+          const k = g1 * 1.2 * (1 + 0.08 * Math.sin(time * 8));
+          fx(FX.warn, x - by, top, k, k, REDUI, 1);
+        }
       }
     }
     if (pv && pv.damage > 0) {
@@ -1138,7 +1162,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.uniform1f(b.u('uDust'), 0.11);
     gl.uniform1f(b.u('uTide'), scene.inverted);
     gl.uniform3fv(b.u('uPit'), pal.pit as unknown as number[]);
-    gl.uniform3fv(b.u('uFog'), pal.fog as unknown as number[]);
+    for (let i = 0; i < 3; i++) fog[i] = lerp(pal.fog[i]!, HEAT[i]!, scene.heat);
+    gl.uniform3fv(b.u('uFog'), fog);
     gl.uniform3fv(b.u('uRim'), pal.rim as unknown as number[]);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1214,6 +1239,9 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     g.layers.marks.flush();
     gl.disable(gl.BLEND);
   }
+  /** What the dark round the board turns into as the bell of the last floors goes on. */
+  const HEAT: RGB = [0.42, 0.11, 0.065];
+  const fog = [0, 0, 0];
   const SLASH: RGB = [1.1, 0.85, 0.55];
 
   function clearFrames(): void { keyCache.clear(); creatureFrames.clear(); }

@@ -396,6 +396,41 @@ const tests = {
     assert(r.playing === 1 && r.hidden === 0 && r.asked === 0 && r.back === 1, 'the music timer does not follow the page');
   },
 
+  /** The bell of the last floors heats what lies round the board, and leaves the board itself alone. */
+  async heat() {
+    const { page } = await bench('still=1&s=undersun', { width: 900, height: 700 });
+    const r = await page.evaluate(() => {
+      const s = window.room('undersun', 'hooded', 11, 9);
+      s.floor.index = 11;
+      s.floor.boss = false;
+      s.player.shutterOpen = true;
+      s.enemies.push({ id: 1, kind: 'husk', x: 3, y: 3, hp: 1, maxHp: 1, dir: 1, data: { loose: 2 }, windup: null });
+      let t = 1e5;
+      const look = (gatherings) => { s.floor.gatherings = gatherings; window.settle(structuredClone(s)); for (let i = 0; i < 60; i++) window.r.frame(t += 100); return window.pixels(); };
+      const cold = look(0);
+      const hot = look(7);
+      const { width, height } = document.querySelector('canvas');
+      const a = window.r.tileToScreen({ x: 0, y: 0 });
+      const b = window.r.tileToScreen({ x: 11, y: 9 });
+      const k = width / innerWidth;
+      const sum = { board: [0, 0, 0], round: [0, 0, 0] };
+      for (let y = 0; y < height; y += 2) for (let x = 0; x < width; x += 2) {
+        // Read from the bottom up.
+        const py = height - 1 - y;
+        const near = x > (a.x + a.size) * k && x < (b.x - a.size) * k && py > (a.y + a.size) * k && py < (b.y - a.size) * k;
+        const to = near ? sum.board : sum.round;
+        const i = (y * width + x) * 4;
+        to[0]++;
+        for (let c = 0; c < 3; c++) { to[1] += cold[i + c] / 3; to[2] += Math.abs(hot[i + c] - cold[i + c]) / 3; }
+      }
+      return Object.fromEntries(Object.entries(sum).map(([where, [n, was, changed]]) => [where, { was: +(was / n).toFixed(2), changed: +(changed / n).toFixed(2) }]));
+    });
+    await page.close();
+    console.log(`    ${JSON.stringify(r)}`);
+    assert(r.board.changed < 1.5, 'the heat reaches the board');
+    assert(r.round.changed > 2, 'the heat cannot be seen');
+  },
+
   /** Texture reads per pixel of the lit board, the dearest shader, counted by the shader itself. */
   async cost() {
     for (const low of quick ? [''] : ['', '&low=1']) for (const st of quick ? ['cistern'] : ['cloister', 'cistern', 'undersun']) {
