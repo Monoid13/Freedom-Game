@@ -79,8 +79,8 @@ State: `shades`, `ending`, marks of kind `shade`.
 
 ## Vigils
 Eight rules against you, each added to those before: the bell 14 turns sooner; up to 2 more creatures awake on every floor; every blow 1 more heart;
-1 less heart, and neither ash nor boon mends; a wraith on every floor without a keeper; a boon only after every second floor; a boon only from a
-keeper; and at last the flame gutters as you walk, so the lantern holds nothing on a turn in which you step.
+1 less heart, and neither ash nor boon mends; a wraith on every floor without a keeper; a boon only from floors left before the 5th toll
+(keepers always leave theirs); the bell calls two creatures at a time; and at last the flame gutters as you walk, so the lantern holds nothing on a turn in which you step.
 At every depth and vigil at least half of the creatures on a floor can be held by light.
 
 ## The Stations

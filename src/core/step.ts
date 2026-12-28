@@ -384,7 +384,7 @@ function baskInFire(c: Ctx, snap: Uint8Array): void {
   }
 }
 
-/** The bell calls a creature, except where a keeper stands. A late toll also wakes everything: light holds nothing for one turn. */
+/** The bell calls a creature, or two from vigil 7 on, except where a keeper stands. A late toll also wakes everything: light holds nothing for one turn. */
 function gather(c: Ctx): void {
   const { s } = c, f = s.floor, count = ++f.gatherings;
   c.ev.push({ type: 'gathering' });
@@ -392,8 +392,9 @@ function gather(c: Ctx): void {
   if (f.boss || count >= K.GATHER_BITE) {
     for (const e of s.enemies) if (!e.data.loose) { e.data.loose = 1; c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) }); }
   }
-  const spots = f.boss ? [] : gatherSpots(s, c.bits).slice(0, 4);
-  if (spots.length && s.enemies.length < K.GATHER_CROWD && s.enemies.filter((e) => e.data.called).length < K.CALLED) {
+  for (let called = 0; called < (s.vigil >= 7 ? 2 : 1); called++) {
+    const spots = f.boss ? [] : gatherSpots(s, c.bits).slice(0, 4);
+    if (!spots.length || s.enemies.length >= K.GATHER_CROWD || s.enemies.filter((e) => e.data.called).length >= K.CALLED) break;
     const roll = hash(`${s.rng}/${count}`);
     s.rng = roll;
     raise(c, count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!).data.called = 1;
@@ -421,7 +422,7 @@ function descend(c: Ctx, to: Vec): void {
     if (s.floor.index >= TUTORIAL.length) setPhase(c, 'won'); else enterFloor(c, s.floor.index + 1, null);
     return;
   }
-  if (s.vigil >= 7 ? !s.floor.boss : s.vigil >= 6 && s.floor.index % 2) { goOn(c); return; }
+  if (s.vigil >= 6 && !s.floor.boss && s.floor.gatherings >= K.ALTAR_COLD) { goOn(c); return; }
   s.offers = boonOffers(s);
   setPhase(c, 'boon');
 }
