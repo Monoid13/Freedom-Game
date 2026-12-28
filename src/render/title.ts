@@ -3,12 +3,13 @@ import type { EnemyKind } from '../core/index';
 import { paintCreature } from './art/atlas';
 import { DEPTHS, HERO, HORIZON, SPAN, WINDOW, paintArcade, paintHero, paintNave, paintRose } from './art/title';
 import { clamp01, inOut } from './easing';
-import { type GL, type Program, QuadBatch, getContext, program, texture, uploadCanvas } from './gl';
+import { type GL, type Program, QuadBatch, coverage, getContext, program, texture, uploadCanvas } from './gl';
 import { NO_INSETS, computeLayout } from './layout';
+import { Pace, SLOWEST, fadeIn } from './pace';
 import { Particles } from './particles';
 import { Post } from './post';
 import { sheetScale } from './renderer';
-import { FX, FX_FS, FX_LAYOUT, FX_STRIDE, FX_VS } from './shaders';
+import { FX, FX_SOFT_FS, FX_LAYOUT, FX_STRIDE, FX_VS } from './shaders';
 import { paintAhead } from './sheet';
 import type { Quality, TitleScene } from './types';
 
@@ -104,19 +105,25 @@ const STATUES: readonly Statue[] = [
   { kind: 'sexton', x: 1.02, d: 1.62, flip: false, pose: 'idle', scale: 1 },
   { kind: 'wraith', x: -0.98, d: 1.55, flip: false, pose: 'windup', scale: 1.05 },
 ];
+/** Grid on which arcades are cut to what can be seen of them. */
+const COLS = 50;
+const ROWS = 28;
 const TILE = 0.42;
 const FLOOR = 0.46;
 /** Milliseconds a frame for painting: the scene's own art first, then the game's. */
-const JOB_MS = 6;
+const JOB_MS = 10;
 const AHEAD_MS = 3;
 /** Height that stays put when the view zooms. */
 const ANCHOR = 0.62;
+
+/** The parts of an arcade that can be seen, as triangles over the unit square. */
+interface Mesh { vao: WebGLVertexArrayObject; buf: WebGLBuffer; n: number }
 
 interface Fig { a: WebGLTexture | null; b: WebGLTexture | null; e: WebGLTexture | null; w: number; foot: number }
 interface Gpu {
   layer: Program; fx: Program; post: Post;
   tri: WebGLVertexArrayObject; buf: WebGLBuffer; batch: QuadBatch;
-  arcades: WebGLTexture[]; nave: WebGLTexture | null; rose: WebGLTexture | null; hero: Fig | null; figs: Fig[];
+  arcades: { tex: WebGLTexture; mesh: Mesh }[]; nave: WebGLTexture | null; rose: WebGLTexture | null; hero: Fig | null; figs: Fig[];
   /** Painting still to be done, last first. */
   jobs: (() => void)[];
 }
@@ -134,6 +141,9 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
   let time = opts.from ?? 0;
   let disposed = false;
   const view = new Float32Array(4);
+  let pace = new Pace();
+  /** Milliseconds since the first picture, by the clock on the wall. */
+  let age = -1;
 
   function upload(c: HTMLCanvasElement, keep = false): WebGLTexture {
     const t = texture(gl, gl.LINEAR_MIPMAP_LINEAR);
@@ -155,9 +165,36 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
     const g: Gpu = {
-      layer: program(gl, LAYER_VS, LAYER_FS), fx: program(gl, FX_VS, FX_FS), post: new Post(gl, low), tri, buf,
+      layer: program(gl, LAYER_VS, LAYER_FS), fx: program(gl, FX_VS, FX_SOFT_FS), post: new Post(gl, low), tri, buf,
       batch: new QuadBatch(gl, FX_STRIDE, FX_LAYOUT, 400),
       arcades: [], nave: null, rose: null, hero: null, figs: [], jobs: [],
+    };
+    // Most of an arcade is open, or stands behind a nearer one. Only the rest is worth its light.
+    const covers: Uint8Array[] = [];
+    const cut = (c: HTMLCanvasElement): Mesh => {
+      const { some, all } = coverage(c, COLS, ROWS);
+      const hidden = (x: number, y: number): boolean => covers.some((m) => {
+        // The layers slide past each other by less than one cell.
+        for (let k = Math.max(0, x - 1); k <= Math.min(COLS - 1, x + 1); k++) if (!m[y * COLS + k]) return false;
+        return true;
+      });
+      const v: number[] = [];
+      for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+        const from = x;
+        while (x < COLS && some[y * COLS + x] && !hidden(x, y)) x++;
+        if (x === from) continue;
+        const [a, b, t, u] = [from / COLS, x / COLS, y / ROWS, (y + 1) / ROWS];
+        v.push(a, t, b, t, a, u, a, u, b, t, b, u);
+      }
+      covers.push(all);
+      const m = { vao: gl.createVertexArray()!, buf: gl.createBuffer()!, n: v.length / 2 };
+      gl.bindVertexArray(m.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
+      return m;
     };
     // Painting and uploading are separate jobs: both are slow for large pictures.
     const picture = (paint: () => HTMLCanvasElement, done: (t: WebGLTexture) => void): (() => void)[] => {
@@ -172,7 +209,11 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
         g.hero = { w: HERO.units / 100, foot: HERO.foot / 100, a: null, b: null, e: null };
         g.jobs.push(() => { g.hero!.e = upload(h.emissive); }, () => { g.hero!.a = g.hero!.b = upload(h.albedo); });
       },
-      ...DEPTHS.flatMap((d, i) => picture(() => paintArcade(px, d, 31 + i * 7), (t) => { g.arcades[i] = t; })),
+      ...DEPTHS.flatMap((d, i) => {
+        let c: HTMLCanvasElement;
+        let mesh: Mesh;
+        return [() => { c = paintArcade(px, d, 31 + i * 7); }, () => { mesh = cut(c); }, () => { g.arcades[i] = { tex: upload(c), mesh }; }];
+      }),
       ...STATUES.flatMap((s, i) => {
         let f: ReturnType<typeof paintCreature>;
         return [
@@ -187,8 +228,9 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
         ];
       }),
       () => targets(g),
+      // The driver compiles while we paint. Asking for the result any earlier would only be waiting.
+      ...[g.layer, g.fx, ...g.post.programs].map((p) => () => p.finish()),
     );
-    for (const p of [g.layer, g.fx, ...g.post.programs]) p.finish();
     g.jobs.reverse();
     return g;
   }
@@ -196,9 +238,11 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
   function targets(g: Gpu): void {
     if (!dirty) return;
     dirty = false;
-    const k = low ? 0.7 : Math.min(1, 1.5 / css.dpr);
-    canvas.width = Math.max(1, Math.round(css.w * css.dpr));
-    canvas.height = Math.max(1, Math.round(css.h * css.dpr));
+    const k = (low ? 0.7 : Math.min(1, 1.5 / css.dpr)) * pace.scale;
+    const w = Math.max(1, Math.round(css.w * css.dpr));
+    const h = Math.max(1, Math.round(css.h * css.dpr));
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     g.post.resize(canvas.width * k, canvas.height * k);
   }
 
@@ -254,17 +298,21 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     gl.uniform1f(L.u('uTime'), time);
     gl.uniform4f(L.u('uLamp'), lx, ly, hd, flick);
     gl.uniform3f(L.u('uRose'), WINDOW.x, WINDOW.y, WINDOW.r);
-    const plane = (kind: number, tex: WebGLTexture | null, d: number): void => {
+    const plane = (kind: number, tex: WebGLTexture | null, d: number, mesh?: Mesh): void => {
       gl.uniform1i(L.u('uKind'), kind);
       gl.uniform1f(L.u('uDepth'), d);
       gl.uniform4f(L.u('uRect'), -SPAN.x, SPAN.y, SPAN.w, SPAN.h);
       setView(L, d);
       post.bind(0, tex);
-      quad(g);
+      if (!mesh) { quad(g); return; }
+      gl.bindVertexArray(mesh.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.n);
+      gl.bindVertexArray(null);
     };
-    plane(1, g.nave, 3);
+    // On from the start, though the nave is solid: some drivers compile a shader anew for each way of blending.
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    plane(1, g.nave, 3);
     const R = WINDOW.r * 1.15;
     gl.uniform1i(L.u('uKind'), 2);
     gl.uniform4f(L.u('uRect'), WINDOW.x - R, WINDOW.y - R, R * 2, R * 2);
@@ -309,7 +357,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
         figure(g.figs[k]!, x, s.d, (TILE * s.scale) / s.d, s.flip, st, 1.5 * blink, 1 + (1 - st) * 0.012 * Math.sin(time * 2 + k) * calm);
       }
       if (!heroDone && near < hd) heroNow();
-      if (i >= 0) plane(0, g.arcades[i]!, near);
+      if (i >= 0) plane(0, g.arcades[i]!.tex, near, g.arcades[i]!.mesh);
     }
     gl.uniform1i(L.u('uKind'), 4);
     gl.uniform4f(L.u('uRect'), -SPAN.x * 1.3, -0.1, SPAN.w * 1.3, 1.25);
@@ -329,21 +377,22 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
     if (Math.random() < dt * 9 * calm) motes.emit((Math.random() - 0.5) * (aspect / zoom) - pan, Math.random(), { count: 1, life: 6, size: 0.0022, speed: 0.012, drag: 0, color: [0.32, 0.4, 0.62], alpha: 0.8 });
 
     post.finish({
-      bloom: 0.4, knee: 0.7, grain: 0.035, vignette: 0.5, fade: inOut(clamp01(time / 1.2)), time: opts.reducedMotion ? 0 : time,
+      bloom: 0.4, knee: 0.7, grain: 0.035, vignette: 0.5, fade: fadeIn(age, 900), time: opts.reducedMotion ? 0 : time,
       shadow: [0.012, 0.012, 0.036], light: [1.03, 1, 0.95],
     }, () => quad(g));
   }
   const order = STATUES.map((_, i) => i).sort((a, b) => STATUES[b]!.d - STATUES[a]!.d);
 
   const lost = (e: Event): void => { e.preventDefault(); gpu = null; };
-  const restored = (): void => { if (!disposed) { gpu = build(); dirty = true; } };
+  const restored = (): void => { if (!disposed) { gpu = build(); pace = new Pace(); dirty = true; } };
   canvas.addEventListener('webglcontextlost', lost);
   canvas.addEventListener('webglcontextrestored', restored);
   gpu = build();
 
   return {
     frame(timeMs) {
-      const dt = last < 0 ? 0.016 : Math.min(0.1, Math.max(0, (timeMs - last) / 1000));
+      const gap = last < 0 ? 16 : Math.max(0, timeMs - last);
+      const dt = Math.min(0.1, gap / 1000);
       last = timeMs;
       if (disposed || !gpu || gl.isContextLost()) return;
       if (gpu.jobs.length) {
@@ -352,6 +401,8 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
         do gpu.jobs.pop()!(); while (gpu.jobs.length && performance.now() < until);
         return;
       }
+      if (age < 0) age = (opts.from ?? 0) * 1000;
+      else { age += Math.min(SLOWEST, gap); if (pace.tell(gap)) dirty = true; }
       time += dt;
       motes.update(dt);
       targets(gpu);
@@ -371,7 +422,8 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       gpu = null;
       g.post.dispose();
       for (const p of [g.layer, g.fx]) gl.deleteProgram(p.id);
-      for (const t of [...g.arcades, g.nave, g.rose, ...[g.hero, ...g.figs].flatMap((q) => (q ? [q.a, q.b, q.e] : []))]) gl.deleteTexture(t);
+      for (const { tex, mesh } of g.arcades) { gl.deleteTexture(tex); gl.deleteVertexArray(mesh.vao); gl.deleteBuffer(mesh.buf); }
+      for (const t of [g.nave, g.rose, ...[g.hero, ...g.figs].flatMap((q) => (q ? [q.a, q.b, q.e] : []))]) gl.deleteTexture(t);
       g.batch.dispose();
       gl.deleteVertexArray(g.tri);
       gl.deleteBuffer(g.buf);
