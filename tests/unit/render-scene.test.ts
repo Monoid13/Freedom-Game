@@ -7,7 +7,8 @@ import { Curtain, type GL, program } from '../../src/render/gl';
 import { seedOf } from '../../src/render/noise';
 import { Rest } from '../../src/render/pace';
 import { Scene } from '../../src/render/scene';
-import { heatOf } from '../../src/render/timeline';
+import { REACH } from '../../src/render/easing';
+import { heatOf, IMPACT } from '../../src/render/timeline';
 import { Sheet } from '../../src/render/sheet';
 
 const painted = vi.hoisted(() => [] as string[]);
@@ -147,6 +148,31 @@ describe('scene', () => {
     expect([...seen]).toEqual([1]);
   });
 
+  it('has the bearer leaning in and the blade drawn when a blow lands, however long a frame takes', () => {
+    for (const frame of [4, 16.7, 33.3]) {
+      const before = run();
+      const { x, y } = before.player;
+      before.enemies = [foe(1, 'brute', x + 1, y)];
+      const after = structuredClone(before);
+      after.enemies[0]!.hp = 2;
+      const scene = new Scene(50);
+      scene.reset(before);
+      scene.update(16);
+      const at = { x: x + 1, y };
+      const begun = scene.now;
+      scene.apply(after, [{ type: 'strike', target: 1, at }, { type: 'enemyHurt', id: 1, hp: 2, at }]);
+      const foeNow = scene.actors.get(1)!;
+      while (foeNow.hitAt < begun) scene.update(frame);
+      expect(scene.lungeOf(scene.player.lungeAt, IMPACT / REACH), `${frame} ms`).toBeGreaterThan(0.95);
+      expect(scene.now - scene.slashAt, `${frame} ms`).toBeGreaterThan(40);
+      expect(scene.now - scene.slashAt, `${frame} ms`).toBeLessThan(100);
+      // The picture stops for the blow, sound does not: a moment later both are at the same place.
+      let real = scene.now - begun;
+      while (real < 300) { scene.update(frame); real += frame; }
+      expect(Math.abs(scene.now - begun - real), `${frame} ms`).toBeLessThan(1);
+    }
+  });
+
   it('gives every part of the descent its own seed', () => {
     expect(new Set(['cloister', 'cistern', 'undersun'].map(seedOf)).size).toBe(3);
   });
@@ -166,6 +192,37 @@ describe('what only some rule sets know', () => {
       expect(emit.mock.calls.some(([x, y]) => Math.hypot(x - 4.5, y - 4.5) < 1), name).toBe(true);
       expect(collect([ev], s).map((h) => h.id), name).toEqual([sound]);
     }
+  });
+
+  it('gives the late floors voices of their own', () => {
+    const s = run();
+    const ids = (events: GameEvent[], lampWas?: number): string[] => collect(events, s, -1, lampWas).map((h) => h.id);
+    s.enemies = [foe(1, 'monstrance' as EnemyKind, 2, 2), foe(2, 'husk', 5, 5)];
+    expect(ids([{ type: 'enemyFrozen', id: 1 }])).toEqual(['shine']);
+    expect(ids([{ type: 'enemyFrozen', id: 2 }])).toEqual(['freeze']);
+
+    const at = { x: 4, y: 4 };
+    const lit: GameEvent = { type: 'lightAdded', at, radius: 1 };
+    expect(ids([lit])).toEqual(['flare']);
+    s.floor.lights = [{ id: 7, ...at, kind: 'candle', radius: 1, ttl: 8 }];
+    expect(ids([lit])).toEqual(['candle']);
+    expect(ids([death(3, 'husk', 4, 4), lit])).toEqual(['dissolve', 'pyre']);
+    expect(ids([death(3, 'husk', 1, 1), lit])).toEqual(['dissolve', 'candle']);
+
+    expect(ids([{ type: 'playerHeal', amount: 1, hp: 3 }])).toEqual(['heal']);
+    expect(ids([{ type: 'ash', delta: -4 }, { type: 'playerHeal', amount: 1, hp: 3 }])).toEqual(['mend']);
+  });
+
+  it('lets the turning lamp be heard only when it turns', () => {
+    const s = run();
+    const heard = (lampWas: number, events: GameEvent[] = []): boolean => collect(events, s, -1, lampWas).some((h) => h.id === 'lamp');
+    expect(heard(0)).toBe(false);
+    s.floor.lamp = { x: 5, y: 5 };
+    const now = lampDir(s.floor);
+    expect(heard(now)).toBe(false);
+    expect(heard(-1)).toBe(false);
+    expect(heard((now + 3) % 4)).toBe(true);
+    expect(heard((now + 3) % 4, [{ type: 'floorEnter', index: 5, stratum: 'cistern', boss: false }])).toBe(false);
   });
 
   it('gives the reliquary and the mirror a step of their own', () => {

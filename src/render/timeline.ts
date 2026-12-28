@@ -30,6 +30,10 @@ export const tilesBetween = (a: Vec, b: Vec): number => Math.abs(a.x - b.x) + Ma
 /** Shoved creatures slide until something stops them. Long slides run faster, so that every one fits the turn. */
 export const slideMs = (tiles: number): number => (tiles ? Math.min(230, 90 + (tiles - 1) * 26) : 55);
 const SHOVE_AT = 20;
+/** How far into the bearer's push the stone gives way. */
+export const SHOVE_LEAD = 45;
+/** The light has moved by now, and stone answers it. */
+const LIGHT_LANDS = 40;
 
 /**
  * Lay a turn's events out in time. The player's deed leads, creatures answer together,
@@ -75,7 +79,7 @@ export function schedule(events: readonly GameEvent[]): Cue[] {
         enemyStart = Math.max(enemyStart, effect - 50);
         break;
       case 'enemyFrozen': case 'enemyFreed':
-        put(enemies ? 230 : 70, 200, ev);
+        put(enemies ? 230 : LIGHT_LANDS, 200, ev);
         break;
       case 'enemyMove': {
         const t = actor(ev.id);

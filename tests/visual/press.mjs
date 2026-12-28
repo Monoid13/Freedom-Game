@@ -95,6 +95,8 @@ try {
   }
   const end = await replay(browser, url, { seed: won.seed, acts: won.acts, view: VIEW, settings });
   await end.until("window.__vesper.screen === 'summary' && window.__vesper.ready");
+  // The story and the picture. What was counted and won on the way is for whoever played.
+  await end.page.addStyleTag({ content: '.summary .sheet-body > :not(.ending) { display: none !important; }' });
   await end.wait(9000);
   await jpeg(end, '5-ending');
   await end.close();
