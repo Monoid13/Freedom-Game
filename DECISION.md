@@ -193,3 +193,10 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-28 | Worker B | The lessons' red carpet read as a danger mark, and ten other rooms had cloth or trim near that red | New colours, and a test that keeps floor colours 25 degrees of hue away from the marks. In simulated protanopia and deuteranopia the marks still stand out by frame, claws and brightness | Colour alone must not carry a warning, but it must not lie either |
 | 2026-12-28 | Worker B | Pictures of all creatures in three conditions at 390x844 and 1366x768. Weakest: a resting moth had the red edge of a waking one, a flying moth looked like harmless stone, a striker looked like its neighbours | Red edges only on what can act; strikers burn orange under a larger sign that no longer covers the moth and the eclipse | One sign, one meaning |
 | 2026-12-28 | Worker B | Woken stone sounded like stone leaving the light, the last turns before the Gathering had no sound, and a deadly forecast shared the sound of a refusal | `crack`; one, two, then three strokes of a small bell in the last three turns; `ui('doom')`, two heartbeats, for the app to call | Three warnings that ask for three different answers |
+
+## Lead: a picture lost while it is being made
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Lead | The random-input test lost the context before the first picture was finished; the curtain then asked the new context about a fence of the old one | On restore the curtain forgets its fence and asks for a new picture (unit test) | The canvas could have stayed hidden or shown nothing |
+| 2026-12-28 | Lead | The same test asked for the context back after 60 ms, whether or not the game had been told of the loss | It now waits for the game to be told and to ask for it | A browser refuses anything else, on a slow machine at random |

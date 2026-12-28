@@ -331,7 +331,7 @@ export function buildEnding(canvas: HTMLCanvasElement, kind: EndingKind, opts: {
   }
 
   const lost = (e: Event): void => { e.preventDefault(); gpu = null; };
-  const restored = (): void => { if (!disposed) { gpu = build(); pace = new Pace(); dirty = true; } };
+  const restored = (): void => { if (!disposed) { gpu = build(); curtain.restored(); pace = new Pace(); dirty = true; } };
   canvas.addEventListener('webglcontextlost', lost);
   canvas.addEventListener('webglcontextrestored', restored);
   gpu = build();

@@ -128,6 +128,9 @@ export class Curtain {
     return true;
   }
 
+  /** The context was lost and is back. What was asked of the old one will never be answered. */
+  restored(): void { if (this.down) this.idle = null; }
+
   /** After each picture. */
   drawn(): void { this.idle ??= fence(this.gl); }
 }
