@@ -1,5 +1,5 @@
 import type { Brazier, Enemy, EnemyKind, Floor, GameState, LanternId, LightSource, Offer, Pickup, Stratum, Tile, Vec } from './types.ts';
-import { ASH, BRAZIERS, BUDGET, CAST, CROWD, GATHER_FIRST, HP, SPAWN } from './config.ts';
+import { ASH, AWAKE, BRAZIERS, BUDGET, CAST, CROWD, GATHER_FIRST, HP, SPAWN } from './config.ts';
 import { BOSS_TEMPLATES, TEMPLATES, type Template } from './templates.ts';
 import { chance, int, pick, shuffle, stream, weighted, type Rng } from './rng.ts';
 import { dirTo, distSq, DX, DY, manhattan, onRim, same } from './grid.ts';
@@ -176,7 +176,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   // Few bodies, well spent: the fewer places are left for the budget, the costlier the creatures that may fill them.
   while (budget >= 1 && cast.length < CAST) {
     const each = budget / (CAST - cast.length);
-    const open = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 8 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : k.kind === 'brute' ? (index < 5 ? 1 : 2) : 3));
+    const open = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 8 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : k.kind === 'brute' ? (index < 9 ? 1 : 2) : 3));
     const worthy = open.filter((k) => k.cost >= each - 0.75), kinds = worthy.length ? worthy : open;
     if (!kinds.length) break;
     const k = weighted(ro, kinds.map((x) => [x, x.weight] as const));
@@ -214,6 +214,10 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
     }
     place(vigil >= 8 && kind === 'husk' ? 'lurcher' : kind, best);
   }
+
+  // Some have stood in the light too long before you came. Those light never holds.
+  const light = shuffle(stream(seed, 'awake', index), enemies.filter((e) => e.kind === 'husk' || e.kind === 'lurcher' || e.kind === 'cantor' || e.kind === 'wraith'));
+  for (const e of light.slice(0, AWAKE[index])) e.data.loose = 2;
 
   // Things worth walking for.
   const ri = stream(seed, 'items', index);
