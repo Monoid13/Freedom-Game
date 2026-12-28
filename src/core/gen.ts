@@ -196,10 +196,10 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   cast.splice(Math.max(0, CROWD - extras.length));
   cast.push(...extras);
   const rp = stream(seed, 'place', index), inFile = new Map<Enemy, boolean>();
-  // In the deep every second husk has learnt to hurry; from the third vigil on, every one everywhere has.
+  // Below the cloister every second husk has learnt to hurry; from the sixth vigil on, every one everywhere has.
   let husks = 0;
   for (const drawn of cast) {
-    const kind = drawn === 'husk' && (vigil >= 3 || (index > 8 && husks++ % 2 === 0)) ? 'lurcher' : drawn;
+    const kind = drawn === 'husk' && (vigil >= 6 || (index > 4 && husks++ % 2 === 0)) ? 'lurcher' : drawn;
     let spots = free(5);
     if (kind === 'cantor') { const off = spots.filter((v) => v.x !== start.x && v.y !== start.y); if (off.length) spots = off; }
     // From the second stratum on, the slow and the far-reaching keep watch over the braziers.
@@ -229,10 +229,12 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   }
 
   // Some have stood in the light too long before you came. Those light never holds.
-  const light = shuffle(stream(seed, 'awake', index), enemies.filter((e) => e.kind === 'husk' || e.kind === 'lurcher' || e.kind === 'cantor' || e.kind === 'wraith'));
+  const light = shuffle(stream(seed, 'awake', index), enemies.filter((e) => e.kind === 'husk' || e.kind === 'lurcher' || e.kind === 'cantor' || e.kind === 'wraith' || e.kind === 'echo'));
   // Whoever is awake starts well away: the first choices on a floor are the player's.
   light.sort((a, b) => Math.min(9, manhattan(b, start)) - Math.min(9, manhattan(a, start)));
-  for (const e of light.slice(0, AWAKE[index]! + (vigil >= 2 ? 4 : 0) + (vigil >= 8 ? 3 : 0))) e.data.loose = 2;
+  // Never more than half of all that live here: the rest obeys the one rule.
+  const eyes = Math.min(AWAKE[index]! + (vigil >= 2 ? 2 : 0), Math.floor(enemies.length / 2));
+  for (const e of light.slice(0, eyes)) e.data.loose = 2;
 
   // Things worth walking for.
   const ri = stream(seed, 'items', index);

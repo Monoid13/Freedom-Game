@@ -187,7 +187,7 @@ export function act(c: Ctx, e: Enemy): void {
       if (e.data.rest) { e.data.rest = 0; return; }
       if (!beside(e, p) && !(stepToward(c, e, [p]) && beside(e, p))) return;
       e.dir = dirTo(e, p);
-      windUp(c, e, arc(s.floor, e), 2);
+      windUp(c, e, arc(s.floor, e), 1);
       return;
     case 'eclipse':
       if (melee(c, e)) return;
@@ -271,7 +271,7 @@ function sexton(c: Ctx, e: Enemy): void {
     e.data.toll = 0;
     e.data.wait = 5;
     const graves = darkGraves(c).sort((a, b) => manhattan(a, p) - manhattan(b, p));
-    for (const g of graves.slice(0, roused ? 2 : 1)) raise(c, e.hp <= 2 || s.vigil >= 4 ? 'lurcher' : 'husk', g);
+    for (const g of graves.slice(0, roused ? 2 : 1)) raise(c, e.hp <= 2 || s.vigil >= 7 ? 'lurcher' : 'husk', g);
     special(c, e, 'raise');
     return;
   }
@@ -302,7 +302,7 @@ function sun(c: Ctx, e: Enemy): void {
   e.data.count = (e.data.count ?? 0) + 1;
   if (e.data.count % 4 === 0 && s.enemies.length < 5) {
     const graves = darkGraves(c).sort((a, b) => manhattan(a, p) - manhattan(b, p)).slice(0, 2);
-    if (graves.length) { for (const g of graves) raise(c, s.vigil >= 4 ? 'lurcher' : 'husk', g); special(c, e, 'raise'); return; }
+    if (graves.length) { for (const g of graves) raise(c, s.vigil >= 7 ? 'lurcher' : 'husk', g); special(c, e, 'raise'); return; }
   }
   windUp(c, e, rays(s, e), 2);
 }

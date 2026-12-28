@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { computeLight, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, toolTargets, VIGILS, type GameState } from '../../src/core/index';
+import { computeLight, creatureStates, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, toolTargets, VIGILS, type Action, type GameState } from '../../src/core/index';
 import { CROWD, KILL_OIL, MAX_TOOLS } from '../../src/core/config';
 import { boonOffers, shrineOffers, giveTool, pathOffers, takeOffer } from '../../src/core/offers';
 import { heal } from '../../src/core/engine';
@@ -272,21 +272,27 @@ describe('omens and vigils', () => {
     expect(VIGILS).toHaveLength(9);
     const run = (vigil: number): GameState => newRun({ seed: 'v', lantern: 'hooded', vigil }).state;
     expect(run(1).floor.gatherIn).toBe(run(0).floor.gatherIn - 14);
-    const awake = (vigil: number): number => floor(null, vigil, 9).enemies.filter((e) => e.data.loose === 2).length;
+    const awake = (vigil: number): number => floor(null, vigil, 7).enemies.filter((e) => e.data.loose === 2).length;
     expect(awake(2)).toBeGreaterThan(awake(1));
-    const kinds = (vigil: number, kind: string, index = 6): number => floor(null, vigil, index).enemies.filter((e) => e.kind === kind).length;
-    expect(kinds(2, 'husk')).toBeGreaterThan(0);
-    expect(kinds(3, 'husk')).toBe(0);
-    expect(run(7).player.maxHp).toBe(run(6).player.maxHp - 1);
-    const mends = (vigil: number): boolean => shrineOffers(run(vigil)).some((o) => o.type === 'heal');
-    expect([mends(6), mends(7)]).toEqual([true, false]);
     const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
-    expect([struck(5), struck(6)]).toEqual([1, 2]);
-    const keeper = (vigil: number): number => { const s = scene('#######\n#.@X..#\n#######', { open: false, vigil, boss: true, hp: 9 }); s.enemies[0]!.hp = 3; let t = s; for (let i = 0; i < 4 && t.player.hp === 9; i++) t = play(t, wait).s; return 9 - t.player.hp; };
-    expect([keeper(3), keeper(4)]).toEqual([1, 2]);
-    expect([kinds(4, 'wraith', 3), kinds(5, 'wraith', 3), kinds(5, 'wraith', 4)]).toEqual([0, 1, 0]);
-    const eyes = (vigil: number): number => floor(null, vigil, 3).enemies.filter((e) => e.data.loose === 2).length;
-    expect(eyes(8)).toBeGreaterThan(eyes(7));
+    expect([struck(2), struck(3)]).toEqual([1, 2]);
+    expect(run(4).player.maxHp).toBe(run(3).player.maxHp - 1);
+    const mends = (vigil: number): boolean => shrineOffers(run(vigil)).some((o) => o.type === 'heal');
+    expect([mends(3), mends(4)]).toEqual([true, false]);
+    const kinds = (vigil: number, kind: string, index = 3): number => floor(null, vigil, index).enemies.filter((e) => e.kind === kind).length;
+    expect([kinds(4, 'wraith'), kinds(5, 'wraith'), kinds(5, 'wraith', 4)]).toEqual([0, 1, 0]);
+    expect(kinds(5, 'husk')).toBeGreaterThan(0);
+    expect(kinds(6, 'husk')).toBe(0);
+    const keeper = (vigil: number): boolean => { const s = play(scene('########\n#@...X.#\n########', { vigil, boss: true, index: 4 }), wait).s; return creatureStates(s)[s.enemies[0]!.id]!.held; };
+    expect([keeper(6), keeper(7)]).toEqual([true, false]);
+    const crept = (vigil: number, a: Action): number => play(scene('#########\n#@...r..#\n#########', { vigil }), a).s.enemies[0]!.x;
+    expect([crept(7, move(E)), crept(8, move(E)), crept(8, wait)]).toEqual([5, 4, 5]);
+  });
+  test('at least half of what lives on a floor can be held by light, at every depth and vigil', () => {
+    for (let k = 0; k < 6; k++) for (let index = 1; index < 12; index++) if (index % 4) for (const vigil of [0, 2, 8]) {
+      const { enemies } = makeFloor({ seed: `half${k}`, index, omen: null, vigil, lantern: 'hooded', relics: [], locked: [], nextId: 1 });
+      expect(2 * enemies.filter((e) => e.data.loose).length).toBeLessThanOrEqual(enemies.length);
+    }
   });
   test('one boon after each floor, and nothing for sale there', () => {
     const s = scene('####\n#@E#\n####', { ash: 50 });

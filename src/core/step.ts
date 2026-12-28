@@ -17,7 +17,7 @@ interface Turn { state: GameState; events: GameEvent[]; ok: boolean; verb: Verb;
 
 export function newRun(o: NewRunOptions): StepResult {
   const vigil = Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
-  const maxOil = K.LANTERN_OIL[o.lantern], hp = K.START_HP[o.lantern] - (vigil >= 7 ? 1 : 0);
+  const maxOil = K.LANTERN_OIL[o.lantern], hp = K.START_HP[o.lantern] - (vigil >= 4 ? 1 : 0);
   const c: Ctx = {
     ev: [], bits: new Uint8Array(0),
     s: {
@@ -251,6 +251,8 @@ export function runTurn(s0: GameState, a: Action): Turn {
 
   // The snapshot. Nothing creatures do changes it, or who it holds.
   const snap = lightBits(s, echo);
+  // On the longest night the flame gutters as you walk: only a lantern that stands still holds anything.
+  if (s.vigil >= 8 && c.stride !== undefined) for (let i = 0; i < snap.length; i++) snap[i]! &= ~LANTERN;
   c.bits = snap;
   const held: number[] = [], freed: number[] = [];
   for (const e of s.enemies) (isHeldIn(s, snap, e) ? held : freed).push(e.id);
@@ -321,9 +323,9 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (!has(s, 'blind_saint') && (!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
-  const saints = s.enemies.filter((e) => e.kind === 'saintA' || e.kind === 'saintB');
-  for (const e of s.enemies) if (e.data.loose === 1) e.data.loose = 0; else if (saints.length === 1 && e === saints[0] && isStoneIn(s, snap, e)) {
-    // No light holds the last saint two turns running.
+  // No light holds the last saint two turns running; from the seventh vigil on, no keeper.
+  const keepers = s.enemies.filter((e) => isBoss(e.kind)), restless = s.vigil >= 7 || (keepers.length === 1 && keepers[0]!.kind !== 'sexton' && keepers[0]!.kind !== 'drownedSun');
+  for (const e of s.enemies) if (e.data.loose === 1) e.data.loose = 0; else if (restless && isBoss(e.kind) && isStoneIn(s, snap, e)) {
     e.data.loose = 1;
     c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) });
   }

@@ -9,7 +9,7 @@ export const ENEMIES: Record<EnemyKind, EnemyInfo> = {
   lurcher: enemy('lurcher', 'Lurcher', 'Moves two tiles at a time and goes around the light. Strikes for 1.'),
   moth: enemy('moth', 'Lamp Moth', 'Moves only in light; in the dark it rests and can be killed. Its touch drains 6 oil, or 1 heart if you have none. Flies over pits and casts no shadow.', true, false),
   cantor: enemy('cantor', 'Cantor', 'Lines up from afar, then sings along the whole line for 1. The first creature or wall in the way stops the song.'),
-  brute: enemy('brute', 'Bellringer', 'Cannot be shoved. Swings across the three tiles in front of it for 2, then needs a turn to lift the bell again.', false),
+  brute: enemy('brute', 'Bellringer', 'Cannot be shoved. Swings across the three tiles in front of it for 1, then needs a turn to lift the bell again.', false),
   eclipse: enemy('eclipse', 'Eclipse', 'No light but a flare survives near it. Moves every other turn. Strikes for 1.'),
   snuffer: enemy('snuffer', 'Snuffer', 'Ignores you and puts out lit braziers. Brazier light does not hold it; your lantern does.'),
   wraith: enemy('wraith', 'Wraith', 'Walks through walls, pillars and glass. Pits do not hold it. Strikes for 2.'),
@@ -107,13 +107,13 @@ export const FLOOR_RULES: Record<FloorRule, { name: string; text: string }> = {
 export const VIGILS: VigilInfo[] = [
   { name: 'Vespers', text: 'The descent as it was first walked.' },
   { name: 'Early Gathering', text: 'The bell tolls 14 turns sooner on every floor.' },
-  { name: 'Open Eyes', text: 'Four more creatures on every floor are awake: light never holds them.' },
-  { name: 'The Quick', text: 'Every husk that waits on a floor is a lurcher instead.' },
-  { name: 'Wrathful Keepers', text: 'A keeper strikes for 1 more heart, and what it raises are lurchers.' },
+  { name: 'Open Eyes', text: 'Up to two more creatures on every floor are awake: light never holds them.' },
+  { name: 'Heavy Hands', text: 'Every blow from a creature takes 1 more heart.' },
+  { name: 'Old Wounds', text: 'You begin with 1 less heart, and no shrine, boon or fallen keeper mends you.' },
   { name: 'The Unwalled', text: 'A wraith walks every floor that has no keeper.' },
-  { name: 'Heavy Hands', text: 'Every other creature strikes for 1 more heart too.' },
-  { name: 'Old Wounds', text: 'You begin with 1 less heart, and no shrine or boon mends you.' },
-  { name: 'The Long Night', text: 'Nearly everything that lives here is awake.' },
+  { name: 'The Quick', text: 'Every husk that waits on a floor is a lurcher instead.' },
+  { name: 'Wrathful Keepers', text: 'Nothing holds a keeper two turns running, and what it raises are lurchers.' },
+  { name: 'The Long Night', text: 'Your lantern holds nothing on a turn in which you step.' },
 ];
 
 /** Index = floor.index - 1 in a tutorial run. */

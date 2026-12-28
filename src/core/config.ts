@@ -11,23 +11,23 @@ export const LAMP_REACH = 5, LAMP_TURNS = 2;
 export const PYRE_TURNS = 8;
 /** An eclipse swallows light within dx² + dy² <= 4. */
 export const ECLIPSE_REACH_SQ = 4;
-export const START_HP: Record<LanternId, number> = { hooded: 6, bullseye: 6, votive: 5, janus: 5 };
+export const START_HP: Record<LanternId, number> = { hooded: 5, bullseye: 6, votive: 4, janus: 4 };
 export const DESCEND_OIL = 8;
 export const KILL_OIL = 3;
 export const FLASK_OIL = 15;
 export const DECLINE_ASH = 2;
 /** A fallen keeper gives back this many hearts. */
-export const KEEPER_MEND = 2;
+export const KEEPER_MEND = 1;
 /** Each keeper's shade you carry brings the Gathering this many turns sooner on every later floor. */
 export const SHADE_TOLL = 6;
 export const MAX_TOOLS = 3;
-export const GATHER_FIRST = 36;
+export const GATHER_FIRST = 30;
 export const GATHER_NEXT = 10;
 export const GATHER_MIN = 3;
 /** From this toll on (on a keeper's floor from the first), light holds nothing for one turn after the bell. */
 export const GATHER_BITE = 7;
 /** From this toll on each also shakes a spark into a cold brazier: whoever holds out so long is let through. */
-export const GATHER_SPARK = 12;
+export const GATHER_SPARK = 14;
 /** From this toll on each also takes a heart. Nobody should get here: it only ends what would never end. */
 export const GATHER_DOOM = 20;
 /** Turns a creature hesitates at the edge of fixed light before it walks in. */
@@ -49,20 +49,20 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'lurcher', cost: 1.5, from: 2, weight: 3 },
   { kind: 'moth', cost: 1, from: 3, weight: 2 },
   { kind: 'cantor', cost: 2, from: 3, weight: 2 },
-  { kind: 'brute', cost: 2.5, from: 3, weight: 1 },
-  { kind: 'monstrance', cost: 2, from: 5, weight: 2 },
-  { kind: 'echo', cost: 2, from: 6, weight: 2 },
+  { kind: 'brute', cost: 2.5, from: 3, weight: 1.5 },
+  { kind: 'monstrance', cost: 1, from: 5, weight: 2 },
+  { kind: 'echo', cost: 1.5, from: 6, weight: 2 },
   { kind: 'eclipse', cost: 2, from: 7, weight: 1.5 },
   { kind: 'snuffer', cost: 1, from: 7, weight: 1.5 },
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */
-export const BUDGET = [0, 5, 9, 11, 0, 12, 13, 14, 0, 18, 20.5, 22, 0];
+export const BUDGET = [0, 5, 9, 12, 0, 15, 16, 17, 0, 20, 21.5, 23, 0];
 /** The most creatures a floor draws from its budget. Omens and relics add to it, up to CROWD in all. */
 export const CAST = 8;
 export const CROWD = 9;
 /** How many of a floor's creatures are awake from the start: light never holds them. Index = depth. */
-export const AWAKE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 4, 0];
+export const AWAKE = [0, 0, 0, 0, 0, 1, 1, 2, 0, 3, 4, 4, 0];
 /** The Gathering calls no more while this many creatures stand on the floor. */
 export const GATHER_CROWD = 12;
 /** Nor while this many of those it called still stand. */
