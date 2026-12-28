@@ -76,7 +76,7 @@ export function meaning(s: GameState, v: Vec, turning: boolean): Meaning {
 }
 
 /** What happens if the player does nothing: shown while nothing is pointed at. */
-export const ifYouWait = (s: GameState): Saying => ({ ...forecast(s, WAIT), title: 'If you wait' });
+export const ifYouWait = (s: GameState): Forecast => ({ ...forecast(s, WAIT), title: 'If you wait' });
 
 const list = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
 
@@ -94,7 +94,7 @@ export function aroundYou(s: GameState, guided = false): string | null {
   const front = steps.find((x) => x.dir === s.player.dir)?.f;
   const out: string[] = [];
   if (stay && guided) {
-    const safe = [...steps.map((x) => x.f), ...turns.map((x) => x.f), ...(shutter.ok ? [shutter] : [])].filter((f) => !hurts(f));
+    const safe = [...steps.map((x) => ({ ...x.f, title: pointed(x.f.title, x.dir) })), ...turns.map((x) => x.f), ...(shutter.ok ? [shutter] : [])].filter((f) => !hurts(f));
     // What ends the danger first, then what holds it, then what only gets away.
     const worth = (f: Forecast): number => 4 * f.preview.kills.length + 2 * Number(!f.phrases.some((p) => p.tone === 'bad')) + Number(f.phrases.some((p) => p.tone === 'held'));
     const best = safe.sort((a, b) => worth(b) - worth(a)).slice(0, 2).map((f) => lower(f.title));
@@ -113,6 +113,8 @@ export function aroundYou(s: GameState, guided = false): string | null {
   }
   return out.join(' ') || null;
 }
+/** Two creatures of one name may stand beside the player: say which. */
+const pointed = (title: string, dir: Dir): string => (title.includes(DIRS[dir]) ? title : `${title} to the ${DIRS[dir]}`);
 const lower = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
 
 export function describe(s: GameState, v: Vec): Card {

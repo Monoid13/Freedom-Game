@@ -346,7 +346,7 @@ describe('a way out for beginners', () => {
       const free = legalActions(s).filter((a) => a.type !== 'tool' && a.type !== 'wait' && !step(s, a).events.some((e) => e.type === 'playerHurt'));
       const tip = aroundYou(s, true)!;
       if (!free.length) { expect(tip).toMatch(/hurts/); return; }
-      const titles = free.map((a) => forecast(s, a).title.toLowerCase());
+      const titles = free.map((a) => { const t = forecast(s, a).title.toLowerCase(); return a.type === 'move' && !/north|east|south|west/.test(t) ? `${t} to the ${['north', 'east', 'south', 'west'][a.dir]}` : t; });
       const said = /^Not hurt if you (.*)\.$/.exec(tip)?.[1]?.toLowerCase();
       expect(said, tip).toBeTruthy();
       expect(titles.some((t) => said === t || (said!.startsWith(`${t} or `) && titles.includes(said!.slice(t.length + 4)))), `${said} of ${titles}`).toBe(true);

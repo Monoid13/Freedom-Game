@@ -362,7 +362,9 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='short'] .boss-row { font-size: 0.85rem; }
 [data-layout='short'] .relics { gap: 0.2rem; }
 :is([data-layout='short'], [data-layout='tall']) .rail .relic { width: 32px; height: 32px; font-size: 0.95rem; }
-[data-layout='short'] .tutor { font-size: 0.9rem; }
+[data-layout='short'] .tutor { font-size: calc(0.9rem * var(--fit, 1)); min-height: 0; overflow-y: auto; pointer-events: auto; scrollbar-width: thin; }
+/* the panel ends above the direction pad, however long its text is */
+[data-layout='short'].with-pad .rail.left { padding-bottom: calc(138px + 0.9rem); }
 [data-layout='short'] .lesson :is(.oil, .stats) { display: none; }
 :is([data-layout='short'], [data-layout='tall']) .goal { margin-top: 0.2rem; }
 [data-layout='short'] .pad { position: absolute; left: calc(0.8rem + var(--safe-l)); bottom: calc(0.5rem + var(--safe-b)); grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); }

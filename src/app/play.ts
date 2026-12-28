@@ -92,8 +92,13 @@ export class Play {
     if (this.hintLeft) this.hintLeft = Math.max(1, this.hintLeft - 1);
     if (this.hintLeft && (newFloor || (this.hintLeft === 1 && performance.now() >= this.hintUntil))) this.dropHint();
     const { profile } = this.session;
-    // Where a hint stands in for the forecast, the reason for a wound matters more.
-    if (this.wound && this.stage.small) { this.dropHint(); return; }
+    // Where a hint stands in for the forecast, danger and the reason for a wound matter more.
+    if (this.stage.small && (this.wound || ifYouWait(this.state).preview.damage > 0)) {
+      // Not read yet: it comes again when there is time for it.
+      if (this.hintLeft && performance.now() < this.hintUntil) this.session.save({ hinted: this.session.profile.hinted.slice(0, -1) });
+      this.dropHint();
+      return;
+    }
     // The floor's own banner comes first.
     if (this.hintLeft || newFloor || !profile.settings.hints) return;
     const h = nextHint(this.state, profile.hinted);
