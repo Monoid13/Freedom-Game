@@ -1719,6 +1719,40 @@ test('damaged saves are explained, set aside and survived', 25, async () => {
   await blocked.done();
 });
 
+test('a descent begun under the rules of before is taken up, and what has changed is said', 20, async () => {
+  const saves = JSON.parse(readFileSync(new URL('../unit/fixtures/old-saves.json', import.meta.url), 'utf8'));
+  const t = await visit(VIEWPORTS[4]);
+  for (const [name, said, screen] of [
+    ['the Sexton, hurt', /The rules have changed since you left your descent\. It goes on under the new ones\.$/, 'play'],
+    ['vigil 5, floor 5', /free of its vigil\. An ending still counts for vigil 5\.$/, 'play'],
+    ['a second boon on offer', /under the new ones\.$/, 'boon'],
+  ]) {
+    await t.page.evaluate((text) => { localStorage['vesperstone.run'] = text; }, JSON.stringify(saves[name]));
+    await reload(t);
+    const word = t.page.getByRole('status').filter({ hasText: 'The rules have changed' });
+    assert(said.test((await word.innerText()).trim()), `${name}: ${await word.innerText()}`);
+    if (screen === 'play') await t.shot(`old-rules-${saves[name].state.floor.index}`);
+    await resume(t, screen);
+    equal((await t.state()).player, saves[name].state.player, `${name}: the player is where they were`);
+    if (screen === 'boon') {
+      equal(await t.page.locator('.offer-card .cost').count(), 0, 'no price is shown');
+      const next = step(await t.state(), { type: 'choose', index: 0 }).state;
+      equal(next.player.ash, saves[name].state.player.ash, 'none is to be taken');
+      await t.page.locator('.offer-card').first().click();
+      await t.on(next.phase);
+      equal(await t.state(), next, 'and none is');
+    } else {
+      // Whichever does not cost the last heart: that would ask first.
+      const s = await t.state();
+      const type = ['wait', 'shutter'].find((k) => step(s, { type: k }).state.phase === 'play');
+      await t.expectAction({ type }, () => t.page.locator('.verbs').getByText(type === 'wait' ? 'Wait' : 'Shutter').tap());
+    }
+    await reload(t);
+    equal(await word.count(), 0, `${name}: said once`);
+  }
+  await t.done();
+});
+
 /** How much there is to see on the board or behind the title: the spread of brightness over the middle of the page. */
 async function picture(t) {
   await t.page.waitForFunction(() => window.__vesper.ready);

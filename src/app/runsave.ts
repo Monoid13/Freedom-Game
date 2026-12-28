@@ -7,9 +7,17 @@ import { LANTERN_IDS, quarantine, type RunKind } from './profile';
 
 export const RUN_KEY = 'vesperstone.run';
 export const RUN_VERSION = 1;
+/**
+ * Which rules the state was last played by. Older ones go on under the present rules, and the player is told so. This is
+ * not the version: a tab that still runs the page of before can read the file, and must not set it aside.
+ */
+export const RUN_RULES = 2;
 
 export interface Run {
   version: number;
+  rules: number;
+  /** The vigil it was begun at, when its rules no longer exist: they are lifted, but the record keeps it. */
+  vow: number | null;
   kind: RunKind;
   /** UTC day of a daily run: a daily finished after midnight still counts for its own day. */
   day: string | null;
@@ -73,24 +81,33 @@ export const saveRun = (store: Store, run: Run): void => store.set(RUN_KEY, JSON
 export const clearRun = (store: Store): void => store.remove(RUN_KEY);
 
 /** `probe` lets the caller reject states the simulation itself cannot work with. */
-export function loadRun(store: Store, probe: (state: GameState) => void): { run: Run | null; damaged: boolean } {
+export function loadRun(store: Store, probe: (state: GameState) => void): { run: Run | null; damaged: boolean; older?: boolean } {
   const text = store.get(RUN_KEY);
   if (text === null) return { run: null, damaged: false };
   const raw = parse(text);
   try {
     if (isDict(raw) && raw.version === RUN_VERSION && validState(raw.state)) {
       probe(raw.state);
+      const rules = isInt(raw.rules) ? raw.rules : 1;
+      // The vigils of the first rules are gone. The new ones ask for more, and nobody agreed to that halfway down.
+      const lifted = rules < 2 && raw.state.vigil > 0;
+      let { state } = raw;
+      // Nor is there a second boon to buy: what was still on offer then is a gift, and must not be shown with a price.
+      if (rules < 2) state = { ...state, vigil: 0, offers: state.phase === 'boon' ? state.offers.map((o) => ({ ...o, cost: 0 })) : state.offers };
       return {
         damaged: false,
+        older: rules < RUN_RULES,
         run: {
           version: RUN_VERSION,
+          rules: RUN_RULES,
+          vow: lifted ? raw.state.vigil : isInt(raw.vow) ? raw.vow : null,
           kind: oneOf(raw.kind, ['normal', 'daily', 'seeded', 'tutorial'] as const, 'normal'),
           day: typeof raw.day === 'string' ? raw.day : null,
-          state: raw.state,
+          state,
           floorLog: readFloorLog(raw.floorLog),
           inscriptions: strings(raw.inscriptions),
           log: Array.isArray(raw.log) ? raw.log.filter((l): l is string => typeof l === 'string').slice(-40) : [],
-          trail: readTrail(raw.trail, raw.state),
+          trail: rules < RUN_RULES ? null : readTrail(raw.trail, raw.state),
         },
       };
     }
