@@ -17,7 +17,8 @@ import {
 } from './shaders';
 import { Sheet } from './sheet';
 import { paintSurround } from './art/surround';
-import { BOSS, ENEMY_IMPACT, IMPACT } from './timeline';
+import { Rest } from './pace';
+import { BOSS, soulAt, ENEMY_IMPACT, IMPACT } from './timeline';
 import type { Insets, Overlay, Quality, Renderer, RendererOptions } from './types';
 
 /** Everything that lives on the GPU. Rebuilt whole after a context loss. */
@@ -43,6 +44,7 @@ interface Item { y: number; type: ItemType; ref: unknown; key: string; x: number
 
 /** How long the light of the last brazier takes to run through the room. */
 const WAVE_MS = 1250;
+const WARM: RGB = [1.15, 0.68, 0.3];
 const RED: RGB = [0.92, 0.12, 0.05];
 const HELD: RGB = [0.62, 0.68, 0.78];
 const RIM_FLESH: RGB = [0.4, 0.04, 0.025];
@@ -102,6 +104,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   let linked = (): boolean => false;
   const link = (g: Gpu): void => { linked = collect(gl, [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final]); };
   let compiled = false;
+  const rest = new Rest();
   const curtain = new Curtain(gl, canvas);
   const defines = (): string => (quality === 'low' ? '#define LOW 1\n' : '');
 
@@ -508,11 +511,12 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const x = w.x + 0.5;
       const y = w.y + 0.5;
       const calm = scene.reducedMotion ? 0.35 : 1;
-      const spokes = (n: number, cy: number, len: number, a: number, spin: number): void => {
+      /** `off` leaves room for a face in the middle. */
+      const spokes = (n: number, cy: number, len: number, a: number, spin: number, off = 0): void => {
         for (let i = 0; i < n; i++) {
           const ang = (i / n) * Math.PI * 2 + spin;
           const l = len * (i % 2 ? 0.7 : 1);
-          fx(FX.streak, x + Math.cos(ang) * l * 0.55, cy + Math.sin(ang) * l * 0.55, l * 0.6, 0.09 + 0.05 * len, w.color, a, 0, 0, ang);
+          fx(FX.streak, x + Math.cos(ang) * (off + l * 0.55), cy + Math.sin(ang) * (off + l * 0.55), l * 0.6, 0.09 + 0.05 * len, w.color, a, 0, 0, ang);
         }
       };
       const saint = w.kind === 'saintA' || w.kind === 'saintB';
@@ -526,8 +530,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       } else if (w.what === 'change' || w.what === 'mourn') {
         const k = Math.sin(clamp01(w.what === 'mourn' ? (t - 0.6) / 0.4 : t) * Math.PI);
         const cy = w.kind === 'drownedSun' ? y - 0.75 : y - 1.2;
-        fx(FX.pool, x, cy, 1.6, 1.5, w.color, 0.4 * k * calm);
-        spokes(w.kind === 'drownedSun' ? 14 : 8, cy, 0.9 + 1.1 * t, 0.5 * k * calm, time * (w.kind === 'drownedSun' ? 0.7 : 0.3));
+        fx(FX.pool, x, cy, 1.7, 1.6, w.color, 0.2 * k * calm);
+        spokes(w.kind === 'drownedSun' ? 14 : 8, cy, 0.9 + 1.1 * t, 0.5 * k * calm, time * (w.kind === 'drownedSun' ? 0.7 : 0.3), w.kind === 'drownedSun' ? 0.62 : 0.42);
       } else if (w.what === 'death') {
         if (w.kind === 'drownedSun') {
           const b = BOSS.blast;
@@ -550,10 +554,21 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           const a = Math.sin(t * Math.PI) * 0.55 * calm;
           fx(FX.streak, x, y - 1.7, 3.2, 0.4 + 0.5 * t, w.color, a, 0, 0, Math.PI / 2);
           fx(FX.pool, x, y + 0.2, 1.3, 0.7, w.color, a * 0.8);
-        } else fx(FX.pool, x, y - 0.4, 1.4, 1.4, w.color, 0.35 * (1 - t) * calm);
+        } else {
+          fx(FX.pool, x, y - 0.4, 1.4, 1.4, w.color, 0.35 * (1 - t) * calm);
+          // Every grave he dug gives back what lay in it.
+          scene.graves((gx, gy, i) => {
+            const q = clamp01((t - soulAt(i)) / 0.34);
+            const a = Math.sin(q * Math.PI) * 0.75 * calm;
+            if (a <= 0) return;
+            fx(FX.streak, gx, gy - 0.9 - q * 0.7, 1.5, 0.26, SOUL, a, 0, 0, Math.PI / 2);
+            fx(FX.pool, gx, gy, 0.6, 0.4, SOUL, a);
+          });
+        }
       }
     }
   }
+  const SOUL: RGB = [0.45, 1.1, 0.62];
   const HOT: RGB = [1.8, 1.4, 0.9];
 
   function drawActor(g: Gpu, a: Actor): void {
@@ -1113,6 +1128,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.uniform1f(b.u('uGlow'), scene.player.flame);
     const age = scene.wave ? (scene.now - scene.wave.at) / WAVE_MS : 1;
     gl.uniform4f(b.u('uWave'), scene.wave?.x ?? 0, scene.wave?.y ?? 0, Math.min(1, age), age < 1 ? (scene.reducedMotion ? 0.35 : 1) : 0);
+    gl.uniform3fv(b.u('uWaveC'), (scene.wave?.color ?? WARM) as unknown as number[]);
     gl.uniform2f(b.u('uTexel'), 1.2 / (s.floor.width * boardPx), 1.2 / (s.floor.height * boardPx));
     gl.uniform4f(b.u('uScreen'), g.main!.w, g.main!.h, 1 / g.main!.w, 1 / g.main!.h);
     gl.uniform1f(b.u('uPredict'), predictMix);
@@ -1204,6 +1220,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   const onRestored = (): void => {
     if (disposed) return;
     gpu = build();
+    rest.stir();
     sizeDirty = true;
     scene.boardDirty = true;
     scene.maskDirty = true;
@@ -1216,8 +1233,9 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   gpu = build();
 
   return {
-    reset(state) { scene.reset(state); staged = false; relayout(); },
+    reset(state) { rest.stir(); scene.reset(state); staged = false; relayout(); },
     apply(state: GameState, events: GameEvent[]) {
+      rest.stir();
       const before = scene.state?.floor;
       scene.apply(state, events);
       if (scene.boardDirty) staged = false;
@@ -1225,10 +1243,12 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       if (before?.width !== state.floor.width || before.height !== state.floor.height) relayout();
     },
     setOverlay(o) {
+      rest.stir();
       overlay = o;
       scene.predict(o?.preview?.ok ? o.preview.light.lit : null);
     },
     setOptions(o) {
+      rest.stir();
       if (o.reducedMotion !== undefined) scene.reducedMotion = o.reducedMotion;
       if (o.screenShake !== undefined) shakeScale = o.screenShake;
       if (o.highContrast !== undefined) contrast = o.highContrast;
@@ -1266,6 +1286,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       if (!curtain.ready()) return;
       // Everything that sways, breathes or flickers by itself runs on this clock. At zero all of it is at rest.
       time = scene.reducedMotion ? 0 : time + dt / 1000;
+      if (rest.skip(dt, scene.reducedMotion && !scene.busy())) return;
       scene.update(dt);
       const on = overlay?.preview?.ok && s.phase === 'play' ? 1 : 0;
       predictMix += (on - predictMix) * Math.min(1, dt * 0.016);
@@ -1284,6 +1305,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     resize(cssW, cssH, dpr, ins) {
       css = { w: Math.max(1, cssW), h: Math.max(1, cssH), dpr: Math.min(3, Math.max(0.5, dpr)) };
       insets = ins ?? NO_INSETS;
+      rest.stir();
       sizeDirty = true;
       const before = layout.tile;
       relayout();

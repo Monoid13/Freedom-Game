@@ -5,7 +5,7 @@ import { DEPTHS, HERO, HORIZON, SPAN, WINDOW, paintArcade, paintHero, paintNave,
 import { clamp01, inOut } from './easing';
 import { Curtain, collect, type GL, type Program, QuadBatch, coverage, getContext, program, texture, uploadCanvas } from './gl';
 import { NO_INSETS, computeLayout } from './layout';
-import { Pace, SLOWEST, fadeIn } from './pace';
+import { Pace, Rest, SLOWEST, fadeIn } from './pace';
 import { Particles } from './particles';
 import { Post } from './post';
 import { sheetScale } from './renderer';
@@ -139,6 +139,7 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
   const curtain = new Curtain(gl, canvas);
   /** The frame before this one was drawn too, so the time between them tells how long that took. */
   let drew = false;
+  const rest = new Rest();
   let css = { w: 1, h: 1, dpr: 1 };
   let dirty = true;
   let last = -1;
@@ -408,12 +409,15 @@ export function buildTitle(canvas: HTMLCanvasElement, opts: { reducedMotion?: bo
       if (!linked() || !curtain.ready()) { drew = false; return; }
       if (age < 0) age = (opts.from ?? 0) * 1000;
       else { age += Math.min(SLOWEST, gap); if (drew && pace.tell(gap)) dirty = true; }
+      if (dirty) rest.stir();
       if (calm) time += dt;
       motes.update(dt);
-      targets(gpu);
-      draw(gpu, dt);
-      curtain.drawn();
-      drew = true;
+      drew = !rest.skip(Math.min(SLOWEST, gap), !calm);
+      if (drew) {
+        targets(gpu);
+        draw(gpu, dt);
+        curtain.drawn();
+      }
       // The player is reading the menu: a good time to paint the creatures of the first floor.
       const { tile } = computeLayout(css.w, css.h, css.dpr, NO_INSETS, 11, 9, { x: 5, y: 4 });
       paintAhead(sheetScale(low ? 'low' : 'high', tile, css.dpr), AHEAD_MS);

@@ -5,6 +5,7 @@ import { collect } from '../../src/audio/sfx';
 import type { Plan } from '../../src/render/art/atlas';
 import { Curtain, type GL, program } from '../../src/render/gl';
 import { seedOf } from '../../src/render/noise';
+import { Rest } from '../../src/render/pace';
 import { Scene } from '../../src/render/scene';
 import { Sheet } from '../../src/render/sheet';
 
@@ -212,5 +213,25 @@ describe('the last turns before the Gathering', () => {
     expect(strokes(2, 2), 'no turn has passed').toBe(0);
     expect(strokes(3), 'a run just loaded').toBe(0);
     expect(strokes(30, 1), 'it has come').toBe(0);
+  });
+});
+
+describe('rest', () => {
+  const drawn = (rest: Rest, frames: number, gap: number, still = true): number => { let n = 0; for (let i = 0; i < frames; i++) if (!rest.skip(gap, still)) n++; return n; };
+
+  it('draws nothing once a still scene has settled, but always two pictures more than needed', () => {
+    // Whatever the pace of the frames, even one so slow that a single gap covers the whole settling.
+    for (const gap of [16, 100, 330, 6000]) {
+      const rest = new Rest();
+      const needed = Math.ceil(6000 / gap) - 1;
+      expect(drawn(rest, 2000, gap), `${gap} ms`).toBe(needed + 2);
+      expect(drawn(rest, 50, gap)).toBe(0);
+      rest.stir();
+      expect(drawn(rest, 2000, gap), 'after a change').toBe(needed + 2);
+    }
+  });
+
+  it('never leaves a picture out while something moves by itself', () => {
+    expect(drawn(new Rest(), 3000, 16, false)).toBe(3000);
   });
 });

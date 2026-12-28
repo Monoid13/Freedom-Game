@@ -127,6 +127,10 @@ export function buildAudio(): GameAudio {
     tick();
   }
 
+  /** Notes are written a little ahead. A hidden page writes none, and nothing wakes it. */
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const beat = (): void => { timer ??= setInterval(tick, TICK_MS); };
+
   function setup(): boolean {
     if (ctx) return true;
     if (failed || typeof AudioContext === 'undefined') return false;
@@ -141,7 +145,7 @@ export function buildAudio(): GameAudio {
       mixer = null;
       return false;
     }
-    setInterval(tick, TICK_MS);
+    if (!held) beat();
     startMusic();
     return true;
   }
@@ -150,6 +154,7 @@ export function buildAudio(): GameAudio {
   let gatherIn = -1;
 
   const wake = (): void => {
+    if (ctx && !held) beat();
     if (ctx && !held && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().then(tick, () => undefined);
   };
 
@@ -175,7 +180,12 @@ export function buildAudio(): GameAudio {
       startMusic();
     },
     setVolumes(v) { volumes = { ...v }; mixer?.setVolumes(volumes, true); },
-    suspend() { held = true; if (ctx?.state === 'running') void ctx.suspend().catch(() => undefined); },
+    suspend() {
+      held = true;
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+      if (ctx?.state === 'running') void ctx.suspend().catch(() => undefined);
+    },
     resume() { held = false; wake(); },
   };
 }

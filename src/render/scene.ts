@@ -8,7 +8,7 @@ import { hash2 } from './noise';
 import { PALETTES } from './palette';
 import { Particles } from './particles';
 import { FX } from './shaders';
-import { BOSS, type Cue, ENEMY_IMPACT, endOf, schedule, slideMs, tilesBetween, TWIN } from './timeline';
+import { BOSS, soulAt, type Cue, ENEMY_IMPACT, endOf, schedule, slideMs, tilesBetween, TWIN } from './timeline';
 
 /** Where feet stand inside a tile. */
 export const FOOT = 0.8;
@@ -104,7 +104,7 @@ export class Scene {
   shake = 0;
   flash = 0;
   /** The moment the stair opens: a ring of warm light runs through the room and into the windows. */
-  wave: { x: number; y: number; at: number } | null = null;
+  wave: { x: number; y: number; at: number; color?: readonly [number, number, number] } | null = null;
   flashColor: readonly [number, number, number] = [1, 0, 0];
   reducedMotion = false;
   /** Lit braziers by id with the time they caught, for the flare-up. */
@@ -382,6 +382,12 @@ export class Scene {
     return -1;
   }
 
+  /** The open graves of this floor, always in the same order. */
+  graves(fn: (x: number, y: number, i: number) => void): void {
+    let i = 0;
+    for (const m of this.state?.floor.marks ?? []) if (m.kind === 'grave') fn(m.x + 0.5, m.y + 0.5, i++);
+  }
+
   arriving(id: number): boolean { const t = this.showing(id, 'enter'); return t >= 0 && t < 0.8; }
 
   private runShows(): void {
@@ -432,8 +438,8 @@ export class Scene {
         });
       } else if (w.kind === 'sexton') {
         once(0, 0, () => { this.jolt(0.9); this.ring(x, y - 0.4, 2.4, 700, w.color); });
-        once(1, 0.3, () => { this.ring(x, y - 0.4, 3.2, 900, w.color); this.chips(x, y + 0.3, 22, 0, 6.283, 2); });
-        once(2, 0.62, () => { this.ring(x, y - 0.2, 4, 1100, w.color); this.jolt(0.5); this.chips(x, y + 0.3, 26, 0, 6.283, 2.2); });
+        once(1, 0.3, () => { this.chips(x, y + 0.3, 22, 0, 6.283, 2); });
+        once(2, 0.62, () => { this.ring(x, y - 0.2, 4, 1100, [0.45, 1.1, 0.62]); this.jolt(0.5); this.chips(x, y + 0.3, 26, 0, 6.283, 2.2); });
       } else {
         once(0, 0, () => { this.jolt(0.9); this.ring(x, y - 0.4, 3, 900, w.color); burst(50, 1.4); });
         once(1, 0.55, () => { this.ring(x, y - 1.2, 2, 800, w.color); });
@@ -456,10 +462,24 @@ export class Scene {
         if (t < 0.8) fx.emit(x, y + 0.3, { count: 7, life: 0.7, size: 0.06, speed: 1.6, lift: 3, gravity: 8, color: [0.3, 0.7, 0.72], alpha: 0.8, jitter: 0.7 });
       } else if (t < 0.65) rising(4);
     } else if (w.what === 'death') {
-      if (w.kind === 'sexton') { if (t > 0.3) earth(5); } else if (w.kind === 'drownedSun') {
+      if (w.kind === 'sexton') {
+        if (t > 0.3) earth(5);
+        this.graves((gx, gy, i) => {
+          const q = (t - soulAt(i)) / 0.34;
+          if (q > 0 && q < 1) fx.emit(gx + Math.sin(q * 9 + i) * 0.13, gy - q * 1.9, { count: 2, life: 0.9, size: 0.06, speed: 0.12, lift: 0.9, gravity: -0.4, color: [0.6, 1.5, 0.85], jitter: 0.08, z: 0.3 });
+        });
+      } else if (w.kind === 'drownedSun') {
         if (t < BOSS.blast) fx.emit(x, y - 0.5, { count: 6, life: 0.6, size: 0.06, speed: 2.4, lift: 1.4, gravity: 3, color: w.color, jitter: 0.6, z: 0.4 });
         else rising(5);
-      } else rising(8);
+      } else {
+        rising(8);
+        // The last of the two does not go alone: both lights climb the same shaft, wound round each other.
+        const alone = ![...this.actors.values()].some((o) => o.kind === TWIN[w.kind]);
+        if (alone && t < 0.8) for (const k of [0, 1]) {
+          const a = t * 19 + k * Math.PI;
+          fx.emit(x + Math.cos(a) * 0.42, y + 0.3 - t * 3.6, { count: 5, life: 0.95, size: 0.08, speed: 0.1, lift: 0.5, gravity: -0.3, color: bossColor(k ? 'saintA' : 'saintB'), jitter: 0.05, z: 0.3 });
+        }
+      }
     } else if (w.what === 'mourn') {
       // The dead twin's light crosses the floor to the one that is left. x, y is the survivor.
       const { from } = w;
@@ -635,7 +655,7 @@ export class Scene {
           fx.emit(x, y + 0.2, { count: 14, life: 0.9, size: 0.18, speed: 0.6, lift: 1.1, color: PALETTES[s.floor.stratum].rim, alpha: 0.18, jitter: 0.3, grow: 0.2 });
         } else if (stone) this.chips(x, y, boss ? 60 : 26, 0, 6.283, 3);
         else {
-          fx.emit(x, y, { count: boss ? 90 : 22, life: boss ? 1.7 : 0.9, size: 0.07, speed: 1.1, lift: 1.7, gravity: -0.7, color: EMBER, jitter: boss ? 0.6 : 0.3, z: 0.3 });
+          fx.emit(x, y, { count: boss ? 90 : 22, life: boss ? 1.7 : 0.9, size: 0.07, speed: 1.1, lift: 1.7, gravity: -0.7, color: boss ? bossColor(ev.kind) : EMBER, jitter: boss ? 0.6 : 0.3, z: 0.3 });
           fx.emit(x, y, { mode: FX.leaf, count: boss ? 60 : 14, life: 1.3, size: 0.06, speed: 0.7, lift: 1, gravity: 0.6, color: ASH, jitter: 0.3, z: 0.4 });
         }
         if (boss) {
@@ -790,7 +810,7 @@ export class Scene {
         break;
       case 'wrath':
         this.ring(x, y - 0.6, 1.8, 600, [1.4, 0.5, 0.2]);
-        this.fx.emit(x, y, { count: 40, life: 1, size: 0.08, speed: 1.6, lift: 2, color: [1.7, 0.6, 0.2], jitter: 0.4 });
+        this.fx.emit(x, y, { count: 40, life: 1, size: 0.08, speed: 1.6, lift: 2, color: a ? bossColor(a.kind) : [1.7, 0.6, 0.2], jitter: 0.4 });
         this.jolt(0.7);
         if (a) this.show('change', a.id, a.kind, a.toX, a.toY, 0, BOSS.change);
         break;
@@ -836,6 +856,8 @@ export class Scene {
         if (a) this.show('change', a.id, a.kind, a.toX, a.toY, 0, BOSS.change, ev.name === 'highTide' ? [0.4, 1.3, 1.15] : [1.5, 0.8, 0.3]);
         this.flash = 1;
         this.flashColor = ev.name === 'highTide' ? [0.03, 0.2, 0.2] : [0.25, 0.12, 0.03];
+        // The new rule spreads over the stones from the one who makes it.
+        this.wave = { x, y, at: this.now, color: ev.name === 'highTide' ? [0.25, 1.05, 0.95] : [1.15, 0.5, 0.14] };
         this.jolt(1.1);
         if (!late) this.hitStop(50);
         break;

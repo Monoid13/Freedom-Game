@@ -154,7 +154,7 @@ void main(){ vW = aCorner*(uBoard+40.)-20.; gl_Position = toClip(vW); }`;
 export const BOARD_FS = `
 in vec2 vW; out vec4 o;
 uniform sampler2D uAlbedo, uMaterial, uMask, uReflect, uSurround; uniform float uGlow;
-uniform vec4 uWave; // the last brazier: centre, age 0..1, strength
+uniform vec3 uWaveC; uniform vec4 uWave; // the last brazier or the turning tide: centre, age 0..1, strength
 float wave(vec2 p){ if (uWave.w <= 0.) return 0.; float d = distance(p, uWave.xy) - uWave.z*17.; return (exp(-d*d*.55)*1.5 + smoothstep(0., -5., d)*.4*(1.-uWave.z))*(1.-uWave.z)*uWave.w; }
 const vec2 SUR = vec2(${SURROUND.w}., ${SURROUND.h}.);
  uniform vec2 uBoard, uTexel; uniform vec4 uScreen;
@@ -178,7 +178,7 @@ void main(){
       // It takes its light from the board: the lantern below the windows, and little of that.
       float near = exp(-far*.34), hem = smoothstep(0., .35, far)*smoothstep(SUR.y, SUR.y*.55, far)*smoothstep(.5, .4, abs(q.x-.5));
       vec2 d = vW-uFill.xy; float warm = uFill.z*exp(-dot(d,d)*.035);
-      bg += a*a*(uFog*(.36+.7*near) + uAmbient*.5 + vec3(.34,.17,.07)*warm*uGlow + vec3(1.5,.86,.4)*wave(vW))*hem*uReveal;
+      bg += a*a*(uFog*(.36+.7*near) + uAmbient*.5 + vec3(.34,.17,.07)*warm*uGlow + uWaveC*1.3*wave(vW))*hem*uReveal;
     }
     o = vec4(bg*uHdr, 1.); return;
   }
@@ -206,7 +206,7 @@ void main(){
   if (isTop) { li = uAmbient*.8 + (li-uAmbient)*.13; scatter = vec3(0.); }
   vec3 col = alb*alb*li;
   col += alb*alb*m.r*(isFace ? 2.6 : 5.)*(.8+.2*sin(uTime*1.3+vW.x*2.1+vW.y));
-  col += alb*alb*vec3(1.15,.68,.3)*wave(vW)*(isTop ? .3 : 1.);
+  col += alb*alb*uWaveC*wave(vW)*(isTop ? .3 : 1.);
   if (isPit) {
     float mist = BGN(vW*1.5+vec2(uTime*.07, -uTime*.05))*BGN(vW*3.1-uTime*.04);
     col = col*.5 + uPit*uPit*mist*2.6;
