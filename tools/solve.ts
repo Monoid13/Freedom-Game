@@ -24,7 +24,7 @@ export interface Graph {
  * `allow` may forbid a turn; a forbidden turn is simply not taken. Leaving the floor or winning counts as solved.
  * The search is breadth first, so the solution is as short as can be. With `first` it stops at that depth.
  */
-export function explore(start: GameState, allow: (before: GameState, r: StepResult) => boolean = () => true, limit = 400_000, first = false): Graph {
+export function explore(start: GameState, allow: (before: GameState, r: StepResult) => boolean = () => true, limit = 400_000, first = false, only: (a: Action) => boolean = () => true): Graph {
   const ids = new Map([[key(start), 0]]), states = [start], depth = [0], ways = [1], back: number[][] = [[]], from: { at: number; a: Action }[] = [{ at: -1, a: { type: 'wait' } }];
   const goals: number[] = [];
   let i = 0;
@@ -35,6 +35,7 @@ export function explore(start: GameState, allow: (before: GameState, r: StepResu
     // Every state one turn short of the first goal is expanded by now, so the ways are complete; finish this depth only.
     if (first && goals.length) { if (depth[i]! > depth[goals[0]!]!) break; continue; }
     for (const a of legalActions(s)) {
+      if (!only(a)) continue;
       const r = step(s, a);
       if (!allow(s, r)) continue;
       // A failed lesson restarts the floor: that is the start again.

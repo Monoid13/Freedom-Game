@@ -11,7 +11,7 @@ export const KILL_OIL = 3;
 export const FLASK_OIL = 15;
 export const DECLINE_ASH = 2;
 /** A second boon from the same offering costs this much ash, a third twice as much. */
-export const BOON_PRICE = 45;
+export const BOON_PRICE = 60;
 /** Each keeper's shade you carry brings the Gathering this many turns sooner on every later floor. */
 export const SHADE_TOLL = 6;
 export const MAX_TOOLS = 3;
@@ -20,7 +20,7 @@ export const GATHER_NEXT = 10;
 export const GATHER_MIN = 3;
 /** From this toll on (on a keeper's floor from the first), light holds nothing for one turn after the bell. */
 export const GATHER_BITE = 7;
-/** From this toll on it wakes them for good, so no hiding place lasts. */
+/** From this toll on each also takes a heart. Nobody should get here: it only ends what would never end. */
 export const GATHER_DOOM = 20;
 /** Turns a creature hesitates at the edge of fixed light before it walks in. */
 export const BALK = 3;
@@ -29,7 +29,7 @@ export const CRUMBLE = 10;
 
 export const HP: Record<EnemyKind, number> = {
   husk: 1, lurcher: 1, moth: 1, cantor: 1, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
-  sexton: 4, saintA: 6, saintB: 6, drownedSun: 20,
+  sexton: 4, saintA: 5, saintB: 5, drownedSun: 20,
 };
 export const ASH: Record<EnemyKind, number> = {
   husk: 1, lurcher: 1, moth: 1, cantor: 2, brute: 3, eclipse: 2, snuffer: 1, wraith: 2,
@@ -47,12 +47,12 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */
-export const BUDGET = [0, 5, 8.5, 10, 0, 11, 12, 13, 0, 15, 16, 17, 0];
+export const BUDGET = [0, 5, 9, 10, 0, 11, 12, 13, 0, 19, 20.5, 22, 0];
 /** The most creatures a floor draws from its budget. Omens and relics add to it, up to CROWD in all. */
 export const CAST = 8;
 export const CROWD = 9;
 /** How many of a floor's creatures are awake from the start: light never holds them. Index = depth. */
-export const AWAKE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 0];
+export const AWAKE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 3, 0];
 /** The Gathering calls no more while this many creatures stand on the floor. */
 export const GATHER_CROWD = 12;
 /** Nor while this many of those it called still stand. */

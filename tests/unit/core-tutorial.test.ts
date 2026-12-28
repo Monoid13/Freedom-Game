@@ -34,6 +34,13 @@ describe('tutorial', () => {
       expect(denied.solutionLength).toBeNull();
     });
   }
+  test('each lesson is short, and the first asks for steps alone', () => {
+    const most: Record<number, number> = { 1: 10, 2: 15, 3: 12, 4: 12 };
+    for (const index of [1, 2, 3, 4]) expect(explore(lesson(index), undefined, 400_000, true).solutionLength, `lesson ${index}`).toBeLessThanOrEqual(most[index]!);
+    // Do what the text says, with nothing but steps.
+    const plain = explore(lesson(1), undefined, 400_000, true, (a) => a.type === 'move' || a.type === 'wait');
+    expect(plain.solutionLength).toBe(explore(lesson(1), undefined, 400_000, true).solutionLength);
+  });
   test('the solutions chain into one tutorial that ends in victory, and floor 5 can be won', () => {
     let s = newRun({ seed: 't', lantern: 'hooded', tutorial: true }).state;
     for (const index of [1, 2, 3, 4]) {

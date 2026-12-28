@@ -98,18 +98,18 @@ export const LANTERNS: Record<LanternId, LanternInfo> = {
 export const VIGILS: VigilInfo[] = [
   { name: 'Vespers', text: 'The descent as it was first walked.' },
   { name: 'Thin Oil', text: 'Your lantern holds 15 less oil.' },
-  { name: 'Crowded Dark', text: 'One more husk waits on every floor.' },
-  { name: 'Early Gathering', text: 'The Gathering comes 10 turns sooner on every floor.' },
-  { name: 'Cold Hearths', text: 'Braziers light 1 tile less far.' },
-  { name: 'Old Bones', text: 'Bosses have 2 more health.' },
-  { name: 'Lean Offerings', text: 'You are offered 1 fewer boon after each floor.' },
+  { name: 'Dear Gifts', text: 'After a floor you may take one boon. No other is for sale.' },
+  { name: 'Early Gathering', text: 'The bell tolls 10 turns sooner on every floor.' },
   { name: 'Old Wounds', text: 'You begin with 1 less heart.' },
+  { name: 'Cold Hearths', text: 'Braziers light 1 tile less far.' },
+  { name: 'Open Eyes', text: 'Two more creatures on every floor are awake: light never holds them.' },
+  { name: 'Bare Altars', text: 'A fallen keeper leaves you no boon.' },
   { name: 'The Long Night', text: 'Every husk that waits on a floor is a lurcher instead.' },
 ];
 
 /** Index = floor.index - 1 in a tutorial run. */
 export const TUTORIAL: TutorialInfo[] = [
-  { title: 'Light holds them', text: 'What your lantern lights turns to stone. You face the way you move.', goal: 'Hold it in your light, slip into the alcove, and light the brazier.' },
+  { title: 'Light holds them', text: 'What your lantern lights turns to stone. You face the way you move.', goal: 'Hold the husk in your light, step into the alcove, and light the brazier.' },
   { title: 'Darkness ends them', text: 'Your blade cannot cut stone. Turn away or close the shutter; when it comes to you in the dark, step into it.', goal: 'Kill the husk that bars the way.' },
   { title: 'Stone can be moved', text: 'Moonlight never lets this one go, so no blade will ever hurt it. Walk into stone to shove it: it slides until something stops it.', goal: 'Shove the husk into the pit.' },
   { title: 'Bodies cast shadows', text: 'Stone blocks light. Whatever stands in its shadow is flesh again.', goal: 'Shove the first husk between the moonlight and the second, then strike the second in its shadow.' },

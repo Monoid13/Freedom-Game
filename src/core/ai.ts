@@ -130,7 +130,9 @@ function melee(c: Ctx, e: Enemy, damage = 1): boolean {
   const p = c.s.player;
   if (!beside(e, p)) return false;
   e.dir = dirTo(e, p);
-  windUp(c, e, [at(p)], damage);
+  // A lurcher's claws reach past you: step aside, not back.
+  const past = ahead(p, e.dir);
+  windUp(c, e, e.kind === 'lurcher' && !opaque(c.s.floor, past.x, past.y) ? [at(p), past] : [at(p)], damage);
   return true;
 }
 
@@ -165,7 +167,7 @@ export function act(c: Ctx, e: Enemy): void {
   switch (e.kind) {
     case 'husk': case 'wraith': {
       const damage = e.kind === 'wraith' ? 2 : 1;
-      if (!melee(c, e, damage) && stepToward(c, e, [p], true)) melee(c, e, damage);
+      if (!melee(c, e, damage) && stepToward(c, e, [p])) melee(c, e, damage);
       return;
     }
     case 'moth':

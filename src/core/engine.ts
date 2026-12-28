@@ -296,7 +296,7 @@ export function enemyStrike(c: Ctx, e: Enemy): void {
   if (hit) { hurtPlayer(c, damage, e.kind); return; }
   // A blow at one tile that meets nobody carries the creature into it, so stepping back and forth is no defence.
   const to = w.tiles[0]!;
-  if (w.tiles.length === 1 && LUNGERS.has(e.kind) && tileAt(s.floor, to.x, to.y) === 'floor' && !enemyAt(s, to.x, to.y)
+  if (LUNGERS.has(e.kind) && tileAt(s.floor, to.x, to.y) === 'floor' && !enemyAt(s, to.x, to.y)
     && !s.floor.marks.some((m) => m.kind === 'salt' && same(m, to))) moveEnemy(c, e, to);
 }
 const LUNGERS: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['husk', 'lurcher', 'eclipse', 'wraith']);

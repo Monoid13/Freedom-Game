@@ -2,7 +2,7 @@ import type { Action, GameEvent, Offer, GameState, NewRunOptions, Preview, StepR
 import * as K from './config.ts';
 import { TOOLS, TUTORIAL } from './data.ts';
 import { act, raise, redraw } from './ai.ts';
-import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, lightBrazier, shove, trigger, addLight, isBoss, tendShade, type Ctx } from './engine.ts';
+import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, hurtEnemy, hurtPlayer, lightBrazier, shove, trigger, addLight, isBoss, tendShade, type Ctx } from './engine.ts';
 import { ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
 import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
 import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
@@ -17,7 +17,7 @@ interface Turn { state: GameState; events: GameEvent[]; ok: boolean; verb: Verb;
 
 export function newRun(o: NewRunOptions): StepResult {
   const vigil = Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
-  const maxOil = K.LANTERN_OIL[o.lantern] - (vigil >= 1 ? 15 : 0), hp = K.START_HP[o.lantern] - (vigil >= 7 ? 1 : 0);
+  const maxOil = K.LANTERN_OIL[o.lantern] - (vigil >= 1 ? 15 : 0), hp = K.START_HP[o.lantern] - (vigil >= 4 ? 1 : 0);
   const c: Ctx = {
     ev: [], bits: new Uint8Array(0),
     s: {
@@ -119,18 +119,24 @@ function choose(s0: GameState, index: number): Turn {
     if (offer) { gainAsh(c, -offer.cost); takeOffer(c, offer); } else if (!paid) declineBoon(c);
     // The first is a gift. What is left can be bought.
     const price = (offer?.cost ?? 0) + K.BOON_PRICE;
-    if (offer && s.offers.length > 1 && s.player.ash >= price) {
+    if (offer && s.vigil < 2 && s.offers.length > 1 && s.player.ash >= price) {
       s.offers = s.offers.filter((o) => o !== offer).map((o) => ({ ...o, cost: price }));
       setPhase(c, 'boon');
       return done(c, 'none');
     }
-    if (isBossFloor(s.floor.index + 1)) enterFloor(c, s.floor.index + 1, null);
-    else { s.offers = pathOffers(s); setPhase(c, 'path'); }
+    goOn(c);
     return done(c, 'none');
   }
   if (!offer) return refuse(s0, 'One of the ways must be taken.');
   enterFloor(c, s.floor.index + 1, offer.id);
   return done(c, 'none');
+}
+
+/** On to the next floor, by a way the player chooses unless a keeper waits there. */
+function goOn(c: Ctx): void {
+  const { s } = c;
+  if (isBossFloor(s.floor.index + 1)) enterFloor(c, s.floor.index + 1, null);
+  else { s.offers = pathOffers(s); setPhase(c, 'path'); }
 }
 
 /** Things lying where the player now stands. A heart is left alone at full health. */
@@ -176,7 +182,11 @@ const cutsStone = (c: Ctx): boolean => has(c.s, 'sacristans_key') && (c.bits[c.s
 /** What walking into a tile would do, or why it cannot be done. */
 function intent(c: Ctx, to: Vec): Verb | string {
   const { s } = c, f = s.floor, e = enemyAt(s, to.x, to.y), t = tileAt(f, to.x, to.y);
-  if (e) return !isStoneIn(s, c.bits, e) || cutsStone(c) ? 'strike' : 'shove';
+  if (e) {
+    if (isStoneIn(s, c.bits, e) && !cutsStone(c)) return 'shove';
+    // The first lesson is light alone.
+    return s.tutorial && f.index === 1 ? 'The blade is the next lesson. Hold it with your light.' : 'strike';
+  }
   if (t === 'floor') return 'move';
   if (t === 'brazier') return f.braziers.find((b) => same(b, to))?.lit ? 'The brazier already burns.' : 'light';
   if (t === 'stairs') return f.stairsOpen ? 'descend' : f.boss ? 'The stair is sealed while its keeper stands.' : 'The stair is sealed. Light every brazier.';
@@ -372,8 +382,7 @@ function gather(c: Ctx): void {
   c.ev.push({ type: 'gathering' });
   c.bits = lightBits(s);
   if (f.boss || count >= K.GATHER_BITE) {
-    const loose = count >= K.GATHER_DOOM ? 2 : 1;
-    for (const e of s.enemies) if ((e.data.loose ?? 0) < loose) { e.data.loose = loose; c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) }); }
+    for (const e of s.enemies) if (!e.data.loose) { e.data.loose = 1; c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) }); }
   }
   const spots = f.boss ? [] : gatherSpots(s, c.bits).slice(0, 4);
   if (spots.length && s.enemies.length < K.GATHER_CROWD && s.enemies.filter((e) => e.data.called).length < K.CALLED) {
@@ -381,6 +390,7 @@ function gather(c: Ctx): void {
     s.rng = roll;
     raise(c, count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!).data.called = 1;
   }
+  if (count >= K.GATHER_DOOM) hurtPlayer(c, 1, 'other', true);
   f.gatherIn = Math.max(K.GATHER_MIN, K.GATHER_NEXT - count);
 }
 
@@ -393,6 +403,7 @@ function descend(c: Ctx, to: Vec): void {
     if (s.floor.index >= TUTORIAL.length) setPhase(c, 'won'); else enterFloor(c, s.floor.index + 1, null);
     return;
   }
+  if (s.vigil >= 7 && s.floor.boss) { goOn(c); return; }
   s.offers = boonOffers(s);
   setPhase(c, 'boon');
 }

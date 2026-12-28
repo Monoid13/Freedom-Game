@@ -124,7 +124,7 @@ export function lightBits(s: GameState, echo?: Uint8Array | null): Uint8Array {
     }
   }
   if (echo) for (let i = 0; i < out.length; i++) out[i]! |= echo[i]! & LANTERN;
-  const hearth = reachSq(BRAZIER_RADIUS + (p.relics.includes('cracked_halo') ? 1 : 0) - (s.vigil >= 4 ? 1 : 0));
+  const hearth = reachSq(BRAZIER_RADIUS + (p.relics.includes('cracked_halo') ? 1 : 0) - (s.vigil >= 5 ? 1 : 0));
   for (const b of f.braziers) if (b.lit) circle(out, f, b.x, b.y, hearth, HEARTH, 7);
   for (const l of f.lights) circle(out, f, l.x, l.y, reachSq(l.radius), l.kind === 'flare' ? FLARE : GLOW, 7);
   for (const e of s.enemies) if (e.kind === 'eclipse') swallow(out, f, e.x, e.y, ECLIPSE_REACH_SQ);

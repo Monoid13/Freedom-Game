@@ -145,7 +145,6 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
       if (s.char === 'K') place(index === 4 ? 'sexton' : index === 8 ? 'saintA' : 'drownedSun', s);
       if (s.char === 'J') place('saintB', s);
     }
-    if (vigil >= 5) for (const e of enemies) { e.hp += 2; e.maxHp += 2; }
   }
 
   const field = walkField(floor, start);
@@ -171,7 +170,6 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   if (omen === 'embers') extra('snuffer', 1);
   if (omen === 'reliquary') extra('brute', 1);
   if (omen === 'pilgrim') extra('husk', 2);
-  if (vigil >= 2) extra('husk', 1);
   if (spec.relics.includes('crow_tithe')) extra('husk', 2);
   // Few bodies, well spent: the fewer places are left for the budget, the costlier the creatures that may fill them.
   while (budget >= 1 && cast.length < CAST) {
@@ -217,7 +215,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
 
   // Some have stood in the light too long before you came. Those light never holds.
   const light = shuffle(stream(seed, 'awake', index), enemies.filter((e) => e.kind === 'husk' || e.kind === 'lurcher' || e.kind === 'cantor' || e.kind === 'wraith'));
-  for (const e of light.slice(0, AWAKE[index])) e.data.loose = 2;
+  for (const e of light.slice(0, AWAKE[index]! + (vigil >= 6 ? 2 : 0))) e.data.loose = 2;
 
   // Things worth walking for.
   const ri = stream(seed, 'items', index);
@@ -229,7 +227,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   };
   const flasks = omen === 'drought' ? 0 : 1 + (omen === 'moths' ? 1 : 0);
   for (let i = 0; i < flasks; i++) drop('oil', 1);
-  if (index % 4 === 3 || omen === 'fog') drop('heart', 1);
+  if (omen === 'fog') drop('heart', 1);
   if (!floor.boss && chance(ri, 0.5)) drop('ash', 2 + int(ri, 2));
   if (omen === 'reliquary') {
     const tools = Object.keys(TOOLS).filter((k) => !spec.locked.includes(k));
