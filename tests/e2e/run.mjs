@@ -113,16 +113,16 @@ let url;
 /**
  * Lets one whole frame reach the driver, and none after it: it stays on the page, and the photograph does not wait for
  * the next ones. A still scene is drawn only now and then, so this waits for a frame that was drawn, not for a frame.
+ * WebKit always shows the frame before the last one, for as long as no other is drawn, so there it takes two.
  */
-const drawOnce = (page) => page.evaluate(async () => {
-  window.__drawn = false;
+const drawOnce = (page) => page.evaluate(async (frames) => {
   window.__draw = true;
-  const frame = () => new Promise((r) => requestAnimationFrame(r));
-  while (!window.__drawn) await frame();
+  for (let i = 0; i < frames; i++) {
+    window.__drawn = false;
+    while (!window.__drawn) await new Promise((r) => requestAnimationFrame(r));
+  }
   window.__draw = false;
-  // Drawn is not yet shown: WebKit photographs the picture before until the next frame has begun.
-  for (let i = 0; i < 2; i++) await frame();
-});
+}, engine === 'webkit' ? 2 : 1);
 
 /** What every page of a context gets before its own scripts run. */
 async function prepare(context, options) {
