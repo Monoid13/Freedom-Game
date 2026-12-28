@@ -345,7 +345,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (scene.lamp) addLight(scene.lamp.x + 0.5, scene.lamp.y + 0.5, 0.8, 6.4, p.brazier, 3, 1, Math.cos(scene.lamp.angle), Math.sin(scene.lamp.angle), 0.66, 0.07);
     // A shining reliquary: light falls on it, and it passes that on.
     for (const a of scene.actors.values()) {
-      if (a.lit > 0.02 && (a.kind as string) === 'monstrance') addLight(a.x + 0.5, a.y + 0.5, 0.9, 3.2, p.brazier, 2 * a.lit * (1 + calm * 0.05 * Math.sin(t * 6.1 + a.seed)), 0);
+      if (a.lit > 0.02 && a.kind === 'monstrance') addLight(a.x + 0.5, a.y + 0.5, 0.9, 3.2, p.brazier, 2 * a.lit * (1 + calm * 0.05 * Math.sin(t * 6.1 + a.seed)), 0);
     }
     bodyN = 0;
     for (const a of scene.actors.values()) {
@@ -635,7 +635,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const fr = framesOf(a.kind);
     const w = a.wind ? 2 : 0;
     putSprite(g, fr[w]!, fr[w + 1]!);
-    if (!mirror && (a.kind as string) === 'monstrance' && a.lit > 0.02) fx(FX.pool, sp.x, y - 0.8, 0.7, 0.7, HOT, 0.45 * a.lit, 0, y);
+    if (!mirror && a.kind === 'monstrance' && a.lit > 0.02) fx(FX.pool, sp.x, y - 0.8, 0.7, 0.7, HOT, 0.45 * a.lit, 0, y);
   }
   const BLACK: RGB = [0, 0, 0];
   const STONE: RGB = [0.34, 0.33, 0.31];

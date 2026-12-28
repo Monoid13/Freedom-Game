@@ -1,6 +1,6 @@
 /** What is on stage: positions, poses and light as the eye sees them, moving towards the state the rules gave. */
-import type { Dir, Enemy, EnemyKind, Floor, GameEvent, GameState, Vec } from '../core/index';
-import { computeLight, creatureStates, isInverted } from '../core/index';
+import type { Enemy, EnemyKind, GameEvent, GameState, Vec } from '../core/index';
+import { computeLight, creatureStates, isInverted, lampDir } from '../core/index';
 import { FLAME_AT, type View } from './art/bearers';
 import { isBoss } from './art/creatures';
 import { approach, clamp01, inOut, lerp, outCubic, thrust, turn } from './easing';
@@ -72,15 +72,10 @@ export interface Bearer {
   open: boolean;
   /** 0 dark .. 1 burning, eased. */
   flame: number;
-  hurtAt: number; hurtX: number; hurtY: number; lungeAt: number; lungeX: number; lungeY: number; deadAt: number;
+  hurtAt: number; hurtX: number; hurtY: number; lungeAt: number; lungeX: number; lungeY: number; deadAt: number; gutterAt: number;
 }
 
 const NEVER = -1e9;
-/** Where the turning lamp stands and points: a quarter turn to the right every second turn. */
-export function lampOf(f: Floor & { lamp?: Vec }): (Vec & { dir: Dir }) | null {
-  return f.lamp ? { x: f.lamp.x, y: f.lamp.y, dir: ((f.turn >> 1) & 3) as Dir } : null;
-}
-
 /** What is left of an entrance once the player acts, in ms. */
 const HURRY = 160;
 const angleOf = (dir: number): number => (dir - 1) * Math.PI * 0.5;
@@ -94,7 +89,7 @@ export class Scene {
   readonly fx: Particles;
   readonly player: Bearer = {
     x: 0, y: 0, fromX: 0, fromY: 0, toX: 0, toY: 0, moveAt: NEVER, moveDur: 1, blink: false, angle: 0, angleTo: 0,
-    view: 'front', flip: 1, open: true, flame: 1, hurtAt: NEVER, hurtX: 0, hurtY: 0, lungeAt: NEVER, lungeX: 0, lungeY: 0, deadAt: NEVER,
+    view: 'front', flip: 1, open: true, flame: 1, hurtAt: NEVER, hurtX: 0, hurtY: 0, lungeAt: NEVER, lungeX: 0, lungeY: 0, deadAt: NEVER, gutterAt: NEVER,
   };
   /** Scene clock in ms. Hit-stop halts it. */
   now = 0;
@@ -517,6 +512,8 @@ export class Scene {
       case 'playerMove': {
         p.fromX = p.x; p.fromY = p.y; p.toX = ev.to.x; p.toY = ev.to.y;
         p.moveAt = this.now; p.moveDur = 120;
+        // On the longest night a lantern that is carried on holds nothing: its flame ducks.
+        if (s.vigil >= 8 && p.open) p.gutterAt = this.now;
         p.blink = Math.abs(ev.to.x - ev.from.x) + Math.abs(ev.to.y - ev.from.y) > 1;
         this.faceTo(s.player.dir);
         const [x, y] = mid(ev.from);
@@ -941,7 +938,8 @@ export class Scene {
     p.y = lerp(p.fromY, p.toY, k);
     if (mt >= 1) p.blink = false;
     p.angle += turn(p.angle, p.angleTo) * approach(26, dt);
-    p.flame += ((p.deadAt > NEVER ? 0 : p.open ? 1 : 0) - p.flame) * approach(p.deadAt > NEVER ? 4 : 18, dt);
+    const gutters = this.now - p.gutterAt < 230;
+    p.flame += ((p.deadAt > NEVER ? 0 : p.open ? (gutters ? 0.2 : 1) : 0) - p.flame) * approach(p.deadAt > NEVER ? 4 : 18, dt);
     for (const a of this.actors.values()) {
       const m = a.moveDur > 0 ? clamp01((this.now - a.moveAt) / a.moveDur) : 1;
       const at = a.slide ? m : inOut(m);
@@ -970,9 +968,9 @@ export class Scene {
 
   /** The beam swings to where the rules have it. */
   private turnLamp(s: GameState, dt: number): void {
-    const at = lampOf(s.floor);
+    const at = s.floor.lamp;
     if (!at) { this.lamp = null; return; }
-    const to = angleOf(at.dir);
+    const to = angleOf(lampDir(s.floor));
     if (!this.lamp || this.lamp.x !== at.x || this.lamp.y !== at.y || this.reducedMotion) { this.lamp = { ...at, angle: to }; return; }
     this.lamp.angle += turn(this.lamp.angle, to) * approach(9, dt);
   }
