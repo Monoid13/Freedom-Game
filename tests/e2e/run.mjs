@@ -863,6 +863,12 @@ for (const view of VIEWPORTS.slice(0, 3)) test(`a fatal move needs a second pres
   await reload(t);
   await resume(t);
   const s = await t.state();
+  // Two presses that a busy page hears of together: the second was made before the warning could be read.
+  await t.page.evaluate(() => { for (let i = 0; i < 2; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true })); });
+  await t.page.locator('.fc-hint', { hasText: 'This costs your last heart' }).waitFor();
+  equal(await t.state(), s, 'two presses at once only warn');
+  await t.press('Escape');
+  await t.page.locator('.fc-hint', { hasText: 'This costs your last heart' }).waitFor({ state: 'detached' });
   await t.press('Space');
   await t.page.locator('.fc-hint', { hasText: 'This costs your last heart' }).waitFor();
   equal(await t.state(), s, 'the first press only warns');
@@ -1599,9 +1605,9 @@ test('the operating system can ask for reduced motion, and then nothing moves by
   await t.press('Escape');
   await descend(t, 'e2e still');
   // On the board the living still breathe, a third as deep as usual.
-  await still('board', 0.01);
+  await still('board', 0.0005);
   await t.expectAction({ type: 'shutter' }, () => t.press('f'));
-  await still('board after a turn', 0.01);
+  await still('board after a turn', 0.0005);
   await edit(t, "s.phase = 'won'; s.enemies = []; s.floor.index = 12; s.ending = 'dawn';");
   await reload(t);
   await resume(t, 'summary');

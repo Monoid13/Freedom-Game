@@ -7,7 +7,6 @@ import type { Settings } from './profile';
 /** Scenes paint themselves over their first frames and then fade in. */
 const FADE_MS = 1300;
 const FADE_FRAMES = 8;
-const AHEAD = !new URLSearchParams(location.search).has('noahead');
 
 type Picture = 'title' | 'dawn' | 'dusk';
 
@@ -207,7 +206,7 @@ export class Stage {
     this.warmFrames++;
     this.quiet += gap;
     const { fresh, busy } = this;
-    if (AHEAD && this.picture?.kind === 'title' && !fresh && this.spare === undefined) this.prepare();
+    if (covered && this.picture?.kind === 'title' && !fresh && this.spare === undefined) this.prepare();
     if (this.spare && this.spare.board.progress() !== 'shown') {
       this.spare.board.frame(now);
       // The title rests while the driver compiles: both at once would hold up the page.

@@ -36,15 +36,19 @@ export interface PlayHost {
   /** Something was chosen and the choice stays open. */
   chooseAgain(): void;
   music(): void;
+  /** When the key, finger or button that is being answered went down, on the clock of `performance.now()`. */
+  pressedAt(): number;
   /** Begin this station again. */
   restart(): void;
 }
 
 export class Play {
   /** One press may wait for the current animation. A second one hurries the first along, so none is lost. */
-  private queued: Action | null = null;
+  private queued: { action: Action; at: number } | null = null;
   /** An action that was shown and now needs a second press. */
   private armed: string | null = null;
+  /** When the warning could first be read. A press from before that is not an answer to it, however late it arrives. */
+  private warnedAt = Infinity;
   private walk: { goal: Vec } | null = null;
   private aim: Aim | null = null;
   private lookAt: Vec | null = null;
@@ -126,18 +130,19 @@ export class Play {
     this.hud.hideBanner();
     if (this.stage.busy) {
       const waiting = this.queued;
-      this.queued = action;
+      const now = { action, at: this.host.pressedAt() };
+      this.queued = now;
       if (waiting) {
         this.queued = null;
-        this.perform(waiting);
-        if (!this.pendingPhase && this.host.playing()) this.queued = action;
+        this.perform(waiting.action, waiting.at);
+        if (!this.pendingPhase && this.host.playing()) this.queued = now;
       }
       return;
     }
-    this.perform(action);
+    this.perform(action, this.host.pressedAt());
   }
 
-  private perform(action: Action): void {
+  private perform(action: Action, at: number): void {
     const s = this.state;
     const f = forecast(s, action);
     if (!f.ok) {
@@ -154,13 +159,14 @@ export class Play {
     const { settings } = this.session.profile;
     // Nothing is at stake where every action can be taken back.
     const ask = (settings.confirmLast && f.fatal && s.station === null) || settings.previewFirst;
-    if (ask && this.armed !== key) {
+    if (ask && (this.armed !== key || at < this.warnedAt)) {
+      if (this.armed !== key) this.warnedAt = Infinity;
       this.armed = key;
       const hint = f.fatal ? 'This costs your last heart. Press again to do it anyway.' : 'Press again to do it.';
       this.hud.forecast(f, hint, true);
       this.hud.announce(`${f.title}. ${f.phrases.map((p) => p.text).join(' ')} ${hint}`);
       this.stage.overlay({ preview: f.preview });
-      this.audio.ui(f.fatal ? 'deny' : 'hover');
+      this.audio.ui(f.fatal ? 'doom' : 'hover');
       return;
     }
     this.commit(action);
@@ -234,6 +240,7 @@ export class Play {
 
   /** Called after every drawn frame: things that wait for the animation to end. */
   tick(now: number): void {
+    if (this.armed && this.warnedAt === Infinity) this.warnedAt = performance.now();
     if (this.shadeAt !== null && now >= this.shadeAt && this.host.playing()) {
       this.shadeAt = null;
       this.hud.banner(SHADE.title, SHADE.text, plural(this.state.shades, 'shade'));
@@ -241,7 +248,7 @@ export class Play {
     if (this.stage.busy || !this.host.playing()) return;
     if (!this.armed && !this.aim) this.offerHelp();
     if (this.pendingPhase) { if (now >= this.lookUntil) this.leaveBoard(); return; }
-    if (this.queued) { const a = this.queued; this.queued = null; this.perform(a); } else if (this.walk) this.stride();
+    if (this.queued) { const a = this.queued; this.queued = null; this.perform(a.action, a.at); } else if (this.walk) this.stride();
   }
 
   /** The lessons and the first floors of the first descents also say what does not hurt, not only what does. */
@@ -418,10 +425,11 @@ export class Play {
     if (this.state.station === null || this.stage.busy || this.pendingPhase) return;
     const way = this.session.help();
     if (!way) { this.audio.ui('deny'); return; }
-    if (this.armed === JSON.stringify(way.action)) { this.commit(way.action); return; }
+    if (this.armed === JSON.stringify(way.action)) { if (this.host.pressedAt() >= this.warnedAt) this.commit(way.action); return; }
     if (way.back) { this.clear(); this.stage.reset(this.state); this.hud.log([]); }
     this.refresh();
     this.armed = JSON.stringify(way.action);
+    this.warnedAt = Infinity;
     const s = this.state;
     const f = forecast(s, way.action);
     const at = way.action.type === 'tool' ? way.action.target : undefined;

@@ -1,7 +1,8 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, tally, topVigil, toTry } from '../../src/app/deeds';
 import { cleanSeed, dailyLantern, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
 import { CURSED_HINT, HINTS, nextHint } from '../../src/app/hints';
+import { listenToPointer, type PointerHost } from '../../src/app/pointer';
 import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type KeyChoice } from '../../src/app/input';
 import { defaultProfile, loadProfile, PROFILE_KEY, PROFILE_VERSION, readProfile, recordRun, saveProfile, solved, type RunRecord } from '../../src/app/profile';
 import { extend, frames, leadsTo, TRAIL_TURNS, type Trail } from '../../src/app/replay';
@@ -761,5 +762,34 @@ describe('pace: detail follows what the device can do', () => {
     expect(drawn(interval({ ...m, quiet: 5000 }), 60)).toBe(30);
     expect(drawn(interval({ ...m, quiet: 60_000 }), 60)).toBeLessThanOrEqual(17);
     expect(drawn(interval({ ...m, covered: true, picture: true }), 60)).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('a finger on the board', () => {
+  const setUp = (): { send: (type: string, timeStamp: number) => void; did: string[] } => {
+    const on = new Map<string, (e: unknown) => void>();
+    const board = { addEventListener: (type: string, f: (e: unknown) => void) => on.set(type, f), setPointerCapture: () => undefined };
+    const did: string[] = [];
+    const host: PointerHost = { tileAt: () => ({ x: 1, y: 1 }), click: () => did.push('click'), tap: () => did.push('tap'), hold: () => did.push('hold'), pointAt: () => undefined };
+    listenToPointer(board as unknown as HTMLElement, host);
+    return { did, send: (type, timeStamp) => on.get(type)!({ isPrimary: true, pointerType: 'touch', pointerId: 1, clientX: 5, clientY: 5, timeStamp }) };
+  };
+  beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('window', { setTimeout }); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  test('that rests looks, and does not also act when it is lifted', () => {
+    const { send, did } = setUp();
+    send('pointerdown', 0);
+    vi.advanceTimersByTime(600);
+    send('pointerup', 600);
+    expect(did).toEqual(['hold']);
+  });
+
+  test('that tapped still acts when a busy page hears of the lifting too late', () => {
+    const { send, did } = setUp();
+    send('pointerdown', 0);
+    vi.advanceTimersByTime(900);
+    send('pointerup', 80);
+    expect(did.at(-1)).toBe('tap');
   });
 });
