@@ -342,9 +342,10 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const dying = l.ttl !== null && l.ttl <= 2 ? 0.7 : 1;
       addLight(l.x + 0.5, l.y + 0.5, l.kind === 'moon' ? 2.4 : 0.6, l.radius + 1.2, c, (l.kind === 'moon' ? 1.5 : 2.3) * f * dying, 0);
     }
+    if (scene.lamp) addLight(scene.lamp.x + 0.5, scene.lamp.y + 0.5, 0.8, 6.4, p.brazier, 3, 1, Math.cos(scene.lamp.angle), Math.sin(scene.lamp.angle), 0.66, 0.07);
     // A shining reliquary: light falls on it, and it passes that on.
     for (const a of scene.actors.values()) {
-      if (a.stone > 0.02 && (a.kind as string) === 'monstrance') addLight(a.x + 0.5, a.y + 0.5, 0.9, 3.2, p.brazier, 2 * a.stone * (1 + calm * 0.05 * Math.sin(t * 6.1 + a.seed)), 0);
+      if (a.lit > 0.02 && (a.kind as string) === 'monstrance') addLight(a.x + 0.5, a.y + 0.5, 0.9, 3.2, p.brazier, 2 * a.lit * (1 + calm * 0.05 * Math.sin(t * 6.1 + a.seed)), 0);
     }
     bodyN = 0;
     for (const a of scene.actors.values()) {
@@ -634,7 +635,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const fr = framesOf(a.kind);
     const w = a.wind ? 2 : 0;
     putSprite(g, fr[w]!, fr[w + 1]!);
-    if (!mirror && (a.kind as string) === 'monstrance' && a.stone > 0.02) fx(FX.pool, sp.x, y - 0.8, 0.7, 0.7, HOT, 0.45 * a.stone, 0, y);
+    if (!mirror && (a.kind as string) === 'monstrance' && a.lit > 0.02) fx(FX.pool, sp.x, y - 0.8, 0.7, 0.7, HOT, 0.45 * a.lit, 0, y);
   }
   const BLACK: RGB = [0, 0, 0];
   const STONE: RGB = [0.34, 0.33, 0.31];
@@ -771,6 +772,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         if (!mirror) under(FX.shadow, it.x, it.y - 0.02, 0.5, 0.17, BLACK, 0.6);
         const f = prop(it.key);
         putSprite(g, f, f);
+        if (scene.lamp && it.x === scene.lamp.x + 0.5 && Math.floor(it.y) === scene.lamp.y) flame(it.x, it.y - 1.05, 0.3, pal.brazier, 1, it.seed, it.y);
         break;
       }
       case 'pickup': {
@@ -1287,7 +1289,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       if (!curtain.ready()) return;
       // Everything that sways, breathes or flickers by itself runs on this clock. At zero all of it is at rest.
       time = scene.reducedMotion ? 0 : time + dt / 1000;
-      if (rest.skip(dt, scene.reducedMotion && !scene.busy())) return;
+      if (rest.skip(dt, scene.reducedMotion && !scene.busy() && !!gpu.sheet?.complete)) return;
       scene.update(dt);
       const on = overlay?.preview?.ok && s.phase === 'play' ? 1 : 0;
       predictMix += (on - predictMix) * Math.min(1, dt * 0.016);

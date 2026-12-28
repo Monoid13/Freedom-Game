@@ -40,6 +40,9 @@ const ROOMS: Record<string, Room> = {
   'The Reading Room': room('boards', '#a87c52', 0.62, 'none', '#3f5248', '#b08850', 'books', 0.24, 'shelves', [1.14, 1, 0.88]),
   'The Lady Chapel': room('cheque', '#a894a0', 0.35, 'rose', '#654680', '#d8c0b0', 'petals', 0.3, 'windows', [1.1, 0.94, 1.08]),
   "The Sexton's Garden": room('cobble', '#77705a', 0.45, 'none', '#4d4030', '#8a7a58', 'bones', 0.2, 'stone', [0.92, 1.1, 0.95]),
+  'The Scriptorium': room('plates', '#94805e', 0.45, 'border', '#3a4a5e', '#c0a068', 'books', 0.34, 'shelves', [1.08, 1.02, 0.92]),
+  'The Herb Garden': room('brick', '#8a8462', 0.4, 'rings', '#56703a', '#a8a468', 'leaves', 0.26, 'stone', [0.96, 1.12, 0.88]),
+  'The Long Refectory': room('flags', '#a2805c', 0.4, 'aisle', '#46583a', '#c8a060', 'candles', 0.16, 'drapes', [1.12, 0.99, 0.9]),
 
   'The Sluice': room('plates', '#7a8a8e', 0.4, 'none', '#3f5a60', '#8aa8a4', 'rubble', 0.2, 'pipes', [0.9, 1, 1.08]),
   'Flooded Crypt': room('flags', '#8a8c8a', 0, 'border', '#2c565a', '#7fa89c', 'bones', 0.16, 'niches', [1, 1, 1]),
@@ -49,6 +52,9 @@ const ROOMS: Record<string, Room> = {
   'The Overflow': room('flags', '#6f8a72', 0.4, 'none', '#3c6a50', '#88a880', 'reeds', 0.32, 'pipes', [0.9, 1.14, 0.84]),
   'Drowned Stair': room('brick', '#6d8494', 0.45, 'aisle', '#2f4a66', '#8fb0c0', 'glass', 0.16, 'windows', [0.9, 0.96, 1.16]),
   'The Weir': room('boards', '#7e7a66', 0.55, 'none', '#4a4636', '#8c8468', 'chains', 0.14, 'pipes', [1.08, 1.04, 0.9]),
+  'The Low Quay': room('boards', '#6c7c78', 0.5, 'transept', '#3a4e54', '#98a898', 'chains', 0.2, 'stone', [0.94, 1.04, 1.04]),
+  'The Undertow': room('cobble', '#64808c', 0.45, 'aisle', '#22506a', '#86b4c4', 'reeds', 0.24, 'windows', [0.84, 1, 1.18]),
+  'The Four Cisterns': room('hex', '#84907c', 0.4, 'star', '#2e6458', '#a4c0a0', 'rubble', 0.14, 'pipes', [0.94, 1.08, 0.94]),
   'The Chapel of the Twins': room('cheque', '#8e9aa0', 0.35, 'star', '#2f5a68', '#c0d0c8', 'glass', 0.16, 'windows', [1, 1, 1.05]),
 
   'Ossuary': room('cobble', '#8a7c6c', 0.45, 'none', '#5a4a3c', '#b8a484', 'bones', 0.34, 'skulls', [1.08, 1, 0.92]),
@@ -59,6 +65,9 @@ const ROOMS: Record<string, Room> = {
   'The Cracked Dome': room('plates', '#6a7088', 0.4, 'rings', '#39406a', '#a8a0c0', 'glass', 0.26, 'windows', [0.88, 1, 1.18]),
   'The Last Choir': room('boards', '#805c50', 0.6, 'rose', '#34495e', '#c8a464', 'books', 0.2, 'drapes', [1.1, 0.96, 0.96]),
   'Procession of Bone': room('brick', '#93877a', 0.45, 'aisle', '#4a3048', '#c8b494', 'petals', 0.22, 'skulls', [1.02, 1, 1.02]),
+  'The Marrow Gallery': room('brick', '#a08c78', 0.4, 'transept', '#4e2e44', '#d0b890', 'bones', 0.28, 'ribs', [1.08, 0.97, 0.96]),
+  'The Hollow Crown': room('hex', '#75683e', 0.35, 'star', '#4a3a6a', '#e4b850', 'glass', 0.12, 'gilt', [1.06, 1, 0.94]),
+  'The Reliquary Vault': room('cheque', '#6a5a78', 0.4, 'border', '#3c2c50', '#c09a60', 'candles', 0.24, 'niches', [1, 0.94, 1.12]),
 
   'The Turning Lamp': room('plates', '#8a8272', 0.4, 'sun', '#4a5a78', '#d0ac58', 'rubble', 0.1, 'windows', [1, 1.01, 1]),
   'The Drowned Choir': room('cheque', '#6f9090', 0.45, 'rings', '#1f6464', '#9fd0c0', 'reeds', 0.28, 'niches', [0.88, 1.06, 1.02]),

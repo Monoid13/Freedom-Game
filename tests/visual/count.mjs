@@ -1,6 +1,6 @@
 /**
  * What one picture costs, in counts and not in time, for the fullest boards on a phone and on a large screen.
- *   node tests/visual/count.mjs
+ *   node tests/visual/count.mjs [part of a line's name, such as "phone", "2560" or "sun"]
  * `fill` is the area drawn per frame, in screens: how often every pixel of the canvas is worked on, by which program.
  * `board` is the size of the lit scene, before it is scaled to the canvas.
  */
@@ -39,11 +39,13 @@ function countWork() {
   });
 }
 
+const only = process.argv[2] ?? '';
 const server = await serve();
 const browser = await launch();
 for (const [name, width, height, dpr, insets] of [['phone 390x844 at 3x', 390, 844, 3, '&it=120&ib=300'], ['2560x1440', 2560, 1440, 1, '&it=40&ib=40']]) {
   for (const [scene, stratum] of [['crowd', 'cloister'], ['crowd', 'cistern'], ['crowd', 'undersun'], ['sexton', 'cloister'], ['saints', 'cistern'], ['sun', 'undersun']]) {
     for (const low of ['', '&low=1']) {
+      if (!`${name} ${scene} ${stratum}${low ? ' low' : ''}`.includes(only)) continue;
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
       await page.addInitScript(countWork);
       await page.addInitScript((s) => { window.strides = s; }, [SPRITE, EFFECT]);

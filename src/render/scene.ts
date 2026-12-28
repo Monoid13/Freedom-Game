@@ -1,5 +1,5 @@
 /** What is on stage: positions, poses and light as the eye sees them, moving towards the state the rules gave. */
-import type { Enemy, EnemyKind, GameEvent, GameState, Vec } from '../core/index';
+import type { Dir, Enemy, EnemyKind, Floor, GameEvent, GameState, Vec } from '../core/index';
 import { computeLight, creatureStates, isInverted } from '../core/index';
 import { FLAME_AT, type View } from './art/bearers';
 import { isBoss } from './art/creatures';
@@ -76,6 +76,11 @@ export interface Bearer {
 }
 
 const NEVER = -1e9;
+/** Where the turning lamp stands and points: a quarter turn to the right every second turn. */
+export function lampOf(f: Floor & { lamp?: Vec }): (Vec & { dir: Dir }) | null {
+  return f.lamp ? { x: f.lamp.x, y: f.lamp.y, dir: ((f.turn >> 1) & 3) as Dir } : null;
+}
+
 /** What is left of an entrance once the player acts, in ms. */
 const HURRY = 160;
 const angleOf = (dir: number): number => (dir - 1) * Math.PI * 0.5;
@@ -100,6 +105,8 @@ export class Scene {
   /** Farthest lantern-lit tile from the player, in tiles. */
   lanternReach = 4;
   inverted = 0;
+  /** The great lamp of a floor whose beam turns. */
+  lamp: { x: number; y: number; angle: number } | null = null;
   reveal = 1;
   shake = 0;
   flash = 0;
@@ -935,6 +942,7 @@ export class Scene {
     }
     for (let i = this.ghosts.length - 1; i >= 0; i--) if (this.now - this.ghosts[i]!.at > this.ghosts[i]!.dur) this.ghosts.splice(i, 1);
     for (let i = this.rings.length - 1; i >= 0; i--) if (this.now - this.rings[i]!.at > this.rings[i]!.dur) this.rings.splice(i, 1);
+    this.turnLamp(s, dt);
     const inv = isInverted(s) ? 1 : 0;
     this.inverted += (inv - this.inverted) * approach(5, dt);
     this.reveal = this.reducedMotion ? Math.min(1, this.reveal + dt * 5) : Math.min(1, this.reveal + dt * (0.25 + this.reveal * 1.5));
@@ -945,6 +953,15 @@ export class Scene {
     this.easeMask(dt);
     this.ambientFx(dt, s);
     this.fx.update(dt);
+  }
+
+  /** The beam swings to where the rules have it. */
+  private turnLamp(s: GameState, dt: number): void {
+    const at = lampOf(s.floor);
+    if (!at) { this.lamp = null; return; }
+    const to = angleOf(at.dir);
+    if (!this.lamp || this.lamp.x !== at.x || this.lamp.y !== at.y || this.reducedMotion) { this.lamp = { ...at, angle: to }; return; }
+    this.lamp.angle += turn(this.lamp.angle, to) * approach(9, dt);
   }
 
   /** Tell the shader where somebody stands, so that nothing tall hides them. */

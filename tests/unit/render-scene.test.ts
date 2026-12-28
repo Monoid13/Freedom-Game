@@ -6,7 +6,7 @@ import type { Plan } from '../../src/render/art/atlas';
 import { Curtain, type GL, program } from '../../src/render/gl';
 import { seedOf } from '../../src/render/noise';
 import { Rest } from '../../src/render/pace';
-import { Scene } from '../../src/render/scene';
+import { Scene, lampOf } from '../../src/render/scene';
 import { Sheet } from '../../src/render/sheet';
 
 const painted = vi.hoisted(() => [] as string[]);
@@ -247,5 +247,14 @@ describe('rest', () => {
 
   it('never leaves a picture out while something moves by itself', () => {
     expect(drawn(new Rest(), 3000, 16, false)).toBe(3000);
+  });
+});
+
+describe('the turning lamp', () => {
+  it('points up first and goes a quarter turn to the right every second turn', () => {
+    const { floor } = newRun({ seed: 'lamp', lantern: 'hooded' }).state;
+    expect(lampOf(floor)).toBeNull();
+    const dirs = Array.from({ length: 10 }, (_, turn) => lampOf({ ...floor, turn, lamp: { x: 5, y: 4 } })!.dir);
+    expect(dirs).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 0, 0]);
   });
 });
