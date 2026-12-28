@@ -47,6 +47,9 @@ const RED: RGB = [0.92, 0.12, 0.05];
 const HELD: RGB = [0.62, 0.68, 0.78];
 const RIM_FLESH: RGB = [0.4, 0.04, 0.025];
 const BLOOM_LEVELS = { high: 5, low: 2 } as const;
+/** Frames given to a driver that is still compiling, and ms spent on its results in one frame. */
+const LINK_POLLS = 30;
+const LINK_MS = 4;
 /** The cheap path draws the lit scene at this share of CSS resolution; marks stay at full sharpness. */
 const LOW_SCALE = 0.62;
 /** But never so few pixels a tile that figures stop being readable. */
@@ -99,6 +102,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   /* ---------- resources ---------- */
 
   let linked = false;
+  const unlink = (): void => { linked = false; polls = collected = 0; fence = null; };
   const defines = (): string => (quality === 'low' ? '#define LOW 1\n' : '');
 
   function build(): Gpu {
@@ -128,16 +132,38 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       shadowRt: target(gl, SHADOW_RES, MAX_LIGHTS, small, gl.NEAREST), hdr,
       main: null, reflect: null, mips: [], ups: [],
     };
-    linked = false;
+    unlink();
     return g;
   }
 
-  /** The driver compiles while the floor is painted. Asking for the result any earlier would only be waiting. */
-  function link(g: Gpu): void {
-    if (linked) return;
+  /**
+   * The driver compiles while the floor is painted. After that it is given a few more frames, and its programs are
+   * collected for a few ms a frame, so that waiting for it never holds up the page. True once all can be used.
+   */
+  function link(g: Gpu): boolean {
+    if (linked) return true;
+    const all = [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final];
+    // Any question to the driver waits for all it was told before. A fence can be looked at without waiting.
+    if (!fence) {
+      fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      return false;
+    }
+    const busy = gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.UNSIGNALED || !all.every((p) => p.ready());
+    if (busy && polls++ < LINK_POLLS) return false;
+    const until = performance.now() + LINK_MS;
+    for (; collected < all.length; collected++) {
+      if (performance.now() > until) return false;
+      all[collected]!.finish();
+    }
     linked = true;
-    for (const p of [g.shadow, g.board, g.sprite, g.fx, g.down, g.up, g.final]) p.finish();
+    gl.deleteSync(fence);
+    fence = null;
+    return false;
   }
+  let fence: WebGLSync | null = null;
+  let polls = 0;
+  let collected = 0;
 
   function freeTargets(g: Gpu): void {
     freeTarget(gl, g.main);
@@ -1235,7 +1261,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           gl.deleteProgram(gpu.sprite.id);
           gpu.board = program(gl, BOARD_VS, defines() + BOARD_FS);
           gpu.sprite = program(gl, SPRITE_VS, defines() + SPRITE_FS);
-          linked = false;
+          unlink();
         }
         sizeDirty = true;
         scene.boardDirty = true;
@@ -1249,9 +1275,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const s = scene.state;
       if (!s || !gpu || gl.isContextLost()) return;
       if (layout.scrolls) relayout();
-      ensureTargets(gpu);
       // The clock waits until the picture can be drawn whole. Meanwhile there is darkness, and not the floor we have left.
-      if (!ensureSheet(gpu, s) || !ensureBoard(gpu, s)) {
+      if (!ensureSheet(gpu, s) || !ensureBoard(gpu, s) || !link(gpu)) {
         if (shown !== boardKey(s) && shown) {
           bindTarget(null);
           gl.clearColor(0.012, 0.012, 0.02, 1);
@@ -1269,8 +1294,9 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const hurt = s.phase === 'play' && s.player.hp === 1 && s.player.maxHp > 1 && !s.station && !s.tutorial ? 1 : 0;
       dread += (near - dread) * Math.min(1, dt * 0.004);
       pain += (hurt - pain) * Math.min(1, dt * 0.004);
+      // Resizing clears the canvas, so it waits for the frame that fills it again.
+      ensureTargets(gpu);
       uploadMask(gpu);
-      link(gpu);
       draw(gpu, s);
     },
     resize(cssW, cssH, dpr, ins) {

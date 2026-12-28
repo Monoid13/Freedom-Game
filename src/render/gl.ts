@@ -13,6 +13,8 @@ export function getContext(canvas: HTMLCanvasElement): GL {
 
 export interface Program {
   readonly id: WebGLProgram;
+  /** False while the driver is known to be still at work, so that finish() would hold up the page. */
+  ready(): boolean;
   /**
    * Waits for the driver, throws if it refused the shader, and looks up the uniforms. Start every program before
    * finishing the first: drivers compile side by side.
@@ -55,6 +57,10 @@ export function program(gl: GL, vs: string, fs: string, attribs: string[] = []):
   };
   return {
     id, finish,
+    ready: () => {
+      const ext = gl.getExtension('KHR_parallel_shader_compile');
+      return finished || !ext || gl.isContextLost() || gl.getProgramParameter(id, ext.COMPLETION_STATUS_KHR) !== false;
+    },
     u: (name) => {
       // Null would make every uniform call do nothing, without a word.
       if (!finished) throw new Error(`render: ${name} was asked for before the program was finished`);

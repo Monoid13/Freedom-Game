@@ -20,7 +20,7 @@ vi.mock('../../src/render/art/atlas', () => ({
 /** Answers every call and counts it. */
 function fakeGl(answers: Record<string, unknown> = {}): { gl: GL; calls: Record<string, number> } {
   const calls: Record<string, number> = {};
-  const gl = new Proxy({}, { get: (_, name: string) => (/^[A-Z]/.test(name) ? name : () => { calls[name] = (calls[name] ?? 0) + 1; return answers[name] ?? {}; }) });
+  const gl = new Proxy({}, { get: (_, name: string) => (/^[A-Z]/.test(name) ? name : () => { calls[name] = (calls[name] ?? 0) + 1; return name in answers ? answers[name] : {}; }) });
   return { gl: gl as GL, calls };
 }
 
@@ -52,6 +52,14 @@ describe('sprite sheet', () => {
 });
 
 describe('shader programs', () => {
+  it('say when the driver is still at work, and are ready where it cannot tell', () => {
+    const at = (answers: Record<string, unknown>): boolean => program(fakeGl({ isContextLost: false, ...answers }).gl, '', '').ready();
+    const getExtension = { COMPLETION_STATUS_KHR: 37297 };
+    expect(at({ getExtension, getProgramParameter: false })).toBe(false);
+    expect(at({ getExtension, getProgramParameter: true })).toBe(true);
+    expect(at({ getExtension: null, getProgramParameter: false })).toBe(true);
+  });
+
   it('refuse to look up uniforms before they are finished', () => {
     const { gl } = fakeGl({ getProgramParameter: 1, getActiveUniform: { name: 'uL0[0]' }, isContextLost: false });
     const p = program(gl, '', '');
