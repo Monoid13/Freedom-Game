@@ -891,6 +891,25 @@ describe('rules that came with round 4 of the simulation', () => {
     expect(told).toBeGreaterThan(20);
     expect(nextHint({ ...start(), vigil: 8 }, ['goal'])?.id).toBe('longnight');
   });
+  test('a lit moth with its back to a wall changes places, and that is what is said', () => {
+    const s = scene(`
+      #######
+      #m@...#
+      #######`, { dir: W });
+    const go = { type: 'move', dir: W } as const;
+    const { state, events } = step(s, go);
+    expect([state.player.x, state.enemies[0]!.x], 'the rule itself').toEqual([1, 2]);
+    const f = forecast(s, go);
+    expect(f.title).toBe('Change places with the lamp moth');
+    expect(f.phrases.map((p) => p.text).join(' ')).not.toMatch(/budge/);
+    expect(narrate(s, events, state)[0]).toBe('You change places with the lamp moth.');
+    expect(aroundYou(s)).toMatch(/Ahead of you: change places with the lamp moth\./);
+    const free = scene(`
+      #######
+      #.m@..#
+      #######`, { dir: W });
+    expect(forecast(free, go).title).toBe('Shove the lamp moth west');
+  });
   test('the great pillar says where its beam points', () => {
     const s = start();
     const lamp: GameState = { ...s, floor: { ...s.floor, rule: 'lamp', lamp: { x: 3, y: 3 } } };

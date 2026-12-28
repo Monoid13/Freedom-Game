@@ -63,12 +63,19 @@ function group(state: GameState, ids: number[]): { names: string; count: number 
   return { names: cap(list), count: ids.length };
 }
 
+/** A lit moth that cannot be pushed further changes places with whoever pushes it. Its id, when that is what happens. */
+function passed(events: readonly GameEvent[]): number | null {
+  const push = events.find((e) => e.type === 'shove' && e.result === 'blocked');
+  return push?.type === 'shove' && events.some((e) => e.type === 'playerMove') ? push.target : null;
+}
 function titleOf(state: GameState, action: Action, p: Preview): string {
   const toward = action.type === 'move' || action.type === 'face' ? DIRS[action.dir] : '';
   const target = action.type === 'move' ? enemyAt(state, ahead(state.player, action.dir)) : undefined;
   switch (p.verb) {
     case 'strike': return target ? `Strike ${nameOf(target.kind)}` : `Strike ${toward}`;
-    case 'shove': return target ? `Shove ${nameOf(target.kind)} ${toward}` : `Shove ${toward}`;
+    case 'shove':
+      if (target?.kind === 'moth' && passed(step(state, action).events) !== null) return `Change places with ${nameOf(target.kind)}`;
+      return target ? `Shove ${nameOf(target.kind)} ${toward}` : `Shove ${toward}`;
     case 'light': return 'Light the brazier';
     case 'descend': return 'Take the stair down';
     case 'shrine': return 'Kneel at the shrine';
@@ -116,14 +123,16 @@ function foretell(state: GameState, action: Action): Forecast {
   const outcome = step(state, action);
   const fatal = preview.damage > 0 && (outcome.state.phase === 'dead' || (state.tutorial && preview.damage >= state.player.hp));
   if (preview.damage > 0) phrases.push({ tone: 'bad', ids: [], text: fatal ? (state.tutorial ? 'You fall, and the lesson starts again.' : state.station !== null ? 'You fall.' : 'You die.') : `You lose ${plural(preview.damage, 'heart')} to ${listed(wounders(outcome.events))}.` });
-  if (outcome.events.some((e) => e.type === 'shove' && e.result === 'blocked')) phrases.push({ tone: 'calm', ids: [], text: STUCK });
+  const places = passed(outcome.events);
+  if (places !== null) phrases.push({ tone: 'calm', ids: [places], text: 'It takes the tile you leave.' });
+  else if (outcome.events.some((e) => e.type === 'shove' && e.result === 'blocked')) phrases.push({ tone: 'calm', ids: [], text: STUCK });
   say('good', preview.kills, 'is killed', 'are killed');
   // After the last heart nothing else matters.
   if (fatal) return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal };
   const alive = (id: number): boolean => !preview.kills.includes(id);
   say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be free', 'will be free');
   say('held', preview.frozen.filter((id) => alive(id) && !now.frozen.includes(id)), 'will be held', 'will be held');
-  const at = landing(state, action, preview);
+  const at = outcome.state.floor.index === state.floor.index ? outcome.state.player : state.player;
   if (preview.threatened.some((t) => same(t, at))) {
     // An attack that was raised before and waits in the light is another matter than one raised just now.
     const aimed = outcome.state.enemies.filter((e) => e.windup?.tiles.some((t) => same(t, at)));
@@ -137,11 +146,6 @@ function foretell(state: GameState, action: Action): Forecast {
   if (!phrases.length) say('held', preview.frozen.filter(alive), 'stays held', 'stay held');
   if (!phrases.length) phrases.push({ tone: 'calm', ids: [], text: 'Nothing stirs.' });
   return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal: false };
-}
-
-/** Where the player will stand after a previewed action. */
-export function landing(state: GameState, action: Action, p: Preview): Vec {
-  return action.type === 'move' && p.verb === 'move' ? ahead(state.player, action.dir) : state.player;
 }
 
 /** Who hurt the player this turn, for whoever cannot see the log. */
@@ -257,7 +261,8 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
     switch (ev.type) {
       case 'strike': if (!dead.has(ev.target)) out.push(`You strike ${nameOf(kinds.get(ev.target) ?? 'husk')}.`); break;
       case 'shove':
-        if (ev.result === 'blocked') out.push(`${who(ev.target)} does not budge.`);
+        if (passed(events) === ev.target) out.push(`You change places with ${nameOf(kinds.get(ev.target) ?? 'husk')}.`);
+        else if (ev.result === 'blocked') out.push(`${who(ev.target)} does not budge.`);
         else if (ev.result === 'moved') out.push(`You shove ${nameOf(kinds.get(ev.target) ?? 'husk')}. It slides ${plural(distance(ev.from, ev.to), 'tile')}.`);
         else if (ev.result === 'collide') out.push(`You shove ${nameOf(kinds.get(ev.target) ?? 'husk')} into ${events.filter((e) => e.type === 'enemyHurt').length > 1 ? 'another creature. Both are hurt' : 'something hard'}.`);
         break;

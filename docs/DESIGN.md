@@ -43,7 +43,7 @@ stone or not. Into a wall, pillar, glass, brazier or shrine: it rests there unha
 - **Hearts**: 5 (Bullseye 6, Votive 4). They come back through relics, boons, shrines and ash.
 - **Oil**: burns 1 a turn while the shutter is open (Votive: every other turn). At 0 an open lantern still
   lights the one tile you face. A kill gives 3, a flask 15, a stair 8.
-- **Ash**: 1 to 6 for a kill. Spent at shrines, and after a floor on mending: 1 heart for 15 ash, and 10 more for each heart after the first,
+- **Ash**: 1 to 6 for a kill. Spent at shrines, and after a floor on mending: 1 heart for 20 ash, and 15 more for each heart after the first,
   for the rest of the descent. Beside that you take one boon; taking none gives 2 ash.
 - **The Gathering**: the first creature crawls from the dark after 30 turns, then the gaps shrink from 10 turns to 3.
   **While your shutter is closed the count runs twice as fast**, except for the Votive. At most 5 of those it called stand at once.
