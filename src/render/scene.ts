@@ -908,7 +908,7 @@ export class Scene {
       a.y = lerp(a.fromY, a.toY, at);
       if (a.slide) this.grindAlong(a, m);
       const step = dt * 4.6;
-      a.stone = a.stoneTo > a.stone ? Math.min(1, a.stone + step) : Math.max(0, a.stone - step * 1.2);
+      a.stone = a.stoneTo > a.stone ? Math.min(a.stoneTo, a.stone + step) : Math.max(a.stoneTo, a.stone - step * 1.2);
       a.lit += (a.litTo - a.lit) * approach(16, dt);
     }
     for (let i = this.ghosts.length - 1; i >= 0; i--) if (this.now - this.ghosts[i]!.at > this.ghosts[i]!.dur) this.ghosts.splice(i, 1);

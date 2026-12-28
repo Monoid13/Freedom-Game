@@ -69,6 +69,69 @@ export function program(gl: GL, vs: string, fs: string, attribs: string[] = []):
   };
 }
 
+/** Looks at a fence before it is taken as passed all the same, and ms spent on collecting programs in one frame. */
+const PATIENCE = 600;
+const LINK_MS = 4;
+
+/**
+ * Tells when the driver has done all it was told so far. Reading anything back would make the page wait for it; this
+ * only looks. A fence cannot pass while a script runs, so whoever asks twice in one task is not kept waiting.
+ */
+function fence(gl: GL): () => boolean {
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  let looks = 0;
+  let sameTask = false;
+  let passed = !sync;
+  return () => {
+    if (passed) return true;
+    passed = sameTask || ++looks > PATIENCE || gl.getSyncParameter(sync!, gl.SYNC_STATUS) !== gl.UNSIGNALED;
+    if (passed) gl.deleteSync(sync);
+    sameTask = true;
+    queueMicrotask(() => { sameTask = false; });
+    return passed;
+  };
+}
+
+/** Makes programs usable a little at a time: call it once a frame until it says true. */
+export function collect(gl: GL, all: readonly Program[]): () => boolean {
+  let idle: (() => boolean) | null = null;
+  let done = 0;
+  return () => {
+    if (done === all.length) return true;
+    idle ??= fence(gl);
+    if (!idle()) return false;
+    const until = performance.now() + LINK_MS;
+    while (done < all.length && performance.now() <= until) all[done++]!.finish();
+    return false;
+  };
+}
+
+/**
+ * Hides a canvas until its first picture is truly finished. Many drivers compile a shader once more when it first
+ * draws, and a browser that reads a visible canvas back holds up the whole page for as long as that takes.
+ */
+export class Curtain {
+  private idle: (() => boolean) | null = null;
+  constructor(private gl: GL, private canvas: HTMLCanvasElement) { canvas.style.visibility = 'hidden'; }
+
+  /** The first picture is not finished yet. */
+  get down(): boolean { return !!this.canvas.style.visibility; }
+  /** It has been asked for. */
+  get asked(): boolean { return this.idle !== null; }
+
+  /** Before each picture: false while the first one is still being made and no other should be asked for. */
+  ready(): boolean {
+    if (!this.down || !this.idle) return true;
+    if (!this.idle()) return false;
+    this.canvas.style.visibility = '';
+    return true;
+  }
+
+  /** After each picture. */
+  drawn(): void { this.idle ??= fence(this.gl); }
+}
+
 export function texture(gl: GL, filter: number, wrap: number = gl.CLAMP_TO_EDGE): WebGLTexture {
   const t = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, t);

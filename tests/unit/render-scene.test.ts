@@ -3,7 +3,7 @@ import type { EnemyKind, GameEvent, GameState } from '../../src/core/index';
 import { newRun } from '../../src/core/index';
 import { collect } from '../../src/audio/sfx';
 import type { Plan } from '../../src/render/art/atlas';
-import { type GL, program } from '../../src/render/gl';
+import { Curtain, type GL, program } from '../../src/render/gl';
 import { seedOf } from '../../src/render/noise';
 import { Scene } from '../../src/render/scene';
 import { Sheet } from '../../src/render/sheet';
@@ -134,6 +134,17 @@ describe('scene', () => {
     expect(marked()).toBe(true);
   });
 
+  it('leaves stone alone once it is stone', () => {
+    const s = run();
+    s.enemies = [foe(1, 'husk', 4, 4)];
+    s.floor.lights = [{ id: 9, x: 4, y: 4, kind: 'candle', radius: 1, ttl: null }];
+    const scene = new Scene(50);
+    scene.reset(s);
+    const seen = new Set<number>();
+    for (let i = 0; i < 20; i++) { scene.update(16); seen.add(scene.actors.get(1)!.stone); }
+    expect([...seen]).toEqual([1]);
+  });
+
   it('gives every part of the descent its own seed', () => {
     expect(new Set(['cloister', 'cistern', 'undersun'].map(seedOf)).size).toBe(3);
   });
@@ -143,7 +154,7 @@ describe('what only some rule sets know', () => {
   it('tells of shades and of stone that wakes', () => {
     const s = run();
     s.enemies = [foe(1, 'husk', 4, 4)];
-    for (const [name, sound] of [['shadeLeft', 'omen'], ['shade', 'omen'], ['shadeBurnt', 'dissolve'], ['woken', 'wake']] as const) {
+    for (const [name, sound] of [['shadeLeft', 'omen'], ['shade', 'omen'], ['shadeBurnt', 'dissolve'], ['woken', 'crack']] as const) {
       const scene = new Scene(50);
       scene.reset(s);
       const emit = vi.spyOn(scene.fx, 'emit');
@@ -160,5 +171,46 @@ describe('what only some rule sets know', () => {
     s.enemies = [foe(1, 'monstrance' as EnemyKind, 2, 2), foe(2, 'echo' as EnemyKind, 5, 5)];
     const moves: GameEvent[] = s.enemies.map((e) => ({ type: 'enemyMove', id: e.id, from: { x: e.x, y: e.y }, to: { x: e.x + 1, y: e.y } }));
     expect(collect(moves, s).map((h) => h.id).sort()).toEqual(['chest', 'glass']);
+  });
+});
+
+describe('the curtain', () => {
+  const at = (status: string): { gl: GL; canvas: HTMLCanvasElement; curtain: Curtain } => {
+    const { gl } = fakeGl({ getSyncParameter: status });
+    const canvas = { style: { visibility: '' } } as HTMLCanvasElement;
+    return { gl, canvas, curtain: new Curtain(gl, canvas) };
+  };
+
+  it('hides the canvas until the driver has finished the first picture', () => {
+    const { canvas, curtain } = at('SIGNALED');
+    expect(curtain.ready()).toBe(true);
+    expect(canvas.style.visibility).toBe('hidden');
+    curtain.drawn();
+    expect(canvas.style.visibility).toBe('hidden');
+    expect(curtain.ready()).toBe(true);
+    expect(canvas.style.visibility).toBe('');
+  });
+
+  it('asks for no second picture before that, but does not keep a script waiting that cannot let time pass', async () => {
+    const { canvas, curtain } = at('UNSIGNALED');
+    curtain.drawn();
+    expect(curtain.ready()).toBe(false);
+    await Promise.resolve();
+    expect(curtain.ready()).toBe(false);
+    expect(canvas.style.visibility).toBe('hidden');
+    expect(curtain.ready()).toBe(true);
+    expect(canvas.style.visibility).toBe('');
+  });
+});
+
+describe('the last turns before the Gathering', () => {
+  it('are counted aloud, once each and one stroke more every time', () => {
+    const s = run();
+    s.enemies = [];
+    const strokes = (gatherIn: number, wasIn?: number): number => { s.floor.gatherIn = gatherIn; return collect([], s, wasIn).find((h) => h.id === 'near')?.count ?? 0; };
+    expect([strokes(4, 5), strokes(3, 4), strokes(2, 3), strokes(1, 2)]).toEqual([0, 1, 2, 3]);
+    expect(strokes(2, 2), 'no turn has passed').toBe(0);
+    expect(strokes(3), 'a run just loaded').toBe(0);
+    expect(strokes(30, 1), 'it has come').toBe(0);
   });
 });
