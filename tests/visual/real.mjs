@@ -26,8 +26,8 @@ export function wayTo(state, wanted, limit = 16) {
   return null;
 }
 
-/** Opens the game and plays `acts` from the start of the run with this seed. */
-export async function replay(browser, url, { seed, acts, view, scale = 1, touch = false, settings = {} }) {
+/** Opens the game and plays `acts` from the start of the run with this seed. `timed`: the page keeps the true clock in `__now`, and in `__frames` how long each picture took. */
+export async function replay(browser, url, { seed, acts, view, scale = 1, touch = false, settings = {}, timed = false }) {
   const context = await browser.newContext({ viewport: view, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch });
   // The bot plays with everything unlocked, and so must the player.
   await context.addInitScript((own) => {
@@ -41,9 +41,15 @@ export async function replay(browser, url, { seed, acts, view, scale = 1, touch 
       gl[name] = function (...a) { if (window.__show) real.apply(this, a); };
     }
   });
+  // The true clock, kept from before ours takes its place.
+  if (timed) await context.addInitScript(() => { window.__now = performance.now.bind(performance); window.__frames = []; });
   const page = await context.newPage();
   page.on('pageerror', (e) => { throw e; });
   await page.clock.install({ time: Date.now() });
+  if (timed) await page.addInitScript(() => {
+    const real = window.requestAnimationFrame;
+    window.requestAnimationFrame = (fn) => real.call(window, (at) => { const t = window.__now(); fn(at); void document.body.offsetWidth; window.__frames.push(window.__now() - t); });
+  });
   await page.goto(url);
   const until = async (what) => {
     for (let i = 0; i < 400; i++) { if (await page.evaluate(what)) return; await page.clock.runFor(50); }
