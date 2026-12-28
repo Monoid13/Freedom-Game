@@ -429,13 +429,14 @@ describe('a way out for beginners', () => {
     expect(aroundYou(s)).toMatch(/Turning (away|.*east.*) or closing the shutter hurts\./);
     expect(step(s, { type: 'face', dir: S }).events.some((e) => e.type === 'playerHurt')).toBe(true);
   });
-  test('a corner is told a turn before it closes, and only then', () => {
+  {
     const hurts = (r: { events: GameEvent[] }) => r.events.some((e) => e.type === 'playerHurt');
     /** Nothing but tools could still help. */
     const shut = (s: GameState) => s.phase === 'play' && legalActions(s).filter((a) => a.type !== 'tool').every((a) => hurts(step(s, a)));
     let named = 0;
     let marked = 0;
-    for (const seed of ['early5', 'early6', 'early10', 'early12', 'early14', 'new3']) playRun('naive', 'hooded', seed, 0, { depth: 1, width: 1 }, (s) => {
+    // One descent to a test: each asks for every way out of every turn.
+    test.each(['early5', 'early6', 'early10', 'early12', 'early14', 'new3'])('a corner is told a turn before it closes, and only then, in run %s', (seed) => { playRun('naive', 'hooded', seed, 0, { depth: 1, width: 1 }, (s) => {
       if (s.phase !== 'play' || s.floor.index > 4 || s.floor.gatherings > 3) return;
       const tip = aroundYou(s, true) ?? '';
       const still = step(s, wait);
@@ -451,10 +452,12 @@ describe('a way out for beginners', () => {
         const r = step(s, { type: 'move', dir: ['north', 'east', 'south', 'west'].indexOf(d) as 0 });
         expect(!hurts(r) && shut(r.state), `${seed} ${s.stats.turns}: ${tip}`).toBe(true);
       }
+    }); });
+    test('those runs had corners to tell of', () => {
+      expect(named).toBeGreaterThan(2);
+      expect(marked).toBeGreaterThan(2);
     });
-    expect(named).toBeGreaterThan(2);
-    expect(marked).toBeGreaterThan(2);
-  });
+  }
   /** The toll from which each also takes a heart (GATHER_DOOM). The next lines fail if it changes. */
   const DOOM = 20;
   test('the share the Gathering takes is told before it is due, and named when it is', () => {
