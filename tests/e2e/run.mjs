@@ -1391,9 +1391,11 @@ for (const view of MONKEYS) {
       },
       reload: async () => {
         trail.push('reload');
-        const kept = await page.evaluate(() => { const { state } = window.__vesper; const run = localStorage['vesperstone.run']; return { state, run: run ? JSON.parse(run).state : null }; });
-        if (kept.state && !kept.state.tutorial && kept.state.station === null) equal(kept.run, kept.state, 'what is on the screen is what is on the disk');
+        // Looked at in the moment the page goes: a key pressed just before may still have been waiting for its turn.
+        await page.evaluate(() => window.addEventListener('pagehide', () => { const { state } = window.__vesper; const run = localStorage['vesperstone.run']; sessionStorage.kept = JSON.stringify({ state, run: run ? JSON.parse(run).state : null }); }));
         await reload(t);
+        const kept = await page.evaluate(() => JSON.parse(sessionStorage.kept));
+        if (kept.state && !kept.state.tutorial && kept.state.station === null) equal(kept.run, kept.state, 'what is on the screen is what is on the disk');
         // A descent that had just ended may have been entered in the ledger in the meantime.
         const now = await t.state();
         if (now || !['dead', 'won'].includes(kept.run?.phase)) equal(now, kept.run, 'a reload keeps the descent exactly');
