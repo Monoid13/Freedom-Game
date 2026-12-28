@@ -120,7 +120,10 @@ const drawOnce = (page) => page.evaluate(async () => {
   const frame = () => new Promise((r) => requestAnimationFrame(r));
   while (!window.__drawn) await frame();
   window.__draw = false;
-  // Drawn is not yet shown: WebKit photographs the picture before until the next frame has begun.
+  // Drawn is not yet shown. The first picture compiles shaders, and WebKit shows the one before until the driver is
+  // done. Reading a pixel waits for that, and the next frames show it.
+  const pixel = new Uint8Array(4);
+  window.__drawn.readPixels(0, 0, 1, 1, window.__drawn.RGBA, window.__drawn.UNSIGNED_BYTE, pixel);
   for (let i = 0; i < 2; i++) await frame();
 });
 
@@ -136,7 +139,7 @@ async function prepare(context, options) {
       const real = gl[name];
       // New texture memory is cleared through a framebuffer, once. Without that the browser has to do it, and says so.
       const always = name === 'clear' ? (c) => c.getParameter(c.FRAMEBUFFER_BINDING) : () => false;
-      gl[name] = function (...a) { if (window.__draw || always(this)) { window.__drawn ||= window.__draw && name !== 'clear'; real.apply(this, a); } };
+      gl[name] = function (...a) { if (window.__draw || always(this)) { if (window.__draw && name !== 'clear') window.__drawn = this; real.apply(this, a); } };
     }
   });
   if (options.init) await context.addInitScript(options.init);
