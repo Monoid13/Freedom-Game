@@ -285,6 +285,17 @@ Measured with `npm run balance`, seed `final`, on the committed rules: 300 learn
 | 2026-12-28 | Worker C | A second boon still on offer showed its price, and the new rules never took it | It is now shown as a gift | The screen must not lie, and the player should not lose by the change |
 | 2026-12-28 | Worker C | Stations were never written to the disk | Nothing to carry over; a file that claims to be one is set aside, and that is said | Checked, not assumed |
 
+## Round 7 — Worker B: the late floors in real play, and pictures for a release
+
+| Date | Agent | Data | Decision | Reasoning |
+| --- | --- | --- | --- | --- |
+| 2026-12-28 | Worker B | Turns from 25 descents of the bot, played in the game itself at 1366x768 and 390x844: floors 9 to 11, all three keepers, high contrast, and simulated protanopia and deuteranopia. Awake creatures stay dark and edged beside pale stone in all of them. An awake creature about to strike showed only the sign of the blow | Both signs side by side; the open eye is larger | Light does not stop that blow, and the player has to know it |
+| 2026-12-28 | Worker B | A shade lying in light looked like one lying in the dark, and nothing on the board told a shade that was taken from one that was burnt | In light it smoulders and throws sparks; a shade that was taken follows the lamplighter as one shadow too many, on every later floor | The first turn after a keeper falls is the only warning that light will burn it |
+| 2026-12-28 | Worker B | A blow that misses and carries its creature into the tile looked like a step | Dust, chips and a short ring along the way it skids | It tells that stepping aside was right, and that the creature is now nearer |
+| 2026-12-28 | Worker B | On floors 9 to 11 nothing but numbers told how often the bell had come | Each toll up to the seventh, from which on tolls wake stone, reddens what lies round the board, quickens the music by up to 18%, brings its low bell round every bar instead of every fourth, and keeps its drum going | The visual check `heat` finds 0.00 of 255 changed on the inner board and 3.7 round it. Every important effect still stands at least 7.2 dB above this music |
+| 2026-12-28 | Worker B | Worker A's round 4 at 359d815, seen in play: the echo, the monstrance, the Drowned Choir, the Turning Lamp and the Field of Candles | The beam asks `lampDir`; the second rule and the string casts are gone. On the Long Night the flame ducks at every step | One rule in one place |
+| 2026-12-28 | Worker B | `press.mjs` plays eight descents, finds the turns that best show stone and flesh, a shove, a shadow and a keeper, and photographs them, a title and an ending | Six pictures of 1600x900 and seven icons in `docs/press`, 916 KB; all of `docs` is 2.9 MB | After a change of rules one command makes them anew |
+
 ## Round 7 — Worker C: the end of a descent, the story in order, progress that can be carried
 
 | Date | Agent | Data | Decision | Reasoning |
