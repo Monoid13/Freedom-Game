@@ -6,7 +6,7 @@ import { brittle, canShove, clone, flag, flipTide, gainAsh, gainOil, has, heal, 
 import { manhattan, ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn } from './grid.ts';
 import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
 import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
-import { boonOffers, declineBoon, giveTool, pathOffers, shrineOffers, takeOffer } from './offers.ts';
+import { boonOffers, mendOffer, declineBoon, giveTool, pathOffers, shrineOffers, takeOffer } from './offers.ts';
 import { applyTool, targetsFor, usable } from './tools.ts';
 import { hash } from './rng.ts';
 import { makeStation, STATION_DATA, type Station } from './stations.ts';
@@ -114,6 +114,15 @@ function choose(s0: GameState, index: number): Turn {
   }
   if (s.phase === 'boon') {
     if (offer && useless(s, offer)) return refuse(s0, 'Glass does not mend.');
+    if (offer?.id === 'mend') {
+      if (offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
+      gainAsh(c, -offer.cost);
+      heal(c, K.MEND_HEARTS);
+      s.mends = (s.mends ?? 0) + 1;
+      s.offers = s.offers.filter((o) => o !== offer);
+      if (s.player.hp < s.player.maxHp) s.offers.push(mendOffer(s));
+      return done(c, 'none');
+    }
     if (offer) takeOffer(c, offer); else declineBoon(c);
     goOn(c);
     return done(c, 'none');
@@ -329,14 +338,9 @@ function endOfTurn(c: Ctx, snap: Uint8Array): void {
     if (!has(s, 'blind_saint') && (!has(s, 'slow_burn') || useful) && !(p.lantern === 'votive' && f.turn % 2)) gainOil(c, f.omen === 'longwick' ? -2 : -1);
   }
   baskInFire(c, snap);
-  // No light holds the last saint two turns running; from the seventh vigil on nothing is held for long.
+  // No light holds the last saint two turns running.
   const saints = s.enemies.filter((e) => e.kind === 'saintA' || e.kind === 'saintB');
-  for (const e of s.enemies) {
-    if (e.data.loose) { if (e.data.loose === 1) e.data.loose = 0; e.data.still = 0; continue; }
-    const most = saints.length === 1 && e === saints[0] ? 1 : s.vigil >= 7 && e.kind !== 'moth' ? K.RESTLESS : 0;
-    if (!most) continue;
-    e.data.still = isStoneIn(s, snap, e) ? (e.data.still ?? 0) + 1 : 0;
-    if (e.data.still < most) continue;
+  for (const e of s.enemies) if (e.data.loose === 1) e.data.loose = 0; else if (saints.length === 1 && e === saints[0] && isStoneIn(s, snap, e)) {
     e.data.loose = 1;
     c.ev.push({ type: 'enemySpecial', id: e.id, name: 'woken', at: at(e) });
   }
@@ -417,6 +421,7 @@ function descend(c: Ctx, to: Vec): void {
     if (s.floor.index >= TUTORIAL.length) setPhase(c, 'won'); else enterFloor(c, s.floor.index + 1, null);
     return;
   }
+  if (s.vigil >= 7 ? !s.floor.boss : s.vigil >= 6 && s.floor.index % 2) { goOn(c); return; }
   s.offers = boonOffers(s);
   setPhase(c, 'boon');
 }

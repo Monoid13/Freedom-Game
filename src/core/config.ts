@@ -11,13 +11,13 @@ export const LAMP_REACH = 5, LAMP_TURNS = 2;
 export const PYRE_TURNS = 8;
 /** An eclipse swallows light within dx² + dy² <= 4. */
 export const ECLIPSE_REACH_SQ = 4;
-export const START_HP: Record<LanternId, number> = { hooded: 5, bullseye: 6, votive: 4, janus: 4 };
+export const START_HP: Record<LanternId, number> = { hooded: 5, bullseye: 6, votive: 4, janus: 5 };
 export const DESCEND_OIL = 8;
 export const KILL_OIL = 3;
 export const FLASK_OIL = 15;
 export const DECLINE_ASH = 2;
-/** A fallen keeper gives back this many hearts. */
-export const KEEPER_MEND = 1;
+/** Beside the boon after a floor, ash buys this many hearts; the price, and by how much each purchase raises it for the rest of the descent. */
+export const MEND_HEARTS = 1, MEND_PRICE = 15, MEND_RISE = 10;
 /** Each keeper's shade you carry brings the Gathering this many turns sooner on every later floor. */
 export const SHADE_TOLL = 6;
 export const MAX_TOOLS = 3;
@@ -63,8 +63,6 @@ export const CAST = 8;
 export const CROWD = 9;
 /** How many of a floor's creatures are awake from the start: light never holds them. Index = depth. */
 export const AWAKE = [0, 0, 0, 0, 0, 2, 2, 3, 0, 3, 4, 4, 0];
-/** From the seventh vigil on: how many turns running anything may be stone. */
-export const RESTLESS = 2;
 /** The Gathering calls no more while this many creatures stand on the floor. */
 export const GATHER_CROWD = 12;
 /** Nor while this many of those it called still stand. */

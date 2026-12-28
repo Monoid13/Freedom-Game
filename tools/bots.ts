@@ -136,9 +136,11 @@ function pickOffer(s: GameState, r: Rng): Action {
     for (const t of ['relic', 'maxhp', 'tool']) if (afford(t) >= 0) return { type: 'choose', index: afford(t) };
     return { type: 'choose', index: -1 };
   }
-  const heal = can.find((i) => s.offers[i]!.type === 'heal') ?? -1;
-  if (heal >= 0 && s.player.maxHp - s.player.hp >= 2) return { type: 'choose', index: heal };
-  return { type: 'choose', index: can.length ? pick(r, can) : -1 };
+  const lost = s.player.maxHp - s.player.hp, mend = can.find((i) => s.offers[i]!.id === 'mend') ?? -1, boons = can.filter((i) => i !== mend);
+  if (mend >= 0 && lost >= 2) return { type: 'choose', index: mend };
+  const heal = boons.find((i) => s.offers[i]!.type === 'heal') ?? -1;
+  if (heal >= 0 && lost >= 2) return { type: 'choose', index: heal };
+  return { type: 'choose', index: boons.length ? pick(r, boons) : -1 };
 }
 
 export interface RunLog {

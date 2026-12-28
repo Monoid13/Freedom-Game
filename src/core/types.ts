@@ -120,6 +120,8 @@ export interface GameState {
   station: number | null;
   /** What a station asks for. Null outside that mode. */
   goal: 'kill' | 'light' | 'stair' | null;
+  /** How often ash has bought mending after a floor: each time the price rises. */
+  mends?: number;
   /** Relic and tool ids never offered in this run. */
   locked: string[];
 }

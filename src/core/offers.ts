@@ -2,7 +2,7 @@ import type { GameState, LanternId, Offer, RelicInfo } from './types.ts';
 import { chance, shuffle, stream, weighted } from './rng.ts';
 import { OMENS, RELICS, TOOLS } from './data.ts';
 import { gainAsh, gainOil, has, heal, type Ctx } from './engine.ts';
-import { DECLINE_ASH, MAX_TOOLS } from './config.ts';
+import { DECLINE_ASH, MAX_TOOLS, MEND_PRICE, MEND_RISE } from './config.ts';
 import { SHRINE_PRICES } from './gen.ts';
 
 /** Things that would do nothing, or trap you, with a given lantern. */
@@ -46,8 +46,11 @@ export function boonOffers(s: GameState): Offer[] {
     else if (!out.some((o) => o.type === 'maxhp')) out.push({ id: 'maxhp', type: 'maxhp', cost: 0 });
     else if (!out.some((o) => o.type === 'oil')) out.push({ id: 'oil', type: 'oil', cost: 0 });
   }
+  if (hurt && s.vigil < 4 && !has(s, 'glass_heart')) out.push(mendOffer(s));
   return out;
 }
+
+export const mendOffer = (s: GameState): Offer => ({ id: 'mend', type: 'heal', cost: MEND_PRICE + MEND_RISE * (s.mends ?? 0) });
 
 export function pathOffers(s: GameState): Offer[] {
   return shuffle(stream(s.seed, 'path', s.floor.index), Object.keys(OMENS)).slice(0, 2).map((id) => ({ id, type: 'omen', cost: 0 }));

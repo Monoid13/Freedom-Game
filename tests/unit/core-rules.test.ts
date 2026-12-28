@@ -423,12 +423,6 @@ describe('bosses', () => {
     const s = scene('########\n#@h..X.#\n########', { boss: true });
     expect(who(play(s, move(E)).s, 'sexton')!.hp).toBe(HP.sexton - 1);
   });
-  test('a fallen keeper gives back a heart', () => {
-    const s = scene('######\n#.X@.#\n######', { boss: true, dir: E, open: false, hp: 2, index: 4 });
-    s.enemies[0]!.hp = 1;
-    expect(play(s, move(W)).s.player.hp).toBe(3);
-    expect(play({ ...s, vigil: 4 }, move(W)).s.player.hp).toBe(2);
-  });
   describe('shades', () => {
     /** The keeper falls; the lantern was open or closed. */
     const fell = (c: string, index: number, shades: number, open: boolean, relics: string[] = []): GameState => {

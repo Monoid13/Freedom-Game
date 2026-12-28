@@ -1,5 +1,5 @@
 import type { Dir, Enemy, EnemyKind, GameEvent, GameState, LightSource, Vec } from './types.ts';
-import { ASH, KEEPER_MEND, KILL_OIL, LAST_FLOOR, PYRE_TURNS } from './config.ts';
+import { ASH, KILL_OIL, LAST_FLOOR, PYRE_TURNS } from './config.ts';
 import { ENEMIES } from './data.ts';
 import { ahead, at, DX, DY, enemyAt, inside, onRim, same, tileAt } from './grid.ts';
 import { isStoneIn } from './light.ts';
@@ -80,7 +80,7 @@ export function hurtPlayer(c: Ctx, amount: number, by: EnemyKind | 'pit' | 'othe
     return;
   }
   if (!absolute && has(s, 'glass_heart')) amount++;
-  if (!absolute && by !== 'pit' && by !== 'other' && s.vigil >= 3) amount += s.vigil >= 6 ? 2 : 1;
+  if (!absolute && by !== 'pit' && by !== 'other' && s.vigil >= 3) amount++;
   p.hp = Math.max(0, p.hp - amount);
   s.stats.damageTaken += amount;
   c.ev.push({ type: 'playerHurt', amount, hp: p.hp, by });
@@ -139,7 +139,6 @@ export function killEnemy(c: Ctx, e: Enemy, cause: Cause): void {
   } else {
     for (const o of s.enemies) c.ev.push({ type: 'enemyDeath', id: o.id, kind: o.kind, at: at(o), cause: 'other' });
     s.enemies = [];
-    if (s.vigil < 4) heal(c, KEEPER_MEND);
     openStairs(c);
   }
 }

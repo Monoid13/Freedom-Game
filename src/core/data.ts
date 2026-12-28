@@ -109,10 +109,10 @@ export const VIGILS: VigilInfo[] = [
   { name: 'Early Gathering', text: 'The bell tolls 14 turns sooner on every floor.' },
   { name: 'Open Eyes', text: 'Up to two more creatures on every floor are awake: light never holds them.' },
   { name: 'Heavy Hands', text: 'Every blow from a creature takes 1 more heart.' },
-  { name: 'Old Wounds', text: 'You begin with 1 less heart, and no shrine, boon or fallen keeper mends you.' },
+  { name: 'Old Wounds', text: 'You begin with 1 less heart, and neither ash nor boon mends you.' },
   { name: 'The Unwalled', text: 'A wraith walks every floor that has no keeper.' },
-  { name: 'The Weight of the Deep', text: 'Every blow takes 1 more heart again: 2 more in all.' },
-  { name: 'Restless Stone', text: 'Nothing stays stone for more than 2 turns running: then it is free for 1.' },
+  { name: 'Lean Altars', text: 'Only every second floor leaves you a boon.' },
+  { name: 'Bare Altars', text: 'Only a fallen keeper leaves you a boon.' },
   { name: 'The Long Night', text: 'Your lantern holds nothing on a turn in which you step.' },
 ];
 

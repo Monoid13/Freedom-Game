@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { computeLight, creatureStates, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, toolTargets, VIGILS, type Action, type GameState } from '../../src/core/index';
-import { CROWD, KILL_OIL, MAX_TOOLS } from '../../src/core/config';
+import { computeLight, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, toolTargets, VIGILS, type Action, type GameState } from '../../src/core/index';
+import { CROWD, KILL_OIL, MAX_TOOLS, MEND_HEARTS, MEND_PRICE, MEND_RISE } from '../../src/core/config';
 import { boonOffers, shrineOffers, giveTool, pathOffers, takeOffer } from '../../src/core/offers';
 import { heal } from '../../src/core/engine';
 import { lightBits } from '../../src/core/light';
@@ -275,19 +275,14 @@ describe('omens and vigils', () => {
     const awake = (vigil: number): number => floor(null, vigil, 7).enemies.filter((e) => e.data.loose === 2).length;
     expect(awake(2)).toBeGreaterThan(awake(1));
     const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
-    expect([struck(2), struck(3), struck(5), struck(6)]).toEqual([1, 2, 2, 3]);
+    expect([struck(2), struck(3)]).toEqual([1, 2]);
     expect(run(4).player.maxHp).toBe(run(3).player.maxHp - 1);
     const mends = (vigil: number): boolean => shrineOffers(run(vigil)).some((o) => o.type === 'heal');
     expect([mends(3), mends(4)]).toEqual([true, false]);
     const kinds = (vigil: number, kind: string, index = 3): number => floor(null, vigil, index).enemies.filter((e) => e.kind === kind).length;
     expect([kinds(4, 'wraith'), kinds(5, 'wraith'), kinds(5, 'wraith', 4)]).toEqual([0, 1, 0]);
-    const stands = (vigil: number, turns: number, art: string): boolean => {
-      const s = play(scene(art, { vigil, boss: art.includes('X'), index: 4 }), ...Array<Action>(turns).fill(wait)).s;
-      return creatureStates(s)[s.enemies[0]!.id]!.held;
-    };
-    for (const art of ['########\n#@...X.#\n########', '########\n#@...h.#\n########']) {
-      expect([stands(6, 2, art), stands(7, 1, art), stands(7, 2, art)]).toEqual([true, true, false]);
-    }
+    const past = (vigil: number, index: number): string => { const s = scene('####\n#@E#\n####', { vigil, index }); s.floor.stairsOpen = true; return play(s, move(E)).s.phase; };
+    expect([past(5, 5), past(6, 5), past(6, 6), past(7, 6)]).toEqual(['boon', 'path', 'boon', 'path']);
     const crept = (vigil: number, a: Action): number => play(scene('#########\n#@...r..#\n#########', { vigil }), a).s.enemies[0]!.x;
     expect([crept(7, move(E)), crept(8, move(E)), crept(8, wait)]).toEqual([5, 4, 5]);
   });
@@ -296,6 +291,21 @@ describe('omens and vigils', () => {
       const { enemies } = makeFloor({ seed: `half${k}`, index, omen: null, vigil, lantern: 'hooded', relics: [], locked: [], nextId: 1 });
       expect(2 * enemies.filter((e) => e.data.loose).length).toBeLessThanOrEqual(enemies.length);
     }
+  });
+  test('ash mends a heart beside the boon, and costs more each time', () => {
+    const s = scene('####\n#@E#\n####', { ash: 60, hp: 1 });
+    s.floor.stairsOpen = true;
+    const mend = (t: GameState): number => t.offers.findIndex((o) => o.id === 'mend');
+    const at = play(s, move(E)).s;
+    expect(at.offers[mend(at)]).toMatchObject({ type: 'heal', cost: MEND_PRICE });
+    const one = play(at, { type: 'choose', index: mend(at) }).s;
+    expect(one).toMatchObject({ phase: 'boon', mends: 1, player: { hp: 1 + MEND_HEARTS, ash: 60 - MEND_PRICE } });
+    expect(one.offers[mend(one)]!.cost).toBe(MEND_PRICE + MEND_RISE);
+    expect(play(one, { type: 'choose', index: 0 }).s.phase).toBe('path');
+    expect(mend(play({ ...s, player: { ...s.player, hp: s.player.maxHp } }, move(E)).s)).toBe(-1);
+    expect(mend(play({ ...s, vigil: 4 }, move(E)).s)).toBe(-1);
+    const poor = play({ ...s, player: { ...s.player, ash: 5 } }, move(E)).s;
+    expect(step(poor, { type: 'choose', index: mend(poor) }).ok).toBe(false);
   });
   test('one boon after each floor, and nothing for sale there', () => {
     const s = scene('####\n#@E#\n####', { ash: 50 });
