@@ -1,0 +1,10 @@
+import { firefox } from 'playwright-core';
+const b = await firefox.launch({ headless: !process.env.HEADED });
+const open = async (w, h) => { const p = await (await b.newContext({ viewport: { width: w, height: h } })).newPage(); await p.setContent('<div id=a>0</div>'); await p.evaluate(() => { window.n = 0; const f = () => { window.n++; document.querySelector('#a').textContent = window.n; requestAnimationFrame(f); }; f(); }); return p; };
+const rate = async (ps, ms = 4000) => { const a = await Promise.all(ps.map((p) => p.evaluate(() => window.n))); await new Promise((r) => setTimeout(r, ms)); const z = await Promise.all(ps.map((p) => p.evaluate(() => [window.n, document.visibilityState, document.hasFocus()]))); return z.map((v, i) => `${((v[0] - a[i]) / ms * 1000).toFixed(1)}/s ${v[1]} focus=${v[2]}`); };
+const small = await open(360, 640); console.log('small alone', await rate([small]));
+const big = await open(1366, 768); console.log('small under big', await rate([small, big]));
+const third = await open(1366, 768); console.log('small, big, third on top', await rate([small, big, third]));
+await small.bringToFront(); console.log('small brought to front', await rate([small, big, third]));
+await third.context().close(); await big.context().close(); console.log('small alone again', await rate([small]));
+await b.close();
