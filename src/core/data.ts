@@ -98,7 +98,7 @@ export const LANTERNS: Record<LanternId, LanternInfo> = {
 export const VIGILS: VigilInfo[] = [
   { name: 'Vespers', text: 'The descent as it was first walked.' },
   { name: 'Thin Oil', text: 'Your lantern holds 15 less oil.' },
-  { name: 'Dear Gifts', text: 'After a floor you may take one boon. No other is for sale.' },
+  { name: 'Lean Offerings', text: 'You are offered 1 fewer boon to choose from after each floor.' },
   { name: 'Early Gathering', text: 'The bell tolls 10 turns sooner on every floor.' },
   { name: 'Old Wounds', text: 'You begin with 1 less heart.' },
   { name: 'Cold Hearths', text: 'Braziers light 1 tile less far.' },

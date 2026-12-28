@@ -5,13 +5,11 @@ export const LAST_FLOOR = 12;
 export const BRAZIER_RADIUS = 2;
 /** An eclipse swallows light within dx² + dy² <= 4. */
 export const ECLIPSE_REACH_SQ = 4;
-export const START_HP: Record<LanternId, number> = { hooded: 4, bullseye: 5, votive: 4, janus: 4 };
+export const START_HP: Record<LanternId, number> = { hooded: 5, bullseye: 6, votive: 5, janus: 5 };
 export const DESCEND_OIL = 8;
 export const KILL_OIL = 3;
 export const FLASK_OIL = 15;
 export const DECLINE_ASH = 2;
-/** A second boon from the same offering costs this much ash, a third twice as much. */
-export const BOON_PRICE = 60;
 /** Each keeper's shade you carry brings the Gathering this many turns sooner on every later floor. */
 export const SHADE_TOLL = 6;
 export const MAX_TOOLS = 3;
@@ -47,12 +45,12 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */
-export const BUDGET = [0, 5, 9, 10, 0, 11, 12, 13, 0, 19, 20.5, 22, 0];
+export const BUDGET = [0, 5, 9, 11, 0, 12, 13, 14, 0, 17, 18, 19, 0];
 /** The most creatures a floor draws from its budget. Omens and relics add to it, up to CROWD in all. */
 export const CAST = 8;
 export const CROWD = 9;
 /** How many of a floor's creatures are awake from the start: light never holds them. Index = depth. */
-export const AWAKE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 3, 0];
+export const AWAKE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 0];
 /** The Gathering calls no more while this many creatures stand on the floor. */
 export const GATHER_CROWD = 12;
 /** Nor while this many of those it called still stand. */

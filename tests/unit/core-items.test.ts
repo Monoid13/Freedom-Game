@@ -272,27 +272,23 @@ describe('omens and vigils', () => {
     expect(VIGILS).toHaveLength(9);
     const run = (vigil: number): GameState => newRun({ seed: 'v', lantern: 'hooded', vigil }).state;
     expect(run(1).player.maxOil).toBe(run(0).player.maxOil - 15);
-    expect(run(2).enemies.length).toBe(run(1).enemies.length + 1);
+    expect(boonOffers(run(1))).toHaveLength(3);
+    expect(boonOffers(run(2))).toHaveLength(2);
     expect(run(3).floor.gatherIn).toBe(run(2).floor.gatherIn - 10);
-    expect(litAt(scene('######\n#B..@#\n######', { open: false, vigil: 4 }), 3, 1)).toBe(false);
-    expect(litAt(scene('######\n#B..@#\n######', { open: false, vigil: 3 }), 3, 1)).toBe(true);
-    expect(floor(null, 5, 4).enemies[0]!.hp).toBe(floor(null, 4, 4).enemies[0]!.hp + 2);
-    expect(boonOffers({ ...run(6) })).toHaveLength(2);
-    expect(run(7).player.maxHp).toBe(run(6).player.maxHp - 1);
+    expect(run(4).player.maxHp).toBe(run(3).player.maxHp - 1);
+    expect(litAt(scene('######\n#B..@#\n######', { open: false, vigil: 5 }), 3, 1)).toBe(false);
+    expect(litAt(scene('######\n#B..@#\n######', { open: false, vigil: 4 }), 3, 1)).toBe(true);
+    const awake = (vigil: number): number => floor(null, vigil, 9).enemies.filter((e) => e.data.loose === 2).length;
+    expect(awake(6)).toBe(awake(5) + 2);
+    const past = (vigil: number, boss: boolean): string => { const s = scene('####\n#@E#\n####', { vigil, boss }); s.floor.stairsOpen = true; return play(s, move(E)).s.phase; };
+    expect([past(6, true), past(7, true), past(7, false)]).toEqual(['boon', 'path', 'boon']);
     expect(run(8).enemies.every((e) => e.kind !== 'husk')).toBe(true);
   });
-  test('the first boon is a gift; what is left can be bought with ash', () => {
-    const at = (ash: number): GameState => { const s = scene('####\n#@E#\n####', { ash }); s.floor.stairsOpen = true; return play(s, move(E)).s; };
-    const poor = play(at(3), { type: 'choose', index: 0 }).s;
-    expect(poor.phase).toBe('path');
-    const rich = play(at(50), { type: 'choose', index: 0 }).s;
-    expect(rich).toMatchObject({ phase: 'boon', player: { ash: 50 } });
-    expect(rich.offers.map((o) => o.cost)).toEqual([15, 15]);
-    const twice = play(rich, { type: 'choose', index: 0 }).s;
-    expect(twice.player.ash).toBe(35);
-    expect(twice.offers.map((o) => o.cost)).toEqual([30]);
-    const left = play(twice, { type: 'choose', index: -1 }).s;
-    expect(left).toMatchObject({ phase: 'path', player: { ash: 35 } });
+  test('one boon after each floor, and nothing for sale there', () => {
+    const s = scene('####\n#@E#\n####', { ash: 50 });
+    s.floor.stairsOpen = true;
+    const r = play(s, move(E), { type: 'choose', index: 0 }).s;
+    expect(r).toMatchObject({ phase: 'path', player: { ash: 50 } });
   });
   test('locked things are never offered', () => {
     const locked = Object.keys(RELICS).slice(0, 25).concat(Object.keys(TOOLS).slice(0, 9));

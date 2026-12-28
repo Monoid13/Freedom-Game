@@ -18,6 +18,8 @@ export interface Graph {
   stuck: GameState[];
   /** How many different shortest solutions there are. */
   ways: number;
+  /** Every state seen, by number: what it is, where each allowed action leads, and whether the end can still be reached. The start is 0. */
+  nodes: GameState[]; next: number[][]; open: Set<number>;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface Graph {
  */
 export function explore(start: GameState, allow: (before: GameState, r: StepResult) => boolean = () => true, limit = 400_000, first = false, only: (a: Action) => boolean = () => true): Graph {
   const ids = new Map([[key(start), 0]]), states = [start], depth = [0], ways = [1], back: number[][] = [[]], from: { at: number; a: Action }[] = [{ at: -1, a: { type: 'wait' } }];
-  const goals: number[] = [];
+  const goals: number[] = [], next: number[][] = [];
   let i = 0;
   for (; i < states.length && states.length < limit; i++) {
     const s = states[i]!;
@@ -45,6 +47,7 @@ export function explore(start: GameState, allow: (before: GameState, r: StepResu
       if (j === undefined) { j = states.length; ids.set(k, j); states.push(r.state); depth.push(depth[i]! + 1); ways.push(0); back.push([]); from.push({ at: i, a }); }
       if (depth[j] === depth[i]! + 1) ways[j]! += ways[i]!;
       back[j]!.push(i);
+      (next[i] ??= []).push(j);
     }
   }
   const ok = new Set(goals), queue = [...goals];
@@ -53,7 +56,7 @@ export function explore(start: GameState, allow: (before: GameState, r: StepResu
   if (goals.length) for (let g = goals[0]!; from[g]!.at >= 0; g = from[g]!.at) solution.unshift(from[g]!.a);
   const best = goals.length ? depth[goals[0]!]! : null;
   return {
-    states: states.length, complete: goals.length > 0 && first ? true : i >= states.length, solutionLength: best, solution,
+    nodes: states, next, open: ok, states: states.length, complete: goals.length > 0 && first ? true : i >= states.length, solutionLength: best, solution,
     stuck: first ? [] : states.filter((s, n) => s.phase !== 'dead' && !ok.has(n)), ways: goals.filter((g) => depth[g] === best).reduce((n, g) => n + ways[g]!, 0),
   };
 }

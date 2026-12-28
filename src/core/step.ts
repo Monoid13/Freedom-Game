@@ -113,17 +113,8 @@ function choose(s0: GameState, index: number): Turn {
     return done(c, 'none');
   }
   if (s.phase === 'boon') {
-    const paid = s.offers.some((o) => o.cost > 0);
-    if (offer && offer.cost > s.player.ash) return refuse(s0, 'You do not have enough ash.');
     if (offer && useless(s, offer)) return refuse(s0, 'Glass does not mend.');
-    if (offer) { gainAsh(c, -offer.cost); takeOffer(c, offer); } else if (!paid) declineBoon(c);
-    // The first is a gift. What is left can be bought.
-    const price = (offer?.cost ?? 0) + K.BOON_PRICE;
-    if (offer && s.vigil < 2 && s.offers.length > 1 && s.player.ash >= price) {
-      s.offers = s.offers.filter((o) => o !== offer).map((o) => ({ ...o, cost: price }));
-      setPhase(c, 'boon');
-      return done(c, 'none');
-    }
+    if (offer) takeOffer(c, offer); else declineBoon(c);
     goOn(c);
     return done(c, 'none');
   }
