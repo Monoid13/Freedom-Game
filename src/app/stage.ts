@@ -1,17 +1,18 @@
 /** The canvas behind everything: which scene is drawn on it, at what size and detail, and how often. */
-import { createRenderer, createTitleScene, type Overlay, type Renderer, type TitleScene } from '../render/index';
+import { createRenderer, createTitleScene, looksSlow, type Overlay, type Renderer, type TitleScene } from '../render/index';
 import type { GameEvent, GameState, Vec } from '../core/index';
 import { due, FULL, Governor, interval, ladder, type Detail } from './pace';
 import type { Settings } from './profile';
 
 /** Scenes paint themselves over their first frames and then fade in. */
-const FADE_MS = 2200;
-const FADE_FRAMES = 45;
+const FADE_MS = 1300;
+const FADE_FRAMES = 8;
 
 type Picture = 'title' | 'dawn' | 'dusk';
 
 export class Stage {
   private canvas: HTMLCanvasElement | null = null;
+  private lost = false;
   private board: Renderer | null = null;
   /** A full picture instead of the board: the title or one of the endings. */
   private picture: { kind: Picture; scene: TitleScene | null } | null = null;
@@ -42,6 +43,8 @@ export class Stage {
   showBoard(state: GameState | null): void {
     if (!this.board) {
       this.clear();
+      // A device that was too slow for the title need not find that out again on the first floor.
+      if (looksSlow()) this.governor.level = Math.max(this.governor.level, this.levels.findIndex((l) => l.quality === 'low'));
       this.board = this.make((c) => createRenderer(c, { reducedMotion: this.reduced, quality: this.detail.quality }));
       this.applySettings();
       if (state) this.board?.reset(state);
@@ -75,6 +78,9 @@ export class Stage {
     c.className = 'scene';
     c.setAttribute('aria-hidden', 'true');
     this.canvas = c;
+    this.lost = false;
+    c.addEventListener('webglcontextlost', () => { if (this.canvas === c) this.lost = true; });
+    c.addEventListener('webglcontextrestored', () => { if (this.canvas === c) this.lost = false; });
     this.root.prepend(c);
     try { return create(c); } catch (e) {
       this.failed(e instanceof Error ? e.message : String(e));
@@ -91,7 +97,8 @@ export class Stage {
   stir(): void { this.quiet = 0; }
   apply(state: GameState, events: GameEvent[]): void { this.stir(); this.board?.apply(state, events); }
   overlay(o: Overlay | null): void { this.stir(); this.board?.setOverlay(o); }
-  get busy(): boolean { return this.board?.busy() ?? false; }
+  /** While the browser has taken the picture away nothing moves, and nothing may wait for it to finish moving. */
+  get busy(): boolean { return !this.lost && (this.board?.busy() ?? false); }
   tileAt(x: number, y: number): Vec | null { return this.board?.screenToTile(x, y) ?? null; }
   whereIs(v: Vec): { x: number; y: number; size: number } | null { return this.board?.tileToScreen(v) ?? null; }
 
@@ -159,8 +166,11 @@ export class Stage {
   draw(now: number, covered: boolean): void {
     const gap = Math.min(100, Math.max(0, now - this.seen));
     this.seen = now;
-    this.warm += gap;
-    this.warmFrames++;
+    // A scene keeps its canvas hidden until its first picture is finished, however long that takes, and only then fades in.
+    if (this.lost || this.canvas?.style.visibility !== 'hidden') {
+      this.warm += gap;
+      this.warmFrames++;
+    }
     this.quiet += gap;
     const { fresh, busy } = this;
     const since = now - this.drawn;

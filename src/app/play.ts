@@ -10,7 +10,7 @@ import type { Intent } from './input';
 import { actionFor, aroundYou, describe, ifYouWait, meaning, moveAim, toolAction, towards, WAIT, type Aim } from './point';
 import type { Session } from './session';
 import type { Stage } from './stage';
-import { ahead, bearing, distance, enemyAt, forecast, narrate, nameOf, plural, readTile, same, tileAt } from './telling';
+import { ahead, bearing, distance, enemyAt, forecast, narrate, nameOf, plural, readTile, same, tileAt, woundLine } from './telling';
 import { extend } from './replay';
 import { interrupted, planWalk, safeStep } from './walk';
 
@@ -20,6 +20,7 @@ const LAST_LOOK = { won: 2100, dead: 700 } as const;
 /** How long a hint stays: so many actions, and never less than the time to read it. Where it stands in for the forecast it leaves sooner. */
 const HINT_ACTIONS = { wide: 6, small: 2 } as const;
 const HINT_MS = 5000;
+const UNSAVED = { id: 'unsaved', icon: 'close', text: 'The browser no longer lets the game save, perhaps because its storage is full. Closing the page loses what you do now.' } as const;
 /** A keeper's death, as the renderer plays it. */
 const DEATH_MS = 2400;
 
@@ -55,9 +56,14 @@ export class Play {
   /** Actions left before the hint on screen goes away by itself. */
   private hintLeft = 0;
   private hintUntil = 0;
+  private hinting: string | null = null;
+  /** The player was told that nothing is kept any more. */
+  private unsaved = false;
   /** When to say that a shade follows: after the keeper's death has been seen. Acting meanwhile does not lose it. */
   private helpOffered = false;
   private shadeAt: number | null = null;
+  /** Who hurt the player last turn: said until the next one. */
+  private wound: string | null = null;
 
   constructor(private session: Session, private hud: Hud, private stage: Stage, private audio: GameAudio, private host: PlayHost) {}
 
@@ -76,6 +82,7 @@ export class Play {
     this.pendingPhase = false;
     this.shadeAt = null;
     this.hover = null;
+    this.wound = null;
     this.hud.hideBanner();
     this.hud.card(null, false);
     this.dropHint();
@@ -89,11 +96,22 @@ export class Play {
     if (this.hintLeft) this.hintLeft = Math.max(1, this.hintLeft - 1);
     if (this.hintLeft && (newFloor || (this.hintLeft === 1 && performance.now() >= this.hintUntil))) this.dropHint();
     const { profile } = this.session;
+    // Where a hint stands in for the forecast, danger and the reason for a wound matter more.
+    if (this.stage.small && (this.wound || ifYouWait(this.state).preview.damage > 0)) {
+      // Not read yet: it comes again when there is time for it.
+      if (this.hintLeft && performance.now() < this.hintUntil) this.session.save({ hinted: this.session.profile.hinted.filter((id) => id !== this.hinting) });
+      this.dropHint();
+      return;
+    }
     // The floor's own banner comes first.
     if (this.hintLeft || newFloor || !profile.settings.hints) return;
     const h = nextHint(this.state, profile.hinted);
     if (!h) return;
     this.session.save({ hinted: [...profile.hinted, h.id] });
+    this.tell(h);
+  }
+  private tell(h: { id: string; icon: string; text: string }): void {
+    this.hinting = h.id;
     this.hintLeft = 1 + HINT_ACTIONS[this.stage.small ? 'small' : 'wide'];
     this.hintUntil = performance.now() + HINT_MS;
     this.hud.hint(h);
@@ -106,7 +124,8 @@ export class Play {
   private act(action: Action): void {
     if (!this.session.run || !this.host.playing() || this.pendingPhase) return;
     this.hud.hideBanner();
-    if (this.stage.busy) {
+    // What already waits goes first, even if the board has come to rest (or lost its picture) since the last frame.
+    if (this.stage.busy || this.queued) {
       const waiting = this.queued;
       this.queued = action;
       if (waiting) {
@@ -164,6 +183,7 @@ export class Play {
     const lines = narrate(before, events, state);
     const fall = events.find((e) => e.type === 'enemyDeath' && BOSS_LINES[e.kind]?.fall);
     if (fall?.type === 'enemyDeath' && !state.enemies.length) lines.push(BOSS_LINES[fall.kind]!.fall);
+    this.wound = woundLine(events);
     if (again) lines.push('The lesson begins again.');
     const log = newFloor && !again ? [] : [...run.log, ...lines].slice(-40);
     session.remember(before);
@@ -182,15 +202,21 @@ export class Play {
     hud.log(log);
     // Whoever sees the board sees a raised attack. Whoever listens is told.
     const harm = state.phase === 'play' ? ifYouWait(state).phrases.filter((p) => p.tone === 'bad').map((p) => p.text) : [];
-    hud.announce([...lines, ...(harm.length ? [`If you wait: ${harm.join(' ')}`] : [])].join(' '));
+    const out = harm.length && this.guided() && ifYouWait(state).preview.damage > 0 ? aroundYou(state, true) : null;
+    hud.announce([...lines, ...(harm.length ? [`If you wait: ${harm.join(' ')}`] : []), out ?? ''].join(' '));
     this.host.music();
     if (state.phase !== before.phase) this.changePhase(before);
     else if (['boon', 'path', 'shrine'].includes(state.phase)) this.host.chooseAgain();
     this.refresh();
-    if (session.run && state.phase === 'play') this.hint(newFloor); else this.dropHint();
+    if (session.durable) this.unsaved = false;
+    if (session.run && state.phase === 'play') {
+      this.hint(newFloor);
+      if (!session.durable && !this.unsaved && !session.aside) { this.unsaved = true; this.tell(UNSAVED); }
+    } else this.dropHint();
     if (state.player.tools.length !== before.player.tools.length || state.player.relics.length !== before.player.relics.length || newFloor) this.stage.layout();
     if (newFloor || state.phase !== 'play') this.shadeAt = null;
-    if (newFloor && state.phase === 'play') this.floorBanner();
+    if (again) { hud.banner('The lesson begins again', this.wound ?? '', 'You fell'); this.wound = null; }
+    else if (newFloor && state.phase === 'play') this.floorBanner();
     else if (state.shades > before.shades && state.phase === 'play') this.shadeAt = performance.now() + (this.stage.reduced ? 0 : DEATH_MS);
     return true;
   }
@@ -217,6 +243,12 @@ export class Play {
     if (!this.armed && !this.aim) this.offerHelp();
     if (this.pendingPhase) { if (now >= this.lookUntil) this.leaveBoard(); return; }
     if (this.queued) { const a = this.queued; this.queued = null; this.perform(a); } else if (this.walk) this.stride();
+  }
+
+  /** The lessons and the first floors of the first descents also say what does not hurt, not only what does. */
+  private guided(): boolean {
+    const { settings, totals } = this.session.profile;
+    return this.state.tutorial || (settings.hints && this.state.floor.index <= 3 && totals.runs < 6);
   }
 
   floorBanner(): void {
@@ -495,7 +527,7 @@ export class Play {
     }
     hud.card(null, false);
     if (this.turning) hud.forecast({ title: 'Turn which way?', phrases: [] }, 'Press a direction, or choose a tile. Turning takes a turn.', true);
-    else hud.forecast(ifYouWait(s), aroundYou(s));
+    else hud.forecast(ifYouWait(s), [this.wound, aroundYou(s, this.guided())].filter(Boolean).join(' ') || null);
     stage.overlay(null);
   }
 }

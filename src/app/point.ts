@@ -1,9 +1,9 @@
 /** What a tile means when it is pointed at. Pure: the same answer for mouse, finger, look mode and tests. */
-import { LANTERNS, previewAction, step, threatenedTiles, TOOLS } from '../core/index';
+import { LANTERNS, step, threatenedTiles, TOOLS } from '../core/index';
 import type { Action, Dir, GameState, Vec } from '../core/index';
 import type { Overlay } from '../render/index';
 import { readingCard, type Card, type Saying } from '../ui/hud';
-import { DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, readEnemy, readTile, same, STUCK, tileAt } from './telling';
+import { ahead, cap, DELTA, DIRS, distance, enemyAt, forecast, nameOf, plural, previewOf, readEnemy, readTile, same, STUCK, tileAt, type Forecast } from './telling';
 import { pathTiles, planWalk, type WalkPlan } from './walk';
 
 export const WAIT: Action = { type: 'wait' };
@@ -27,7 +27,7 @@ export function actionFor(s: GameState, v: Vec, turning: boolean): Action | { ty
   if (distance(v, s.player) === 1) {
     const dir = towards(s.player, v);
     const move: Action = { type: 'move', dir };
-    if (previewAction(s, move).ok) return move;
+    if (previewOf(s, move).ok) return move;
     return dir === s.player.dir ? null : { type: 'face', dir };
   }
   const plan = planWalk(s, v);
@@ -76,21 +76,52 @@ export function meaning(s: GameState, v: Vec, turning: boolean): Meaning {
 }
 
 /** What happens if the player does nothing: shown while nothing is pointed at. */
-export const ifYouWait = (s: GameState): Saying => ({ ...forecast(s, WAIT), title: 'If you wait' });
+export const ifYouWait = (s: GameState): Forecast => ({ ...forecast(s, WAIT), title: 'If you wait' });
 
 const list = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
 
-/** For whoever plays without pointing: what the key straight ahead does when it is more than a step, and which steps hurt. */
-export function aroundYou(s: GameState): string | null {
-  const steps = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: forecast(s, { type: 'move', dir }) })).filter((x) => x.f.ok);
+/**
+ * For whoever plays without pointing: what the key straight ahead does when it is more than a step, and what hurts.
+ * `guided` is for the lessons and the first descents: when staying hurts, it also names what does not.
+ */
+export function aroundYou(s: GameState, guided = false): string | null {
+  const ask = (action: Action): Forecast => forecast(s, action);
+  const hurts = (f: Forecast): boolean => f.preview.damage > 0;
+  const steps = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: ask({ type: 'move', dir }) })).filter((x) => x.f.ok);
+  const turns = ([0, 1, 2, 3] as Dir[]).map((dir) => ({ dir, f: ask({ type: 'face', dir }) })).filter((x) => x.f.ok);
+  const shutter = ask({ type: 'shutter' });
+  const waiting = ask(WAIT);
+  const stay = hurts(waiting);
   const front = steps.find((x) => x.dir === s.player.dir)?.f;
   const out: string[] = [];
+  if (stay && guided) {
+    const safe = [...steps.map((x) => ({ ...x.f, title: pointed(x.f.title, x.dir) })), ...turns.map((x) => x.f), ...(shutter.ok ? [shutter] : [])].filter((f) => !hurts(f));
+    // What ends the danger first, then what holds it, then what only gets away.
+    const worth = (f: Forecast): number => 4 * f.preview.kills.length + 2 * Number(!f.phrases.some((p) => p.tone === 'bad')) + Number(f.phrases.some((p) => p.tone === 'held'));
+    const best = safe.sort((a, b) => worth(b) - worth(a)).slice(0, 2).map((f) => lower(f.title));
+    const tools = s.player.tools.some((t) => t.charges > 0);
+    return best.length ? `Not hurt if you ${best.join(' or ')}.` : tools ? 'Every step and turn hurts. A tool may help.' : 'Whatever you do hurts now.';
+  }
+  // An attack that only the light holds back is a trap for whoever stands still: say how to leave it.
+  if (guided && waiting.preview.threatened.some((t) => same(t, s.player))) {
+    const clear = steps.filter(({ dir, f }) => f.preview.verb === 'move' && !hurts(f) && !f.preview.threatened.some((t) => same(t, ahead(s.player, dir)))).map((x) => DIRS[x.dir]);
+    if (clear.length) out.push(`Clear of the attack if you step ${list(clear)}.`);
+  }
   if (front?.phrases.some((p) => p.text === STUCK)) out.push('What is ahead of you will not budge.');
-  else if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${front.title.charAt(0).toLowerCase()}${front.title.slice(1)}.`);
-  const harm = steps.filter((x) => x.f.preview.damage > 0).map((x) => DIRS[x.dir]);
+  else if (front && front.preview.verb !== 'move') out.push(`Ahead of you: ${lower(front.title)}.`);
+  const harm = steps.filter((x) => hurts(x.f)).map((x) => DIRS[x.dir]);
   if (harm.length) out.push(harm.length === steps.length ? 'Every way you can go hurts.' : `Going ${list(harm)} hurts.`);
+  // While staying is safe, letting go of what the light holds is the mistake to warn of.
+  if (!stay) {
+    const away = turns.filter((x) => hurts(x.f)).map((x) => DIRS[x.dir]);
+    const what = [away.length === turns.length && away.length ? 'Turning away' : away.length ? `Turning ${list(away)}` : '', shutter.ok && hurts(shutter) ? `${s.player.shutterOpen ? 'closing' : 'opening'} the shutter` : ''].filter(Boolean);
+    if (what.length) out.push(`${cap(what.join(' or '))} hurts.`);
+  }
   return out.join(' ') || null;
 }
+/** Two creatures of one name may stand beside the player: say which. */
+const pointed = (title: string, dir: Dir): string => (title.includes(DIRS[dir]) ? title : `${title} to the ${DIRS[dir]}`);
+const lower = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
 
 export function describe(s: GameState, v: Vec): Card {
   const e = enemyAt(s, v);

@@ -6,12 +6,15 @@ import { stationId, stuck, wayOut } from './stations';
 import { INSCRIPTIONS, nextInscription, type Inscription } from '../ui/story';
 import { hash, score } from './daily';
 import { lockedIds, newFloorLog, news, topVigil, type Deed } from './deeds';
-import { defaultProfile, loadProfile, recordRun, saveProfile, see, solved, type Profile, type RunKind, type RunRecord } from './profile';
-import { clearRun, loadRun, RUN_VERSION, saveRun, type Run } from './runsave';
+import { defaultProfile, loadProfile, PROFILE_KEY, recordRun, saveProfile, see, solved, type Profile, type RunKind, type RunRecord } from './profile';
+import { clearRun, loadRun, RUN_KEY, RUN_VERSION, saveRun, type Run } from './runsave';
 import type { Store } from './storage';
 
 /** What there is to tell about a descent that is over. */
 export interface Outcome { run: Run; record: RunRecord; deeds: Deed[]; vigilOpened: number | null }
+
+/** A saved state that the simulation itself cannot work with is no use. */
+const playable = (s: GameState): void => { previewAction(s, { type: 'wait' }); computeLight(s); };
 
 export class Session {
   profile: Profile;
@@ -28,7 +31,7 @@ export class Session {
   constructor(private store: Store) {
     const loaded = loadProfile(store);
     this.profile = loaded.profile;
-    const saved = loadRun(store, (s) => { previewAction(s, { type: 'wait' }); computeLight(s); });
+    const saved = loadRun(store, playable);
     this.run = saved.run;
     if (loaded.damaged) this.notice = 'Your saved progress could not be read. It has been set aside and a new record begun.';
     else if (saved.damaged) this.notice = 'The descent you left could not be read and has been set aside. Everything else is intact.';
@@ -37,6 +40,20 @@ export class Session {
   }
 
   get durable(): boolean { return this.store.durable; }
+
+  /**
+   * Another tab has written to the disk: what it wrote is newer than what is held here. True when the descent that is
+   * being played here is no longer this tab's to play.
+   */
+  elsewhere(key: string | null): boolean {
+    if (key === PROFILE_KEY || key === null) this.profile = loadProfile(this.store).profile;
+    if (key !== RUN_KEY && key !== null) return false;
+    const { run } = loadRun(this.store, playable);
+    if (this.aside) { this.parked = run; return false; }
+    const was = this.run;
+    this.run = run;
+    return !!was;
+  }
 
   // ------------------------------------------------------------ profile
 

@@ -88,11 +88,25 @@ export const toolName = (s: GameState, slot: number): string => {
 /** With so much to say already, only changes are told. */
 const CROWDED = 3;
 export const STUCK = 'It does not budge. The turn is spent.';
-export function forecast(state: GameState, action: Action): Forecast {
-  const preview = previewAction(state, action);
+/** A state never changes, so what an action would do in it is worked out once, however often it is pointed at. */
+function once<T>(work: (state: GameState, action: Action) => T): (state: GameState, action: Action) => T {
+  const known = new WeakMap<GameState, Map<string, T>>();
+  return (state, action) => {
+    let of = known.get(state);
+    if (!of) known.set(state, of = new Map());
+    const key = JSON.stringify(action);
+    let found = of.get(key);
+    if (found === undefined) of.set(key, found = work(state, action));
+    return found;
+  };
+}
+export const previewOf = once(previewAction);
+export const forecast = once(foretell);
+function foretell(state: GameState, action: Action): Forecast {
+  const preview = previewOf(state, action);
   const phrases: Phrase[] = [];
   if (!preview.ok) return { ok: false, title: titleOf(state, action, preview), phrases, preview, fatal: false };
-  const now = previewAction(state, { type: 'wait' });
+  const now = previewOf(state, { type: 'wait' });
   const say = (tone: Tone, ids: number[], one: string, many: string): void => {
     if (!ids.length) return;
     const { names, count } = group(state, ids);
@@ -109,8 +123,13 @@ export function forecast(state: GameState, action: Action): Forecast {
   const alive = (id: number): boolean => !preview.kills.includes(id);
   say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be free', 'will be free');
   say('held', preview.frozen.filter((id) => alive(id) && !now.frozen.includes(id)), 'will be held', 'will be held');
-  if (preview.threatened.some((t) => same(t, landing(state, action, preview)))) {
-    phrases.push({ tone: 'bad', ids: [], text: 'Then an attack is raised at you, to fall a turn later.' });
+  const at = landing(state, action, preview);
+  if (preview.threatened.some((t) => same(t, at))) {
+    // An attack that was raised before and waits in the light is another matter than one raised just now.
+    const aimed = outcome.state.enemies.filter((e) => e.windup?.tiles.some((t) => same(t, at)));
+    const waiting = aimed.filter((e) => state.enemies.some((b) => b.id === e.id && b.windup && same(b, e)) && preview.frozen.includes(e.id));
+    if (aimed.length > waiting.length || !aimed.length) phrases.push({ tone: 'bad', ids: [], text: 'Then an attack is raised at you, to fall a turn later.' });
+    else say('held', waiting.map((e) => e.id), 'has its attack raised at you, and is held only by the light', 'have their attacks raised at you, and are held only by the light');
   }
   const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
   // What stays as it was gives way when there is much that changes: it is shown whenever nothing is pointed at.
@@ -125,13 +144,20 @@ export function landing(state: GameState, action: Action, p: Preview): Vec {
   return action.type === 'move' && p.verb === 'move' ? ahead(state.player, action.dir) : state.player;
 }
 
+/** Who hurt the player this turn, for whoever cannot see the log. */
+export function woundLine(events: readonly GameEvent[]): string | null {
+  const who = [...new Set(events.flatMap((e) => (e.type === 'playerHurt' && e.amount > 0 ? [e.by === 'other' ? 'the dark' : e.by === 'pit' ? 'the pit' : nameOf(e.by)] : [])))];
+  if (!who.length) return null;
+  return `${cap(who.length < 3 ? who.join(' and ') : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`)} hurt you.`;
+}
+
 export interface Reading { name: string; state: string; does: string; next: string; hp: string; traits: string[] }
 
 /** Is this creature able to act if nothing changes? Uses the simulation's own verdict, so moths come out right. */
 export function readEnemy(state: GameState, e: Enemy): Reading {
   const info = ENEMIES[e.kind];
   const wait: Action = { type: 'wait' };
-  const free = previewAction(state, wait).freed.includes(e.id);
+  const free = previewOf(state, wait).freed.includes(e.id);
   const now = creatureStates(state)[e.id] ?? { stone: false, held: false };
   const traits: string[] = [];
   if (!info.shovable) traits.push('Cannot be shoved');

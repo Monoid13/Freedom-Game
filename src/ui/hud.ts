@@ -91,6 +91,16 @@ export function createHud(command: (c: HudCommand) => void): Hud {
   new ResizeObserver(measure).observe(relics);
   const tutor = h('section', { class: 'tutor', hidden: true, 'aria-label': 'Lesson' });
 
+  /** A text that is too long for its panel is set smaller, down to a size that can still be read. Beyond that it scrolls. */
+  const fit = (): void => {
+    for (const size of [1, 0.94, 0.88]) {
+      tutor.style.setProperty('--fit', String(size));
+      if (tutor.scrollHeight <= tutor.clientHeight + 1) break;
+    }
+    if (tutor.scrollHeight > tutor.clientHeight + 1) tutor.tabIndex = 0; else tutor.removeAttribute('tabindex');
+  };
+  new ResizeObserver(fit).observe(tutor);
+
   // right: what will happen, and what you can do about it
   const fTitle = h('h3', { class: 'fc-title' });
   const fList = h('ul', { class: 'fc-list' });
@@ -273,6 +283,7 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       if (station && tutor.dataset.key !== station.title) {
         tutor.dataset.key = station.title;
         fill(tutor, h('p', { class: 'flavour' }, station.epigraph), h('p', { class: 'goal' }, station.goal));
+        fit();
       }
       // Once a lesson's point is made, say how to leave the room.
       const next = !lesson ? '' : s.floor.stairsOpen ? 'The stair is open. Walk onto it.' : [2, 3].includes(s.floor.index) && !s.enemies.length || s.floor.index === 4 && s.enemies.length < 2 ? 'Now light the brazier to open the stair.' : lesson.goal;
@@ -280,6 +291,7 @@ export function createHud(command: (c: HudCommand) => void): Hud {
         tutor.dataset.key = lesson.title + next;
         fill(tutor, h('p', {}, lesson.text), h('p', { class: 'goal' }, next),
           LESSON_KEYS[s.floor.index - 1]?.touch ? [h('p', { class: 'how for-keys' }, LESSON_KEYS[s.floor.index - 1]!.keys((id) => keyFor(choice, id).label)), h('p', { class: 'how for-touch' }, LESSON_KEYS[s.floor.index - 1]!.touch)] : null);
+        fit();
       }
       board.setAttribute('aria-label', `${s.floor.name}. ${plural(s.enemies.length, 'creature')}. Press ${keyFor(choice, 'look').label} to look around with the arrow keys.`);
     },

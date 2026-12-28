@@ -110,20 +110,33 @@ const VIEWPORTS = [
 let browser;
 let url;
 
-async function visit(view, options = {}) {
-  const context = await browser.newContext({
-    viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr ?? 1, hasTouch: view.touch, ...(engine === 'firefox' ? {} : { isMobile: view.touch }), reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
-  });
-  const problems = [];
+/**
+ * Lets one whole frame reach the driver, and none after it: it stays on the page, and the photograph does not wait for
+ * the next ones. A still scene is drawn only now and then, so this waits for a frame that was drawn, not for a frame.
+ * WebKit always shows the frame before the last one, for as long as no other is drawn, so there it takes two.
+ */
+const drawOnce = (page) => page.evaluate(async (frames) => {
+  window.__draw = true;
+  for (let i = 0; i < frames; i++) {
+    window.__drawn = false;
+    while (!window.__drawn) await new Promise((r) => requestAnimationFrame(r));
+  }
+  window.__draw = false;
+}, engine === 'webkit' ? 2 : 1);
+
+/** What every page of a context gets before its own scripts run. */
+async function prepare(context, options) {
   // Drawing in software is slow, so tests about rules run with little detail. Screens are photographed in full.
   // Computing pixels without a graphics card takes nearly all of the time, and most steps are not about the picture:
   // the game runs in full, but its draw calls only reach the driver while a picture is taken, or when a test asks for it.
   if (!options.drawn) await context.addInitScript(() => {
     window.__draw = false;
     const gl = WebGL2RenderingContext.prototype;
-    for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+    for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear']) {
       const real = gl[name];
-      gl[name] = function (...a) { if (window.__draw) { window.__drawn = true; real.apply(this, a); } };
+      // New texture memory is cleared through a framebuffer, once. Without that the browser has to do it, and says so.
+      const always = name === 'clear' ? (c) => c.getParameter(c.FRAMEBUFFER_BINDING) : () => false;
+      gl[name] = function (...a) { if (window.__draw || always(this)) { window.__drawn ||= window.__draw && name !== 'clear'; real.apply(this, a); } };
     }
   });
   if (options.init) await context.addInitScript(options.init);
@@ -134,6 +147,14 @@ async function visit(view, options = {}) {
       localStorage['vesperstone.profile'] = JSON.stringify({ ...profile, settings: { quality: 'low', motion: 'reduced' } });
     } catch { /* storage is blocked or damaged on purpose */ }
   });
+}
+
+async function visit(view, options = {}) {
+  const context = options.context ?? await browser.newContext({
+    viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr ?? 1, hasTouch: view.touch, ...(engine === 'firefox' ? {} : { isMobile: view.touch }), reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
+  });
+  const problems = [];
+  if (!options.context) await prepare(context, options);
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   page.on('pageerror', (e) => problems.push(`page error: ${e.stack}`));
@@ -162,18 +183,9 @@ async function visit(view, options = {}) {
     },
     async shot(name) {
       await page.waitForFunction(() => window.__vesper.ready);
-      if (!options.drawn) await page.evaluate(async () => {
-        window.__draw = true;
-        // A still scene is drawn only now and then: wait for frames that were drawn, not for frames.
-        for (let drawn = 0; drawn < 2;) {
-          window.__drawn = false;
-          await new Promise((r) => requestAnimationFrame(r));
-          if (window.__drawn) drawn++;
-        }
-      });
+      if (!options.drawn) await drawOnce(page);
       await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => !(a.effect?.target?.closest?.('.banner'))).map((a) => a.finished.catch(() => 0))));
       await page.screenshot({ path: join(shots, `${view.name}-${name}.png`) });
-      await page.evaluate(() => { window.__draw = false; });
       await t.fits(name);
     },
     /** Nothing scrolls the page, nothing is cut off, and everything meant for a finger is big enough for one. */
@@ -252,12 +264,8 @@ async function visit(view, options = {}) {
         return out;
       });
       const style = await page.addStyleTag({ content: '*, *::placeholder { color: transparent !important; transition: none !important; animation: none !important; } svg.icon, .banner { visibility: hidden !important; }' });
-      if (!options.drawn) await page.evaluate(async () => {
-        window.__draw = true;
-        for (let drawn = 0; drawn < 2;) { window.__drawn = false; await new Promise((r) => requestAnimationFrame(r)); if (window.__drawn) drawn++; }
-      });
+      if (!options.drawn) await drawOnce(page);
       const picture = (await page.screenshot({ scale: 'css' })).toString('base64');
-      await page.evaluate(() => { window.__draw = false; });
       await style.evaluate((e) => e.remove());
       const bad = await page.evaluate(async ([b64, list]) => {
         const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
@@ -312,8 +320,10 @@ async function visit(view, options = {}) {
     },
     async done() {
       equal(problems, [], 'the browser console must stay clean');
-      await context.close();
+      await (options.context ? page : context).close();
     },
+    /** The same game in another tab of the same browser. */
+    also: () => visit(view, { ...options, context }),
   };
   await page.goto(url);
   await t.on('title');
@@ -435,6 +445,140 @@ test('lessons: offered once, playable to the end with the keyboard', 45, async (
   await t.on('lantern');
   await t.done();
 });
+
+/** The first step of the shortest way to the nearest thing that is still to be done: a cold brazier, then the stair. */
+function toward(s) {
+  const goals = s.floor.stairsOpen ? [s.floor.stairs] : s.floor.braziers.filter((b) => !b.lit);
+  const { width } = s.floor;
+  const key = (v) => v.y * width + v.x;
+  const seen = new Set([key(s.player)]);
+  const queue = [{ x: s.player.x, y: s.player.y, first: null }];
+  for (let at = queue.shift(); at; at = queue.shift()) {
+    for (const [dir, [dx, dy]] of [[0, -1], [1, 0], [0, 1], [-1, 0]].entries()) {
+      const next = { x: at.x + dx, y: at.y + dy, first: at.first ?? dir };
+      if (seen.has(key(next))) continue;
+      seen.add(key(next));
+      if (goals.some((g) => g.x === next.x && g.y === next.y)) return next.first;
+      if (s.floor.tiles[key(next)] === 'floor' && !s.enemies.some((e) => e.x === next.x && e.y === next.y)) queue.push(next);
+    }
+  }
+  return null;
+}
+/** To the brazier and down the stair, in plain sight and with nothing in the way. */
+async function walkTo(act, t) {
+  const { index } = (await t.state()).floor;
+  for (let s = await t.state(); s.floor.index === index; s = await t.state()) await act({ type: 'move', dir: toward(s) });
+}
+
+/**
+ * Someone who has never played: reads what is on the screen, does what it says and nothing clever. If the words change,
+ * so does what this reader does, and if following them is not enough, this fails.
+ */
+for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }, VIEWPORTS[4]]) {
+  test(`lessons at ${view.name}: a newcomer who only follows the words on the screen gets through, unhurt`, 35, async () => {
+    const t = await visit(view);
+    const { page } = t;
+    await t.click(/^Descend/);
+    await t.on('offer');
+    await t.click('Take the lessons');
+    await t.on('play');
+    const DIRS = ['north', 'east', 'south', 'west'];
+    const read = async () => page.evaluate(() => {
+      const text = (q) => [...document.querySelectorAll(q)].filter((e) => e.checkVisibility()).map((e) => e.innerText.replace(/\s+/g, ' ')).join(' ');
+      return { lesson: text('.place-no'), panel: text('.tutor'), will: text('.fc-list'), tip: text('.fc-hint') };
+    });
+    const act = async (a) => {
+      const before = await t.state();
+      const r = step(before, a);
+      assert(r.ok, `${JSON.stringify(a)} can be done`);
+      assert(!r.events.some((e) => e.type === 'playerHurt'), `lesson ${before.floor.index}: hurt by ${JSON.stringify(a)}, having read ${JSON.stringify(await read())}`);
+      const over = r.state.phase === 'won';
+      const how = async () => {
+        if (!view.touch) await pressAction(t, a, 1);
+        else if (a.type === 'move') await page.getByRole('button', { name: `Move ${DIRS[a.dir]}` }).tap();
+        else if (a.type === 'face') { await t.click('Turn'); await page.getByRole('button', { name: `Move ${DIRS[a.dir]}` }).tap(); }
+        else if (a.type === 'shutter') await page.locator('.verbs').getByText('Shutter').tap();
+        else await page.locator('.verbs').getByText('Wait').tap();
+      };
+      if (over) await how(); else await t.expectAction(a, how);
+      return r;
+    };
+    const go = (dir) => act({ type: 'move', dir });
+    /** Do what a tip says: "Not hurt if you strike the husk to the east or turn to face south." */
+    const obey = async (tip) => {
+      const first = /(?:Not hurt|Clear of the attack) if you (.*?)( or |\.|, )/.exec(tip)?.[1];
+      const dir = DIRS.findIndex((d) => first?.includes(d));
+      assert(first, `the tip says what to do: ${tip}`);
+      await act(/shutter/.test(first) ? { type: 'shutter' } : /turn to face/.test(first) ? { type: 'face', dir } : { type: 'move', dir });
+    };
+    const says = async (n, ...words) => {
+      const { lesson, panel } = await read();
+      assert(lesson.startsWith(`Lesson ${n} `), `this is lesson ${n}: ${lesson}`);
+      for (const w of words) assert(panel.includes(w), `lesson ${n} says "${w}": ${panel}`);
+    };
+    const me = async () => (await t.state()).player;
+    const [N, E, S, W] = [0, 1, 2, 3];
+
+    await says(1, 'Walk towards the husk', 'Step up into the alcove', 'walk into the brazier', 'take the stair');
+    await t.shot('newcomer-1');
+    const fire = (await t.state()).floor.braziers[0];
+    while ((await me()).x < fire.x) await go(E);
+    await go(N);
+    await go(N);
+    await says(1, 'The stair is open');
+    await go(E);
+
+    await says(2, 'close the shutter', 'when it comes to you in the dark, step into it', 'light the brazier', 'go back to the stair');
+    await t.shot('newcomer-2');
+    await act({ type: 'shutter' });
+    for (let i = 0; i < 12 && !/strike/i.test((await read()).tip); i++) await act({ type: 'wait' });
+    await go(E);
+    await says(2, 'Now light the brazier');
+    while (!(await t.state()).floor.stairsOpen) await go(E);
+    await says(2, 'The stair is open');
+    while ((await me()).x > (await t.state()).floor.stairs.x) await go(W);
+    await go(S);
+
+    await says(3, 'Walk into stone to shove it', 'Shove the husk into the pit');
+    await t.shot('newcomer-3');
+    while ((await t.state()).enemies.length) await go(E);
+    await says(3, 'Now light the brazier');
+    await walkTo(act, t);
+
+    await says(4, 'Shove the first husk between the moonlight and the second', 'strike the second in its shadow');
+    await t.shot('newcomer-4');
+    const [first, second] = (await t.state()).enemies.map((e) => e.id);
+    await go(E);
+    await go(E);
+    assert((await t.state()).enemies.some((e) => e.id === first), 'the first husk was shoved, not lost');
+    for (let i = 0; i < 12 && (await t.state()).enemies.some((e) => e.id === second); i++) {
+      const s = await t.state();
+      const goal = s.enemies.find((e) => e.id === second);
+      const { tip } = await read();
+      if (/Not hurt if/.test(tip)) await obey(tip);
+      else await go(Math.abs(goal.x - s.player.x) > 1 || goal.y === s.player.y ? (goal.x > s.player.x ? E : W) : goal.y > s.player.y ? S : N);
+    }
+    await says(4, 'Now light the brazier');
+    await walkTo(act, t);
+
+    await says(5, 'marks the tiles it will strike one turn before', 'Be elsewhere', 'Light every brazier and take the stair');
+    await t.shot('newcomer-5');
+    // An open fight, with more than one way through it. What the tips say keeps this reader from every wound for as long
+    // as they are followed; how to win it is the player's own affair, and here the solver's.
+    for (let i = 0; i < 10; i++) {
+      const { tip } = await read();
+      if (/Not hurt if|Clear of the attack/.test(tip)) { await obey(tip); continue; }
+      const s = await t.state();
+      const dir = toward(s);
+      if (dir === null || tip.includes('Every way you can go hurts') || new RegExp(`Going [^.]*${DIRS[dir]}`).test(tip)) await act({ type: 'wait' });
+      else await go(dir);
+    }
+    for (const a of solve(await t.state())) await act(a);
+    await t.on('title');
+    assert(await page.getByText('The lessons are done').isVisible(), 'a word on finishing');
+        await t.done();
+  });
+}
 
 test('keyboard: sixty turns match the simulation, then reload and resume exactly', 50, async () => {
   const t = await visit(SMALL);
@@ -1116,6 +1260,17 @@ for (const view of VIEWPORTS) {
     const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await t.click('Lessons');
     await t.on('play');
+    if (view.height < 500) {
+      // A longer text, as a later change may bring, is set smaller and then scrolls: it never goes under the pad.
+      await t.page.evaluate(() => { const p = document.querySelector('.tutor p'); p.textContent += ' It is longer than it was, to see what happens then. '.repeat(4); });
+      await t.press('Shift+ArrowUp');
+      await t.settled();
+      const box = await t.page.evaluate(() => { const [a, b] = ['.tutor', '.pad'].map((q) => document.querySelector(q).getBoundingClientRect()); const e = document.querySelector('.tutor'); e.scrollTop = 9999; return { gap: b.top - a.bottom, end: e.scrollTop + e.clientHeight >= e.scrollHeight - 1, size: parseFloat(getComputedStyle(e).fontSize) }; });
+      assert(box.gap >= 0 && box.end && box.size > 10, `a long lesson stays above the pad and can be read to its end: ${JSON.stringify(box)}`);
+      await reload(t); // away with the words that were added
+      await t.click('Lessons');
+      await t.on('play');
+    }
     for (let floor = 1; floor <= TUTORIAL.length; floor++) {
       await t.shot(`lesson-${floor}`);
       if (floor < TUTORIAL.length) {
@@ -1237,6 +1392,7 @@ test('spoken: a real fight is told completely, in order, once, and before any ad
       if (lines) assert(heard[0]?.startsWith(lines), `turn ${turns} is told first and in full: ${JSON.stringify([lines, heard])}`);
       if (damage) assert(/If you wait: You (lose|die)/.test(heard[0]), `turn ${turns}: a blow about to fall is told: ${JSON.stringify(heard)}`);
       else assert(!/If you wait: You (lose|die)/.test(heard.join()), `turn ${turns}: no false alarm`);
+      if (damage && r.state.floor.index <= 3) assert(/(Not hurt if you .+|hurts now|A tool may help)\.$/.test(heard[0]), `turn ${turns}: and the way out of it: ${heard[0]}`);
       assert(heard.length <= (lines || /^If you wait/.test(heard[0]) ? 2 : 1), `turn ${turns}: at most the turn and one hint are said, not ${JSON.stringify(heard)}`);
       if (damage) warned++;
     }
@@ -1351,7 +1507,8 @@ for (const view of MONKEYS) {
       const HOME = { play: 'play', boon: 'boon', path: 'path', shrine: 'shrine' };
       for (let i = 0; i < EVENTS; i++) {
         await does[any(deck)]();
-        const now = await page.evaluate(() => ({ screen: window.__vesper.screen, state: window.__vesper.state, settled: window.__vesper.settled, layers: document.querySelectorAll('.layers > *').length, dead: !!document.querySelector('.failure') }));
+        // A state is an object of its own, so one that was checked before need not cross over again.
+        const now = await page.evaluate(() => { const { state } = window.__vesper; const fresh = state !== window.__checked; window.__checked = state; return { screen: window.__vesper.screen, phase: state?.phase, state: fresh ? state : null, settled: window.__vesper.settled, layers: document.querySelectorAll('.layers > *').length, dead: !!document.querySelector('.failure') }; });
         seen.add(now.screen);
         assert(!now.dead, 'the game gave up');
         const { state: s } = now;
@@ -1359,8 +1516,8 @@ for (const view of MONKEYS) {
           turns = Math.max(turns, s.stats.turns);
           assert(validState({ ...s, station: null, goal: null }), 'the state is valid');
           assert(s.player.hp >= 0 && s.player.hp <= s.player.maxHp && s.player.oil >= 0 && s.player.oil <= s.player.maxOil && s.player.ash >= 0, 'hearts, oil and ash are within bounds');
-          if (now.settled && now.screen in HOME) equal(now.screen, s.phase, 'the screen belongs to the phase');
         }
+        if (now.phase && now.settled && now.screen in HOME) equal(now.screen, now.phase, 'the screen belongs to the phase');
         assert(now.screen === 'play' ? now.layers === 0 : now.layers >= 1, `${now.screen} with ${now.layers} layers`);
       }
       // From wherever it is now, a player can get out and play.
@@ -1411,9 +1568,57 @@ test('settings persist and take effect', 34, async () => {
   await small.done();
 });
 
-test('the operating system can ask for reduced motion', 1, async () => {
+test('the operating system can ask for reduced motion, and then nothing moves by itself', 15, async () => {
   const t = await visit(DESK, { reducedMotion: 'reduce' });
   assert(await t.page.evaluate(() => document.documentElement.classList.contains('still')), 'reduced motion is respected');
+  /** Nothing on the page moves by itself, and two pictures of the scene taken at different times are the same. */
+  const still = async (where, most = 0.0005) => {
+    const moving = await t.page.evaluate(() => document.getAnimations().filter((a) => !a.effect.target.closest('.banner') && a.effect.getComputedTiming().activeDuration > 20).map((a) => a.effect.target.className));
+    equal(moving, [], `${where}: moves by itself`);
+    const shots = [];
+    await t.page.waitForFunction(() => window.__vesper.ready);
+    // The next turn can be played before the light of the last one has quite faded. That is the turn's doing and may end
+    // first. The scene counts at most a tenth of a second for a frame, however long it took, and so does this.
+    await t.page.evaluate(async () => {
+      let last = performance.now();
+      for (let faded = 0; faded < 1000;) {
+        const now = await new Promise((r) => requestAnimationFrame(r));
+        faded += Math.min(100, Math.max(0, now - last));
+        last = now;
+      }
+    });
+    for (let i = 0; i < 2; i++) {
+      await t.page.waitForFunction(() => window.__vesper.ready);
+      await drawOnce(t.page);
+      shots.push((await t.page.screenshot({ scale: 'css', style: '.banner { visibility: hidden !important; }' })).toString('base64'));
+      await t.page.waitForTimeout(600);
+    }
+    const apart = await t.page.evaluate(async (list) => {
+      const [a, b] = await Promise.all(list.map(async (b64) => {
+        const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+        const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+        c.drawImage(img, 0, 0);
+        return c.getImageData(0, 0, img.width, img.height).data;
+      }));
+      let n = 0;
+      for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++;
+      return n / (a.length / 4);
+    }, shots);
+    assert(apart < most, `${where}: ${(apart * 100).toFixed(2)}% of the picture changed by itself`);
+  };
+  await still('title');
+  await t.click('Settings');
+  await still('settings');
+  await t.press('Escape');
+  await descend(t, 'e2e still');
+  // On the board the living still breathe, a third as deep as usual.
+  await still('board', 0.01);
+  await t.expectAction({ type: 'shutter' }, () => t.press('f'));
+  await still('board after a turn', 0.01);
+  await edit(t, "s.phase = 'won'; s.enemies = []; s.floor.index = 12; s.ending = 'dawn';");
+  await reload(t);
+  await resume(t, 'summary');
+  await still('ending');
   await t.done();
 });
 
@@ -1434,6 +1639,289 @@ test('damaged saves are explained, set aside and survived', 25, async () => {
   await blocked.expectAction({ type: 'shutter' }, () => blocked.press('f'));
   await blocked.done();
 });
+
+/** How much there is to see on the board or behind the title: the spread of brightness over the middle of the page. */
+async function picture(t) {
+  await t.page.waitForFunction(() => window.__vesper.ready);
+  await drawOnce(t.page);
+  const shot = (await t.page.screenshot({ scale: 'css' })).toString('base64');
+  return t.page.evaluate(async (b64) => {
+    const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+    const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+    c.drawImage(img, 0, 0);
+    const { data } = c.getImageData(img.width * 0.3, img.height * 0.3, img.width * 0.4, img.height * 0.4);
+    const light = [];
+    for (let i = 0; i < data.length; i += 4) light.push(data[i] + data[i + 1] + data[i + 2]);
+    const mean = light.reduce((a, b) => a + b, 0) / light.length;
+    return Math.sqrt(light.reduce((a, b) => a + (b - mean) ** 2, 0) / light.length);
+  }, shot);
+}
+
+test('robust: the picture is lost and comes back, on the title, in the middle of a turn and at the end', 20, async () => {
+  const t = await visit(SMALL, { init: () => {
+    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, settings: { quality: 'low', motion: 'full' } });
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...a) { const gl = real.call(this, kind, ...a); if (kind === 'webgl2' && gl) window.__gl = gl; return gl; };
+  } });
+  const lose = () => t.page.evaluate(() => { window.__lost = window.__gl.getExtension('WEBGL_lose_context'); window.__lost.loseContext(); });
+  const restore = () => t.page.evaluate(() => new Promise((done) => { window.__gl.canvas.addEventListener('webglcontextrestored', () => setTimeout(done), { once: true }); window.__lost.restoreContext(); }));
+  const again = async (where, before) => {
+    const after = await picture(t);
+    assert(after > before / 2, `${where}: the picture came back: ${after.toFixed(1)}, before ${before.toFixed(1)}`);
+  };
+  let before = await picture(t);
+  await lose();
+  await restore();
+  await again('title', before);
+  await descend(t, 'e2e lost');
+  before = await picture(t);
+  let s = await t.state();
+  // Turns are played while there is no picture at all.
+  await t.press('f');
+  await lose();
+  for (const key of ['Space', 'f', 'Space']) await t.press(key);
+  for (const a of [{ type: 'shutter' }, { type: 'wait' }, { type: 'shutter' }, { type: 'wait' }]) s = step(s, a).state;
+  await t.page.waitForFunction((n) => window.__vesper.settled && window.__vesper.state.stats.turns >= n, s.stats.turns);
+  equal(await t.state(), s, 'turns without a picture count');
+  await restore();
+  await again('board', before);
+  await t.expectAction({ type: 'wait' }, () => t.press('Space'));
+  await edit(t, "s.phase = 'won'; s.enemies = []; s.floor.index = 12; s.ending = 'dawn';");
+  await reload(t);
+  await resume(t, 'summary');
+  before = await picture(t);
+  await lose();
+  await restore();
+  await again('ending', before);
+  await t.click('Title');
+  await t.on('title');
+  await t.done();
+});
+
+test('robust: a page hidden in the middle of an animation goes on where it was', 10, async () => {
+  const t = await visit(SMALL, { init: () => {
+    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, settings: { quality: 'low', motion: 'full' } });
+    // A hidden page gets no frames, as in a real browser.
+    let hidden = false;
+    const waiting = [];
+    const real = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (f) => (hidden ? waiting.push(f) : real((now) => (hidden ? waiting.push(f) : f(now))));
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+    window.__hide = (v) => { hidden = v; document.dispatchEvent(new Event('visibilitychange')); if (!v) waiting.splice(0).forEach((f) => real(f)); };
+  } });
+  await descend(t, 'e2e hidden');
+  let s = await t.state();
+  await t.page.evaluate(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true })); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true })); window.__hide(true); });
+  s = step(s, { type: 'shutter' }).state;
+  assert(!(await t.page.evaluate(() => window.__vesper.settled)), 'hidden while something moved and a key waited');
+  equal(await t.page.evaluate(() => JSON.parse(localStorage['vesperstone.run']).state), s, 'what was done is on the disk already');
+  await t.page.waitForTimeout(1500); // the clock goes on without the page
+  await t.page.evaluate(() => window.__hide(false));
+  s = step(s, { type: 'wait' }).state;
+  await t.page.waitForFunction((n) => window.__vesper.settled && window.__vesper.state.stats.turns >= n, s.stats.turns);
+  equal(await t.state(), s, 'the key that waited counts once');
+  await t.expectAction({ type: 'shutter' }, () => t.press('f'));
+  await t.done();
+});
+
+test('robust: two tabs on one descent, which belongs to the tab that played last', 15, async () => {
+  const a = await visit(SMALL);
+  await descend(a, 'e2e tabs');
+  await a.expectAction({ type: 'shutter' }, () => a.press('f'));
+  const b = await a.also();
+  await resume(b);
+  // A browser gives no frames to a window that is covered, so the one that is used or waited for comes to the front.
+  const front = (which) => which.page.bringToFront();
+  equal(await a.screen(), 'play', 'looking at it elsewhere disturbs nobody');
+  const s = await b.expectAction({ type: 'wait' }, () => b.press('Space'));
+  await front(a);
+  await a.on('title');
+  assert(await a.page.getByText('went on in another tab').isVisible(), 'the first tab says why it stepped back');
+  await resume(a);
+  equal(await a.state(), s, 'and takes the descent up as it stands');
+  await a.expectAction({ type: 'shutter' }, () => a.press('f'));
+  await front(b);
+  await b.on('title');
+  // What one tab wins the other does not lose, and an ended descent stays ended.
+  await b.click('Settings');
+  await b.page.locator('#set-contrast').click();
+  await b.press('Escape');
+  await front(a);
+  await a.click('Menu');
+  await a.click('Abandon this descent');
+  await a.click('Abandon');
+  await a.on('summary');
+  await front(b);
+  await b.page.waitForFunction(() => ![...document.querySelectorAll('.title button')].some((e) => /^Continue/.test(e.textContent)));
+  await b.click('Settings');
+  await b.page.locator('#set-contrast').click();
+  await b.page.locator('#set-contrast').click();
+  const kept = await a.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); return [p.history.length, p.settings.contrast, localStorage['vesperstone.run'] ?? null, document.documentElement.classList.contains('contrast')]; });
+  equal(kept, [1, true, null, true], 'one entry in the ledger, the setting kept in both, no descent left');
+  await b.done();
+  await a.done();
+});
+
+test('robust: a disk that fills up is told once, and what was on it is still read', 12, async () => {
+  const t = await visit(SMALL, { init: () => {
+    const real = Storage.prototype.setItem;
+    window.__full = sessionStorage.full === 'yes';
+    Storage.prototype.setItem = function (k, v) { if (window.__full && this === localStorage) throw new DOMException('full', 'QuotaExceededError'); real.call(this, k, v); };
+  } });
+  await descend(t, 'e2e full');
+  const kept = await t.expectAction({ type: 'shutter' }, () => t.press('f'));
+  await t.page.evaluate(() => { sessionStorage.full = 'yes'; window.__full = true; });
+  await t.expectAction({ type: 'wait' }, () => t.press('Space'));
+  assert(/no longer lets the game save/.test(await t.page.locator('.tip').innerText()), 'the player is told');
+  await t.expectAction({ type: 'shutter' }, () => t.press('f'));
+  await t.press('Escape');
+  await t.click('Save and leave');
+  await resume(t);
+  equal((await t.state()).stats.turns, kept.stats.turns + 2, 'this page still knows it all');
+  await reload(t);
+  assert(await t.page.getByText('may not save anything here').isVisible(), 'told at the start as well');
+  await resume(t);
+  equal(await t.state(), kept, 'the last turn that was saved');
+  await t.expectAction({ type: 'wait' }, () => t.press('Space'));
+  await t.done();
+});
+
+/** Two ways to play without pointing. Both only have directions, a yes, a no and a menu. */
+const HANDS = {
+  keyboard: { dir: (t, d) => t.press(DIR_KEYS[d]), yes: (t) => t.press('Enter'), no: (t) => t.press('Escape'), menu: (t) => t.press('Escape') },
+  gamepad: {
+    async push(t, ...buttons) {
+      const set = (on) => t.page.evaluate(([list, v]) => new Promise((done) => {
+        for (const b of list) window.__pad.buttons[b].pressed = v;
+        requestAnimationFrame(() => requestAnimationFrame(done));
+      }), [buttons, on]);
+      await set(true);
+      await set(false);
+    },
+    dir: (t, d) => HANDS.gamepad.push(t, [12, 15, 13, 14][d]), yes: (t) => HANDS.gamepad.push(t, 0), no: (t) => HANDS.gamepad.push(t, 1), menu: (t) => HANDS.gamepad.push(t, 9),
+  },
+};
+for (const [name, hand] of Object.entries(HANDS)) {
+  test(`${name} alone: every screen can be reached, used and left, and the focus is always seen`, 45, async () => {
+    const t = await visit(SMALL, { init: () => {
+      if (!localStorage['vesperstone.profile']) localStorage['vesperstone.profile'] = JSON.stringify({ version: 2, tutorialAsked: true, seenEnemies: ['husk', 'moth'], readInscriptions: ['c1'], totals: { deepest: 12, runs: 2 }, settings: { quality: 'low', motion: 'reduced' } });
+      const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+      window.__pad = pad;
+      navigator.getGamepads = () => [pad];
+    } });
+    const { page } = t;
+    /** The ring is drawn, on the page, and not under something else. */
+    const seen = async (where) => {
+      const fault = await page.evaluate(() => {
+        const e = document.activeElement;
+        if (window.__vesper.screen === 'play' && e.matches('.board')) return null; // the board has its own marks, and is where the focus is when nothing else shows it
+        if (!e || e === document.body) return 'nothing has the focus';
+        const s = getComputedStyle(e);
+        const r = e.getBoundingClientRect();
+        const what = `"${e.textContent.trim().slice(0, 30) || e.id}"`;
+        if (s.outlineStyle === 'none' || parseFloat(s.outlineWidth) < 2) return `${what} has no ring`;
+        if (r.bottom < 1 || r.top > innerHeight - 1 || r.right < 1 || r.left > innerWidth - 1) return `${what} is off the page`;
+        const x = Math.min(innerWidth - 1, Math.max(0, r.x + r.width / 2));
+        const y = Math.min(innerHeight - 1, Math.max(0, r.y + Math.min(r.height, 60) / 2));
+        const top = document.elementFromPoint(x, y);
+        return e.contains(top) || top?.contains(e) ? null : `${what} is under ${top?.className}`;
+      });
+      assert(!fault, `${where}: ${fault}`);
+    };
+    /** Bring the focus to a button by its words, a direction at a time, the way it lies. */
+    const pick = async (words) => {
+      const tried = [];
+      for (let i = 0; i < 90; i++) {
+        const way = await page.evaluate((src) => {
+          const is = new RegExp(src);
+          const words = (e) => (e.getAttribute('aria-label') ?? e.textContent).trim();
+          const at = document.activeElement;
+          if (at.matches('button, input, summary, [role=switch], [role=radio]') && is.test(words(at))) return 'there';
+          const goal = [...document.querySelectorAll('.layers > :last-child :is(button, input, summary)')].find((e) => is.test(words(e)) && !e.disabled && e.checkVisibility());
+          if (!goal) return null;
+          const a = at.getBoundingClientRect(), b = goal.getBoundingClientRect();
+          return { dx: b.x + b.width / 2 - a.x - a.width / 2, dy: b.y + b.height / 2 - a.y - a.height / 2, was: words(at).slice(0, 25) };
+        }, words.source);
+        if (way === 'there') { await seen(`${words}`); return; }
+        assert(way, `there is no ${words} on ${await t.screen()}`);
+        tried.push(way.was);
+        // Mostly towards it, down or up first; now and then the other way round, for whatever lies askew.
+        const upright = Math.abs(way.dy) > 8 && (i % 3 !== 2 || Math.abs(way.dx) < 8);
+        await hand.dir(t, upright ? (way.dy > 0 ? 2 : 0) : way.dx > 0 ? 1 : 3);
+        await seen(`on the way to ${words}`);
+      }
+      throw new Error(`${words} cannot be reached: ${tried.slice(-12).join(' > ')}`);
+    };
+    const choose = async (words, screen) => { await pick(words); await hand.yes(t); if (screen) await t.on(screen); };
+    const leave = async (to) => { await hand.no(t); await t.on(to); await seen(`back on ${to}`); };
+
+    await hand.dir(t, 2);
+    await choose(/^Codex/, 'codex');
+    for (const tab of [/^Tools/, /^Relics/]) await choose(tab);
+    await leave('title');
+    await choose(/^Ledger/, 'records');
+    await choose(/^Daily/);
+    await leave('title');
+    await choose(/^Credits/, 'credits');
+    await leave('title');
+    await choose(/^Settings/, 'settings');
+    const volume = () => page.locator('#set-music').inputValue();
+    for (let i = 0; i < 20 && !(await page.evaluate(() => document.activeElement.id === 'set-music')); i++) { await hand.dir(t, 2); await seen('settings'); }
+    equal(await page.evaluate(() => document.activeElement.id), 'set-music', 'the slider was reached');
+    const loud = Number(await volume());
+    await hand.dir(t, 3);
+    assert(Number(await volume()) < loud, 'a slider moves');
+    await hand.dir(t, 1);
+    equal(Number(await volume()), loud, 'and moves back');
+    await choose(/^Reduced/);
+    equal(await page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']).settings.motion), 'reduced', 'a choice is made');
+    await choose(/^Change keys/, 'keys');
+    await leave('settings');
+    await leave('title');
+    await choose(/^Stations/, 'stations');
+    await choose(/^2\. /, 'play');
+    await hand.menu(t);
+    await t.on('pause');
+    await choose(/^All stations/, 'stations');
+    await leave('title');
+    await choose(/^Lessons/, 'play');
+    await hand.menu(t);
+    await t.on('pause');
+    await choose(/^End the lessons/, 'title');
+    await choose(/^Descend/, 'lantern');
+    await choose(/^Descend/, 'play');
+    await hand.menu(t);
+    await t.on('pause');
+    await choose(/^Codex/, 'codex');
+    await leave('pause');
+    await leave('play');
+
+    const stage = async (change, screen) => { await edit(t, change); await reload(t); await hand.dir(t, 2); await choose(/^Continue/, screen); await seen(screen); };
+    await stage("s.phase = 'boon'; s.player.ash = 0; s.offers = [{ id: 'pike', type: 'relic', cost: 0 }, { id: 'flare', type: 'tool', cost: 0 }];", 'boon');
+    await choose(/Flare/, 'path');
+    await seen('path');
+    await hand.yes(t);
+    await t.on('play');
+    equal((await t.state()).player.tools[0].id, 'flare', 'the second offer was taken, not the first');
+    const stock = "[{ id: 'heal', type: 'heal', cost: 5 }, { id: 'salt', type: 'tool', cost: 7 }]";
+    await stage(`s.phase = 'shrine'; s.player.ash = 9; s.player.hp = 2; s.offers = ${stock}; s.floor.shrineStock = ${stock};`, 'shrine');
+    await choose(/Mend/);
+    await t.on('shrine');
+    await choose(/^Leave/, 'play');
+    await stage("s.phase = 'won'; s.enemies = []; s.floor.index = 12; s.ending = 'dawn';", 'summary');
+    await choose(/^Title/, 'title');
+    await choose(/^Descend/, 'lantern');
+    await choose(/^Descend/, 'play');
+    await hand.menu(t);
+    await choose(/^Abandon this descent/, 'confirm');
+    await leave('pause');
+    await choose(/^Abandon this descent/, 'confirm');
+    await choose(/^Abandon/, 'summary');
+    await leave('title');
+    await t.done();
+  });
+}
 
 test('keyboard focus: never lost, never trapped', 10, async () => {
   const t = await visit(DESK);

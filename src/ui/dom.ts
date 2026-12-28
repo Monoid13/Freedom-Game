@@ -49,19 +49,22 @@ export function moveFocus(root: Element, dx: number, dy: number): void {
   if (!items.length) return;
   const active = document.activeElement as HTMLElement | null;
   if (!active || !items.includes(active)) { items[0]!.focus(); return; }
+  // Whoever comes down into a list begins at its beginning, not where it happened to be scrolled to.
+  if (dy > 0) for (const list of root.querySelectorAll('.sheet-body, .panel')) if (!list.contains(active)) list.scrollTop = 0;
   const a = active.getBoundingClientRect();
-  let best: HTMLElement | null = null;
-  let bestCost = Infinity;
-  for (const el of items) {
-    if (el === active) continue;
+  const ways = items.flatMap((el) => {
+    if (el === active) return [];
     const b = el.getBoundingClientRect();
     const main = dx ? (dx > 0 ? b.left - a.right : a.left - b.right) : (dy > 0 ? b.top - a.bottom : a.top - b.bottom);
-    if (main < -Math.min(dx ? a.width : a.height, dx ? b.width : b.height) / 2) continue;
+    if (main < -Math.min(dx ? a.width : a.height, dx ? b.width : b.height) / 2) return [];
     const gap = dx ? Math.max(0, b.top - a.bottom, a.top - b.bottom) : Math.max(0, b.left - a.right, a.left - b.right);
     const skew = dx ? Math.abs(b.top + b.height / 2 - a.top - a.height / 2) : Math.abs(b.left + b.width / 2 - a.left - a.width / 2);
-    const cost = Math.max(0, main) + gap * 4 + skew * 0.3;
-    if (cost < bestCost) { bestCost = cost; best = el; }
-  }
+    return [{ el, b, main, cost: Math.max(0, main) + gap * 4 + skew * 0.3 }];
+  });
+  // Up and down go to the next row, however far to the side it lies: a row that is skipped could not be reached at all.
+  const next = ways.reduce<(typeof ways)[number] | null>((n, w) => (n && n.main <= w.main ? n : w), null);
+  const row = dy && next ? ways.filter((w) => Math.min(w.b.bottom, next.b.bottom) - Math.max(w.b.top, next.b.top) > Math.min(w.b.height, next.b.height) / 2) : ways;
+  let best = row.reduce<(typeof ways)[number] | null>((n, w) => (n && n.cost <= w.cost ? n : w), null)?.el ?? null;
   if (!best && dy) {
     const i = items.indexOf(active) + dy;
     best = items[(i + items.length) % items.length]!;

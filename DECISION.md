@@ -169,6 +169,8 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-27 | Worker C | Read as a list, the 10 deeds were done by simply getting deeper; after the first ending only the vigils and the other ending were left | Eight deeds that ask for another way to play, each paid with a letter to read; vigils shown for each lantern; four weeks of dailies; one thing to try named after a descent | Something new at 5 and 20 hours, without grind and without power |
 | 2026-12-27 | Worker C | One thing had several names (frozen, held, stone; blow, wind-up, raised attack; run, descent; win, ending); 10 rule texts were over 25 words | One glossary; a unit test holds rules, hints and deeds to it and to 25 words. Voices on the walls are exempt | Rules are read in a hurry |
 | 2026-12-27 | Worker C | A device drawing a frame in 190 ms was judged after 13 of them | Eight frames in a row over 90 ms are verdict enough | Nobody should wait for the obvious |
+
+
 ## Fix — Worker A: the first lesson
 
 | Date | Agent | Data | Decision | Reasoning |
@@ -182,6 +184,31 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-28 | Lead | The complete selection in Firefox froze for 30 s in one to three tests, each time others. Measured on one virtual display: a window alone draws 59 frames a second, and 0 while another window covers it | Shares that run side by side each get their own display. No retry and no longer limit | The game was never frozen; the rig hid its windows behind each other |
 | 2026-12-28 | Lead | The quick selection missed two layout faults that the complete one found in Firefox | CI runs the complete selection in Firefox and WebKit on every push | It costs three minutes and finds what players would |
 
+## Round 5 — Worker C: playing as a newcomer, playing without pointing, robustness, faster tests
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Worker C | Lessons and floors 1 to 3 played with an empty profile at 1280x720 and 390x844. Lesson 1 took 39 actions, and doing what it said killed | Reported with a sketch; after the fix an E2E test plays the lessons by the words on the screen alone, at both sizes | The words are all a newcomer has. A solver proves that a room can be passed, not that its text is enough |
+| 2026-12-28 | Worker C | When waiting hurt, the tip named only what hurts as well ("Going east hurts") | In the lessons and on floors 1 to 3 of the first six descents it names up to two actions that do not hurt, kills first, or says that everything hurts. Told to screen readers too | The question in that moment is what to do. Later it is left to the player, whose game it is |
+| 2026-12-28 | Worker C | A held creature with a raised attack was announced as an attack raised only now, and a tile-by-tile follower of the tips stood before it for good | It says that only the light holds the attack back, and which steps leave it | The two situations need opposite answers |
+| 2026-12-28 | Worker C | On a phone there is no log: nothing said who had dealt a wound, and a hint could cover the warning | The wound is named beside the forecast; hints wait until there is no danger; a fallen lesson says why it begins again | A wound without a reason is felt as unfair |
+| 2026-12-28 | Worker C | The action buttons had pictures only, while the lessons speak of Turn and the shutter | Every button has its word | There was room for it everywhere |
+| 2026-12-28 | Worker C | Whoever skips the lessons is never told what a floor wants | A hint on floor 1: light every brazier, and what the bell counts | It is the goal of the game |
+| 2026-12-28 | Worker C | By directions alone the sliders and choices in Settings could not be reached, a gamepad could not move a slider, and "Change keys" had its focus behind the row of buttons | Up and down go to the next row, never past it; letters and gamepads move sliders; the focus scrolls clear of the buttons. Two E2E tests use every screen by keyboard and by gamepad alone and check the ring at each step | Found by the tests, not by reading the code |
+| 2026-12-28 | Worker C | Two tabs on one descent overwrote each other: a finished descent could come back | The tab that played last has the descent; the other steps back to the title and says so. Progress and settings are taken over at once | Neither tab may lose or repeat anything |
+| 2026-12-28 | Worker C | With a full disk the saved progress was not even read, and a disk that filled up was told nowhere but in Settings | What is there is read; the player is told once, on the board | Silence costs a descent |
+| 2026-12-28 | Worker C | While WebGL was lost, a pressed key waited for an animation that never ended | Nothing waits for a picture that is gone. Tests: picture lost on the title, in a turn and at the end; page hidden in a turn; full disk; two tabs | Turns do not need the picture |
+| 2026-12-28 | Worker C | A photograph took 7.3 s at 2560x1440, because the game went on drawing behind it | One drawn frame, then none until the photograph is taken; a state already checked does not cross to the test again. The 58 tests of both rounds: 2079 s of work before, 1286 s after, with nothing left out | The time went into pictures nobody looked at |
+| 2026-12-28 | Worker C | The title now measures how slow a device is, and scenes appear sooner | A slow device starts its first floor in low detail; a scene counts as shown after 1.3 s and 8 frames instead of 2.2 s and 45 | Finding out twice costs the first seconds of the first floor, and the wait was made for slower scenes |
+| 2026-12-28 | Worker C | Two unit tests took 4 to 5 s, and up to their limit under load | Forecasts are kept for each state, and the tests split by run: at most 0.9 s each when alone, with six runs of pointing instead of four | The game gains as well: a forecast is asked for with every movement of the pointer |
+
+## Lead: findings of the complete selection on round 5 of the interface
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Lead | "Gamepad alone" failed once in CI: a slider moved two steps on one press, because a slow frame passed the 320 ms after which a held direction repeats | One look adds at most 100 ms to the time a direction counts as held | A hitch must never turn one step into two; in this game that can end a run |
+| 2026-12-28 | Lead | WebKit: a title drawn once stays at brightness 5.8 for 3 s and becomes 46.0 only when another frame is drawn | The tests draw two frames there before they take a picture. The game must draw at least one more frame after the last change | WebKit shows the frame before the last one; two earlier guesses about waiting were wrong |
+| 2026-12-28 | Lead | Firefox warned about memory that was never cleared, only while the tests held drawing back | The tests let through clears of off-screen memory | The game clears it; the rig had swallowed the call |
 ## Round 5 — Worker B: no standing still at the start, red means danger, stone that keeps still
 
 | Date | Agent | Data | Decision | Reasoning |
@@ -200,3 +227,4 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 |---|---|---|---|---|
 | 2026-12-28 | Lead | The random-input test lost the context before the first picture was finished; the curtain then asked the new context about a fence of the old one | On restore the curtain forgets its fence and asks for a new picture (unit test) | The canvas could have stayed hidden or shown nothing |
 | 2026-12-28 | Lead | The same test asked for the context back after 60 ms, whether or not the game had been told of the loss | It now waits for the game to be told and to ask for it | A browser refuses anything else, on a slow machine at random |
+| 2026-12-28 | Lead | "Nothing moves by itself" failed once in WebKit with 1.41 %: the first picture was taken while the light of the turn just played was still fading | The test lets a second of the scene's own time pass first; its limit is unchanged | What a turn sets in motion is not motion by itself |
