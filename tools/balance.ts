@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import type { LanternId } from '../src/core/index.ts';
-import { playRun, type BotName, type RunLog, type SearchOptions } from './bots.ts';
+import { playRun, type BotName, type RunLog, type SearchOptions, type Seen } from './bots.ts';
 
 interface Job { bot: BotName; lantern: LanternId; seed: string; vigil: number; search: SearchOptions }
 
@@ -90,6 +90,16 @@ function report(bot: BotName, logs: RunLog[]): void {
   const causes: Record<string, number> = {};
   for (const l of logs) for (const [k, n] of Object.entries(l.causes)) causes[k] = (causes[k] ?? 0) + n;
   console.log('creatures killed per run by:', Object.entries(causes).map(([k, n]) => `${k} ${(n / logs.length).toFixed(1)}`).join(', '));
+  // Who is met often enough to be learned? One row for each kind, all counts for the runs that met it.
+  table([...new Set(logs.flatMap((l) => Object.keys(l.seen)))].map((kind) => {
+    const met = logs.filter((l) => l.seen[kind]?.met), sum = (get: (x: Seen) => number): number => met.reduce((n, l) => n + get(l.seen[kind]!), 0), all = sum((x) => x.met);
+    return {
+      kind, 'runs that met it': pct(met.length, logs.length), 'met in each': (all / met.length).toFixed(1), 'first on floor': mean(met.map((l) => l.seen[kind]!.first)).toFixed(1),
+      held: pct(sum((x) => x.held), all), pushed: pct(sum((x) => x.pushed), all), died: pct(sum((x) => x.died), all), 'hearts taken in each': (sum((x) => x.hurt) / met.length).toFixed(2),
+      'runs it ended': pct(dead.filter((l) => l.killedBy === kind).length, logs.length),
+    };
+  }));
+  console.log('floors with a rule of their own:', ['lamp', 'tide', 'pyre'].map((id) => `${id} in ${pct(logs.filter((l) => l.rules.includes(id)).length, logs.length)} of runs`).join(', '));
   if (bot !== 'lookahead') return;
   // Survivors own more, so relics are compared among runs that reached floor 5: did holding it go with going further?
   const far = logs.filter((l) => l.floor >= 5), base = far.filter((l) => l.won).length / far.length;
