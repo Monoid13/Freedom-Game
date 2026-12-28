@@ -143,7 +143,7 @@ export function aroundYou(s: GameState, guided = false): string | null {
   }
   // First the way out of this turn, then what the bell brings.
   if (bell?.bites && !share) out.push('At the next bell the Gathering takes a heart. Go down.');
-  else if (bell?.wakes && guided) out.push('At the next bell no light holds for a turn.');
+  else if (bell?.wakes && guided) out.push('At the next bell nothing is held for a turn.');
   // One turn earlier there is still something to be done about it.
   if (guided && cornered(s, WAIT)) {
     const free = ways.filter((w) => !hurts(w.f) && !cornered(s, w.action));

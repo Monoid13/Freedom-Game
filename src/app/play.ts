@@ -8,6 +8,7 @@ import { logTurn, tally } from './deeds';
 import { nextHint } from './hints';
 import type { Intent } from './input';
 import { actionFor, aroundYou, describe, ifYouWait, meaning, moveAim, toolAction, towards, WAIT, type Aim } from './point';
+import { floorRule } from './rule';
 import type { Session } from './session';
 import type { Stage } from './stage';
 import { ahead, bearing, distance, enemyAt, forecast, lastChoice, narrate, nameOf, plural, readTile, same, tileAt, woundLine } from './telling';
@@ -269,6 +270,7 @@ export class Play {
     const first = (s.floor.index - 1) % 4 === 0;
     const st = STRATA[s.floor.stratum];
     if (boss) this.hud.banner(boss.kind === 'saintA' || boss.kind === 'saintB' ? 'The Twin Saints' : ENEMIES[boss.kind].name, (BOSS_LINES[boss.kind] ?? BOSS_LINES.saintA!).arrive, `Floor ${s.floor.index}`);
+    else if (floorRule(s)) this.hud.banner(floorRule(s)!.name, floorRule(s)!.text, `${st.name}, floor ${s.floor.index}`);
     else this.hud.banner(first ? st.name : s.floor.name, first ? st.epigraph : '', first ? `Floor ${s.floor.index}` : `${st.name}, floor ${s.floor.index}`);
   }
 

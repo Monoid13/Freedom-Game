@@ -129,7 +129,7 @@ function foretell(state: GameState, action: Action): Forecast {
     const aimed = outcome.state.enemies.filter((e) => e.windup?.tiles.some((t) => same(t, at)));
     const waiting = aimed.filter((e) => state.enemies.some((b) => b.id === e.id && b.windup && same(b, e)) && preview.frozen.includes(e.id));
     if (aimed.length > waiting.length || !aimed.length) phrases.push({ tone: 'bad', ids: [], text: 'Then an attack is raised at you, to fall next turn.' });
-    else say('held', waiting.map((e) => e.id), 'aims at you, held only by the light', 'aim at you, held only by the light');
+    else say('held', waiting.map((e) => e.id), `aims at you, held only by the ${isInverted(state) ? 'dark' : 'light'}`, `aim at you, held only by the ${isInverted(state) ? 'dark' : 'light'}`);
   }
   const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
   // What stays as it was gives way when there is much that changes: it is shown whenever nothing is pointed at.
@@ -164,7 +164,7 @@ export function readEnemy(state: GameState, e: Enemy): Reading {
   const traits: string[] = [];
   if (!info.shovable) traits.push('Cannot be shoved');
   if (!info.opaque) traits.push('Casts no shadow');
-  if (e.data.loose) traits.push(e.data.loose === 1 ? 'Awake this turn: no light holds it' : 'Awake: no light holds it');
+  if (e.data.loose) traits.push(e.data.loose === 1 ? 'Awake this turn: nothing holds it' : 'Awake: nothing holds it');
   return {
     name: info.name,
     does: info.blurb,
@@ -273,7 +273,7 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
         else if (ev.name === 'woken') {
           const tolled = after.floor.gatherings > before.floor.gatherings;
           const kind = kinds.get(ev.id) ?? 'husk';
-          const said = tolled ? 'The bell wakes whatever stands here. For a turn no light will hold it.'
+          const said = tolled ? 'The bell wakes whatever stands here. For a turn nothing will hold it.'
             : kind === 'saintA' || kind === 'saintB' ? 'No light holds the last Saint for long. It wakes.' : `${who(ev.id)} has stood too long in the firelight, and wakes.`;
           if (!out.includes(said)) out.push(said);
         }

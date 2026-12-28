@@ -921,11 +921,11 @@ describe('rules that came with round 3 of the simulation', () => {
       #########`, { dir: E });
     const awake: GameState = { ...s, enemies: s.enemies.map((e) => ({ ...e, data: { ...e.data, loose: 2 } })) };
     expect(readEnemy(s, s.enemies[0]!)).toMatchObject({ traits: [] });
-    expect(readEnemy(awake, awake.enemies[0]!).traits).toEqual(['Awake: no light holds it']);
+    expect(readEnemy(awake, awake.enemies[0]!).traits).toEqual(['Awake: nothing holds it']);
     expect(readEnemy(awake, awake.enemies[0]!).state).toMatch(/^Flesh.*free to act/);
     const late = (gatherings: number): GameState => ({ ...s, floor: { ...s.floor, gatherings, gatherIn: 4 } });
     expect(aroundYou(late(0), true) ?? '').not.toMatch(/bell/);
-    expect(aroundYou(late(8), true)).toMatch(/At the next bell no light holds for a turn/);
+    expect(aroundYou(late(8), true)).toMatch(/At the next bell nothing is held for a turn/);
   });
 });
 
