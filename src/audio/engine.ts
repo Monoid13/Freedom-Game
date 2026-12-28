@@ -1,13 +1,15 @@
 import type { GameEvent, GameState } from '../core/index';
 import { heatOf } from '../render/timeline';
 import { Piece } from './music';
-import { SOUNDS, type SoundId, TRIM, collect, wetOf } from './sfx';
+import { type Hit, SOUNDS, type SoundId, TRIM, collect, wetOf } from './sfx';
 import { type Kit, makeKit, makeReverb } from './synth';
 import type { GameAudio, MusicScene, UiSound, Volumes } from './types';
 
 /** Seconds of music kept scheduled ahead, enough to ride out a busy frame. */
 const AHEAD = 0.6;
 const TICK_MS = 150;
+/** Seconds between building a sound of a turn and hearing it. */
+const LEAD = 0.04;
 /** Brings the instruments up to a level where effects sit about 10 dB above them. */
 const MUSIC_TRIM = 1.9;
 
@@ -93,6 +95,11 @@ export function softCeiling(n = 2049): Float32Array<ArrayBuffer> {
   return c;
 }
 
+/** Plays a turn's sounds. One that was held up starts as soon as it can, and none is kept for a page that was put aside. */
+const sound = (ctx: AudioContext, mixer: Mixer, h: Hit, from: number): void => {
+  if (ctx.state === 'running') mixer.play(h.id, Math.max(from + h.at, ctx.currentTime + 0.003), h.pan, h.count);
+};
+
 export function buildAudio(): GameAudio {
   let ctx: AudioContext | null = null;
   let mixer: Mixer | null = null;
@@ -170,7 +177,11 @@ export function buildAudio(): GameAudio {
       if (ctx) piece?.setHeat(heat, ctx.currentTime);
       if (!ctx || !mixer || ctx.state !== 'running') return;
       const t = ctx.currentTime + 0.012;
-      for (const h of collect(events, state, wasIn)) mixer.play(h.id, t + h.at, h.pan, h.count);
+      for (const h of collect(events, state, wasIn)) {
+        // Building a sound costs a slow machine more than a picture does. What comes later is built later, so that the press is answered first.
+        if (h.at < LEAD) sound(ctx, mixer, h, t);
+        else setTimeout(sound, (h.at - LEAD) * 1000, ctx, mixer, h, t);
+      }
     },
     ui(kind) {
       if (!ctx || !mixer || ctx.state !== 'running') return;
