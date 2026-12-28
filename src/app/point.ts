@@ -130,8 +130,6 @@ export function aroundYou(s: GameState, guided = false): string | null {
   const share = step(s, WAIT).events.reduce((n, e) => n + (e.type === 'playerHurt' && e.by === 'other' ? e.amount : 0), 0);
   const bell = s.floor.gatherIn <= SOON ? toll(s, WAIT) : null;
   if (share) out.push('The Gathering takes a heart now, unless you take the stair.');
-  else if (bell?.bites) out.push('At the next bell the Gathering takes a heart. Go down.');
-  else if (bell?.wakes && guided) out.push('At the next bell no light holds for a turn.');
   if (share && waiting.preview.damage <= share) return out.join(' ');
   if (stay && guided) {
     const unhurt = ways.filter((w) => w.f.preview.damage <= share);
@@ -143,6 +141,9 @@ export function aroundYou(s: GameState, guided = false): string | null {
     const mild = ways.filter((w) => w.f.preview.damage === least);
     return [...out, least < waiting.preview.damage || mild.some((w) => w.f.preview.kills.length) ? `Whatever you do hurts now, least if you ${name(best(mild).slice(0, 1))}.` : 'Whatever you do hurts now.'].join(' ');
   }
+  // First the way out of this turn, then what the bell brings.
+  if (bell?.bites && !share) out.push('At the next bell the Gathering takes a heart. Go down.');
+  else if (bell?.wakes && guided) out.push('At the next bell no light holds for a turn.');
   // One turn earlier there is still something to be done about it.
   if (guided && cornered(s, WAIT)) {
     const free = ways.filter((w) => !hurts(w.f) && !cornered(s, w.action));

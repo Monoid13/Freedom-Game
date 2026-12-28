@@ -776,10 +776,11 @@ test('stations: solved with known answers, taken back to the exact earlier state
     const { solution } = explore(start, undefined, 400_000, true);
     // Wander off first, then take every step back.
     const seen = [start];
-    for (const a of legalActions(start).filter((x) => x.type !== 'tool').slice(0, 3)) {
+    for (let n = 0; n < 3; n++) {
       const now = await t.state();
-      const r = step(now, a);
-      if (!r.ok || r.state.phase !== 'play') break;
+      const tries = legalActions(now).filter((x) => x.type !== 'tool').map((x) => [x, step(now, x)]);
+      const [a, r] = tries.find(([, x]) => x.ok && x.state.phase === 'play' && !seen.some((b) => JSON.stringify(b) === JSON.stringify(x.state))) ?? [];
+      if (!r) break;
       await t.expectAction(a, () => pressAction(t, a, 0));
       seen.push(r.state);
     }
@@ -800,12 +801,17 @@ test('stations: solved with known answers, taken back to the exact earlier state
   await t.click('Again');
   await t.on('play');
   equal(await t.state(), newStation(9).state, 'again means from the start');
-  // Fall, and take it back.
+  // Fall, and take it back: in the first station where whoever only waits is struck down.
+  const falls = STATIONS.findIndex((_, i) => {
+    let s = newStation(i).state;
+    for (let n = 0; n < 12 && s.phase === 'play'; n++) s = step(s, { type: 'wait' }).state;
+    return s.phase === 'dead';
+  });
+  assert(falls >= 0, 'waiting is deadly somewhere');
   await t.press('Escape');
   await t.click('All stations');
-  await t.page.getByRole('button', { name: /^2\. / }).click();
+  await t.page.getByRole('button', { name: new RegExp(`^${falls + 1}\\. `) }).click();
   await t.on('play');
-  await t.press('Shift+ArrowLeft');
   let last;
   for (let i = 0; i < 12; i++) {
     await t.settled();
