@@ -1,5 +1,5 @@
 import type { Brazier, Enemy, EnemyKind, Floor, GameState, LanternId, LightSource, Offer, Pickup, Stratum, Tile, Vec } from './types.ts';
-import { ASH, BRAZIERS, BUDGET, GATHER_FIRST, HP, SPAWN } from './config.ts';
+import { ASH, BRAZIERS, BUDGET, CAST, CROWD, GATHER_FIRST, HP, SPAWN } from './config.ts';
 import { BOSS_TEMPLATES, TEMPLATES, type Template } from './templates.ts';
 import { chance, int, pick, shuffle, stream, weighted, type Rng } from './rng.ts';
 import { dirTo, distSq, DX, DY, manhattan, onRim, same } from './grid.ts';
@@ -164,25 +164,36 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   let budget = BUDGET[index]!;
   const fresh = SPAWN.find((k) => k.from === index);
   if (fresh && budget) { cast.push(fresh.kind); budget -= fresh.cost; }
-  while (budget >= 1) {
-    const kinds = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 9 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : index > 8 ? 5 : 4));
-    if (!kinds.length) break;
-    const k = weighted(ro, kinds.map((x) => [x, x.weight] as const));
-    cast.push(k.kind);
-    budget -= k.cost;
-  }
-  const extra = (kind: EnemyKind, n: number): void => { for (let i = 0; i < n; i++) cast.push(kind); };
+  const extras: EnemyKind[] = [];
+  const extra = (kind: EnemyKind, n: number): void => { for (let i = 0; i < n; i++) extras.push(kind); };
   if (omen === 'moths') extra('moth', 2);
   if (omen === 'moonlit') extra('lurcher', 1);
   if (omen === 'embers') extra('snuffer', 1);
   if (omen === 'reliquary') extra('brute', 1);
   if (omen === 'pilgrim') extra('husk', 2);
-  if (spec.relics.includes('crow_tithe')) extra('husk', 2);
   if (vigil >= 2) extra('husk', 1);
+  if (spec.relics.includes('crow_tithe')) extra('husk', 2);
+  // Few bodies, well spent: the fewer places are left for the budget, the costlier the creatures that may fill them.
+  while (budget >= 1 && cast.length < CAST) {
+    const each = budget / (CAST - cast.length);
+    const open = SPAWN.filter((k) => k.from <= index && k.cost <= budget && cast.filter((c) => c === k.kind).length < (k.kind === 'husk' ? 8 : k.kind === 'snuffer' || k.kind === 'eclipse' ? 1 : 3));
+    const worthy = open.filter((k) => k.cost >= each - 0.75), kinds = worthy.length ? worthy : open;
+    if (!kinds.length) break;
+    const k = weighted(ro, kinds.map((x) => [x, x.weight] as const));
+    cast.push(k.kind);
+    budget -= k.cost;
+  }
+  cast.splice(Math.max(0, CROWD - extras.length));
+  cast.push(...extras);
   const rp = stream(seed, 'place', index);
   for (const kind of cast) {
     let spots = free(5);
     if (kind === 'cantor') { const off = spots.filter((v) => v.x !== start.x && v.y !== start.y); if (off.length) spots = off; }
+    // From the second stratum on, the slow and the far-reaching keep watch over the braziers.
+    if (index > 4 && (kind === 'brute' || kind === 'eclipse' || kind === 'cantor')) {
+      const post = spots.filter((v) => floor.braziers.some((b) => (kind === 'cantor' ? (b.x === v.x || b.y === v.y) && manhattan(b, v) <= 5 : distSq(b, v) <= 4)));
+      if (post.length) spots = post;
+    }
     if (!spots.length) spots = free(3);
     if (!spots.length) break;
     // Best of four random spots by distance to the nearest creature.

@@ -1,6 +1,7 @@
 /**
  * npm run balance -- [--runs 60] [--learner 100] [--naive 200] [--procs 2] [--vigil 0] [--lantern hooded] [--depth 5] [--width 8] [--seed b] [--json file]
  * Plays many runs with all three bots on every lantern and prints the evidence used to tune src/core/config.ts.
+ * A tally of every lantern is printed as runs finish. Stopping it early (Ctrl+C or a plain kill) prints the full report of what is done.
  */
 import { cpus } from 'node:os';
 import { writeFileSync } from 'node:fs';
@@ -27,18 +28,32 @@ async function main(): Promise<void> {
   for (const [bot, n] of [['lookahead', runs], ['learner', learner], ['naive', naive]] as const) {
     for (let i = 0; i < n; i++) for (const lantern of lanterns) jobs.push({ bot, lantern, seed: `${seed}${i}`, vigil, search });
   }
-  const logs: RunLog[] = [], t0 = Date.now();
+  // Mix the bots, so that a run cut short has seen some of each.
+  const place = new Map(jobs.map((j) => [j, 0]));
+  for (const bot of ['lookahead', 'learner', 'naive'] as const) { const mine = jobs.filter((j) => j.bot === bot); mine.forEach((j, i) => place.set(j, i / mine.length)); }
+  jobs.sort((a, b) => place.get(a)! - place.get(b)!);
+  const total = jobs.length, every = Math.max(1, Math.ceil(total / 20)), logs: RunLog[] = [], t0 = Date.now();
+  const tally = (): void => {
+    console.log(`${logs.length}/${total} runs, ${Math.round((Date.now() - t0) / 1000)} s: ${(['naive', 'learner', 'lookahead'] as const).map((bot) => `${bot} ${lanterns.map((l) => {
+      const mine = logs.filter((x) => x.bot === bot && x.lantern === l);
+      return `${l} ${mine.filter((x) => x.won).length}/${mine.length}`;
+    }).join(' ')}`).join(' | ')}`);
+  };
+  const finish = (): void => {
+    if (file) writeFileSync(file, JSON.stringify(logs));
+    console.log(`vigil ${vigil}, lookahead depth ${search.depth} width ${search.width}, ${logs.length} of ${total} runs in ${Math.round((Date.now() - t0) / 1000)} s`);
+    for (const bot of ['naive', 'learner', 'lookahead'] as const) report(bot, logs.filter((l) => l.bot === bot));
+  };
+  const file = arg('json', '');
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { finish(); process.exit(1); });
   await Promise.all(Array.from({ length: Math.min(jobs.length, Number(arg('procs', '2')), cpus().length) }, () => new Promise<void>((resolve, reject) => {
     const w = new Worker(fileURLToPath(import.meta.url));
     const feed = (): void => { const j = jobs.shift(); if (j) w.postMessage(j); else { void w.terminate(); resolve(); } };
-    w.on('message', (log: RunLog) => { logs.push(log); feed(); });
+    w.on('message', (log: RunLog) => { logs.push(log); if (logs.length % every === 0) tally(); feed(); });
     w.on('error', reject);
     feed();
   })));
-  const file = arg('json', '');
-  if (file) writeFileSync(file, JSON.stringify(logs));
-  console.log(`vigil ${vigil}, lookahead depth ${search.depth} width ${search.width}, ${logs.length} runs in ${Math.round((Date.now() - t0) / 1000)} s`);
-  for (const bot of ['naive', 'learner', 'lookahead'] as const) report(bot, logs.filter((l) => l.bot === bot));
+  finish();
 }
 
 const pct = (n: number, of: number): string => `${of ? ((100 * n) / of).toFixed(1) : '-'}%`;
@@ -65,6 +80,7 @@ function report(bot: BotName, logs: RunLog[]): void {
     return {
       floor: index, reached: at.length, 'died here': pct(deaths, at.length), turns: mean(at.map((f) => f.turns)).toFixed(0), 'hp after': mean(at.map((f) => f.hp)).toFixed(1),
       'oil after': mean(at.map((f) => f.oil)).toFixed(0), ash: mean(at.map((f) => f.ash)).toFixed(1), 'shutter closed': pct(mean(at.map((f) => f.closed / Math.max(1, f.turns))), 1), gatherings: mean(at.map((f) => f.gatherings)).toFixed(1),
+      'cast (most)': `${mean(at.map((f) => f.cast)).toFixed(1)} (${Math.max(0, ...at.map((f) => f.cast))})`, 'crowd (most)': `${mean(at.map((f) => f.crowd)).toFixed(1)} (${Math.max(0, ...at.map((f) => f.crowd))})`,
     };
   }));
   const actions: Record<string, number> = {};

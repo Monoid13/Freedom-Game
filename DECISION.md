@@ -88,6 +88,41 @@ Runs are from `npm run balance` at vigil 0 unless noted. "Lookahead" searches 5 
 | 2026-12-27 | Worker C | A scripted beginner met pits, the bell, shrines and six kinds of creature without a word | One short hint at the first meeting, once ever, gone after 6 actions, can be turned off | Help at the moment it matters, never twice |
 | 2026-12-27 | Worker C | Swapping keys can leave a command without one | Rebinding trades keys between commands; arrows, Enter and Escape are fixed | Nobody can lock themselves out |
 
+## Round 2 — Worker A: light as the best strategy, fair floors, the Stations
+
+Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless move in five) 57/500; lookahead (depth 5, width 8) 78/100. `npm run balance` prints tallies as it goes; `node tools/relics.ts` measures one relic at a time.
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-27 | Worker A | 40% of turns on floors 1-4 were spent with the shutter closed (8 runs); 44% of those had no creature near: closing was free oil | While the lantern is dark the Gathering comes twice as fast (the Votive, which must close to kill, is exempt) | One rule gives darkness a price. Closed turns fell to 9-20% on ordinary floors |
+| 2026-12-27 | Worker A | Removing the round 1 strike without warning changed closed turns only from 14% to 12% | Every blow is telegraphed again; a creature that reaches your side winds up in the same action | The rule was no longer needed, and it was the hardest one to explain |
+| 2026-12-27 | Worker A | Shoves of one tile rarely reached anything | Stone slides until something stops it; a fall pays double ash | Collisions now kill 24 and pits 4.5 creatures per lookahead run |
+| 2026-12-27 | Worker A | About 90 ash unspent late in a run | After the free boon a second costs 15 ash and a third 30 | Unspent ash after floor 11 is now 23 (lookahead) and 19 (learner) |
+| 2026-12-27 | Worker A | Learner deaths per arrival: at most 31% (floor 12, 83 arrivals); floor 4 19% (389 arrivals) | The Sexton has 4 hearts and, until first hurt, raises one husk at a time and never strikes | The first boss teaches shoving stone into it before it tests anything |
+| 2026-12-27 | Worker A | Bullseye learner won 3.2% (4/125) against 9.6-13.6% for the others | Bullseye begins with 6 hearts | 8.0% (20/250) after it, 10.4% (13/125) in the final sample |
+| 2026-12-27 | Worker A | Each relic given alone to the learner, 160 paired runs: Glass Heart +2.0 floors, Dripping Candle +1.7, Follow Through +1.3; Mirror Shard -0.3, Kindling Rite -0.1, Lidless Saint 0.0 | Top three weakened (no healing; 3 turns and rare; rare), bottom three given new effects | 240 runs after: +1.5, +1.8, +0.9; +0.5, +0.4, +0.2. The candle is still the strongest |
+| 2026-12-27 | Worker A | A floor 9 opened with 15 creatures, from a budget of 29 | At most 9 creatures at the start; depth makes them costlier, and slow or far-reaching ones guard the braziers; the Gathering stops at 12 | Mean 8.4, maximum 9 on floors 5-11 in 500 learner runs. Win rates did not fall |
+| 2026-12-27 | Worker A | 24 stations; exhaustive search confirms every par, and finds no solution once the turns that use the station's idea are forbidden | Drawings were found by a search tool, then chosen, ordered and named by hand | A puzzle whose idea can be skipped is not a puzzle |
+| 2026-12-27 | Worker A | A keeper killed while you stand in the dark leaves a shade; bots that do not aim for it end at dusk in 5/57 and 15/78 wins | Three shades change the ending to dusk | Rare by accident, readable from the state, and it asks for the central trick at each boss |
+| 2026-12-27 | Worker A | Vigil 8: lookahead 34/60 (57%); round 1 was 10/80 at other rules | Left as it is this round | The strongest vigil is now too mild for a perfect searcher; it needs its own round |
+
+## Round 3 — Worker C: looking after itself, late floors, release, accessibility, random play
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-27 | Worker C | No GPU or phone to measure on | A governor judges 40 frames at a time, steps down through quality and pixel density, tries upward again after 20 smooth seconds and waits twice as long after each failure. It goes back to full detail when less did not help | Tested with simulated clocks: a slow device settles within 8 s, a screen fixed at 30 a second keeps its detail |
+| 2026-12-27 | Worker C | The board drew every frame even when nobody touched it | Full pace while something moves and 1.5 s after; then 30 pictures a second, 16 after 20 s | Flames need fewer pictures than blows; a battery notices |
+| 2026-12-27 | Worker C | In landscape 844x390, 5 or more relics lay under the direction pad; found with kits taken from winning bot runs | Relics stay in one row that scrolls | A thumb must not hit two things |
+| 2026-12-27 | Worker C | Forecasts over 6 bot descents: the longest ran to 129 px in a box of 66 px at 360x640 | At most three names, the nearest first; no list of what stays free when three things change; running text and a taller box. A test fits the 60 longest | The words are the game's promise; a promise cut in half is worse than none |
+| 2026-12-27 | Worker C | Hints covered a row of the board on phones | There they take the forecast's place for 2 actions and at least 5 s, and give way when the player aims or points | Nothing may hide the board |
+| 2026-12-27 | Worker C | Random play found, within its first 4,800 events: a buffered press acted behind the open menu and crashed the next screen; a swipe could leave the page | A menu empties the buffer and stops the clock of the board; the page never overscrolls. It then ran 10,000 events clean, and 4,800 run with every full test | These need a hurried thumb, which no scripted test has |
+| 2026-12-27 | Worker C | Contrast measured against the pixels behind every text and icon on every screen at three sizes: faint text fell to 2.96, prices to 3.65 | Lighter faint colour, weaker scroll glow, lighter unaffordable offers; now 4.5 for text and 3 for icons and large text | Measured, not guessed; the test keeps it so |
+| 2026-12-27 | Worker C | In a real fight the live log told what happened but not the blow about to fall | A turn is announced first and whole, then `If you wait` with the harm to come | Whoever sees the board sees the mark; whoever listens needs the words |
+| 2026-12-27 | Worker C | In a sandboxed frame the browser refused focus and storage | Nothing takes the focus before the first touch or key; the title says when nothing can be kept; `npm run release` writes one file of about 435 kB and a zip | The game should run wherever someone puts it || 2026-12-27 | Worker C | Under load a sideways swipe went back out of the game in 47 of 240 tries (menus allowed sideways panning, and a sheet that does not scroll does not contain it); after the change 0 of 240 | No element lets a sideways pan begin, except a relic row that overflows | The browser decides by touch-action before any script runs |
+| 2026-12-27 | Worker C | The offline test waited for an async condition, which Playwright takes as true at once, so in CI it cut the network before anything was kept; a player leaving early had the same gap | The worker keeps whole copies, page first, with a mark written last; the page says when one is ready, and the test waits for that | Files added one by one could mix two builds or be half there |
+| 2026-12-27 | Worker C | In Firefox a frame took the focus without a gesture although it asked `document.hasFocus()` | In a frame, focus waits for a real focus, pointer or key event | Only what somebody did counts |
+| 2026-12-27 | Worker C | At 390x844 offers stood in two columns and prices were cut off; no test had that size | One column in portrait; 390x844 added to the layout tests | The commonest phone was between the two sizes tested |
+
 ## Round 3 — Worker B: rooms, endings, first paint and sound by measurement
 
 | Date | Agent | Data | Decision | Reasoning |
@@ -102,3 +137,13 @@ Runs are from `npm run balance` at vigil 0 unless noted. "Lookahead" searches 5 
 | 2026-12-27 | Worker B | Firefox warned of texture memory used before it was written. A probe that keeps count of it found the same uses in Chromium | Every render target and sprite sheet is cleared when made; the probe stays in the visual checks | Slow lazy clearing and a dirty console |
 | 2026-12-27 | Worker B | Songs and rays drew strike marks on walls and pillars: 540 red pixels on a wall tile, now 0 | Marks only on floor, pit, stairs, or where a creature is | A mark must mean that somebody can be hit |
 | 2026-12-27 | Worker B | `run.mjs --quick` took 53 s at load 7 to 12, the full run 397 s | A fixed sample for every change, the full run at the end of a piece of work | Checks that take minutes are not run |
+
+## Round 3 — Lead: review findings of pull request 3
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Lead | Pull request 3 was merged with 10 review comments unread | Every comment is now checked, fixed or answered before a merge; the rule stands in AGENTS.md | A review that nobody reads protects nobody |
+| 2026-12-28 | Worker B | 9 of the 10 findings held: 5 were live faults (flare sparks, shared seeds, mipmaps per sprite, the bench cache, a second shove), 4 were traps that today's rules or callers do not reach | All nine fixed at the cause, with tests where logic allows | A trap costs less to remove than to remember |
+| 2026-12-28 | Worker B | Finding on scene.ts:529, "any sinking creature is drawn as buried": only the Sexton ever sinks (`src/core/engine.ts:151`) | Does not apply; a sink to a neighbouring grave was shown as a walk and is fixed instead | The picture already matches the only rule that uses it |
+| 2026-12-28 | Worker B | The review counted 11 and showed 10; reading the diff again found three more faults | Fixed and tested: sprites from empty mip levels, light sent to a dead Saint, a forecast missing after a reset | The missing one cannot be named, so the whole change was read again |
+| 2026-12-28 | Lead | A random-input run left the page once, and an offline test failed once in CI | Both were treated as faults, not as flaky tests | Both were real: 47 of 240 swipes left the game, and early offline play had no copy |

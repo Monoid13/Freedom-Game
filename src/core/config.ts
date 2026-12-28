@@ -5,7 +5,7 @@ export const LAST_FLOOR = 12;
 export const BRAZIER_RADIUS = 2;
 /** An eclipse swallows light within dx² + dy² <= 4. */
 export const ECLIPSE_REACH_SQ = 4;
-export const START_HP: Record<LanternId, number> = { hooded: 5, bullseye: 5, votive: 6, janus: 4 };
+export const START_HP: Record<LanternId, number> = { hooded: 5, bullseye: 6, votive: 6, janus: 4 };
 export const DESCEND_OIL = 8;
 export const KILL_OIL = 3;
 export const FLASK_OIL = 15;
@@ -44,6 +44,11 @@ export const SPAWN: { kind: EnemyKind; cost: number; from: number; weight: numbe
   { kind: 'wraith', cost: 2, from: 9, weight: 2.5 },
 ];
 /** Index = depth. Boss floors build their own cast. */
-export const BUDGET = [0, 5, 10, 13, 0, 14, 17, 20, 0, 29, 33, 37, 0];
+export const BUDGET = [0, 5, 9, 11, 0, 13, 14, 15, 0, 16, 17, 18, 0];
+/** The most creatures a floor draws from its budget. Omens and relics add to it, up to CROWD in all. */
+export const CAST = 8;
+export const CROWD = 9;
+/** The Gathering calls no more while this many creatures stand on the floor. */
+export const GATHER_CROWD = 12;
 export const BRAZIERS = [0, 2, 2, 3, 3, 3, 3, 3, 4, 3, 3, 4, 4];
 export const LANTERN_OIL: Record<LanternId, number> = { hooded: 60, bullseye: 60, votive: 70, janus: 60 };

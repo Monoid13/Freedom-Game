@@ -37,7 +37,7 @@ Everything is deterministic given (state, action), so the UI previews any action
 stone or not. Into a wall, pillar, glass, brazier or shrine: it rests there unharmed. A creature that cannot move does not slide.
 
 ## Resources
-- **Hearts**: 5 (Votive 6, Janus 4). A boss heals 1.
+- **Hearts**: 5 (Bullseye and Votive 6, Janus 4). A boss heals 1.
 - **Oil**: burns 1 a turn while the shutter is open (Votive: every other turn). At 0 the lantern is dark. A kill gives 3, a flask 15, a stair 8.
 - **Ash**: 1 to 6 for a kill. Spent at shrines, and after any floor: the first boon is free, a second costs 15 and a third 30.
   Taking none gives 2.
@@ -47,6 +47,10 @@ stone or not. Into a wall, pillar, glass, brazier or shrine: it rests there unha
 ## A floor
 Light every brazier to open the stair, then descend. A run is 12 floors in three strata, with a boss on 4, 8 and 12.
 After each floor come the boons (relics change rules; tools are active), then a choice of 2 descents with known omens.
+
+A floor opens with **at most 9 creatures**. Depth makes them costlier, not more numerous: up to 8 are drawn from the floor's budget, and
+omens and relics add theirs. From floor 5 on, Bellringers, Eclipses and Cantors start on watch over the braziers.
+The Gathering calls nothing more while 12 creatures stand.
 
 **Fixed light** (braziers of radius 2, moonbeams, candles, flares) is safe ground, but not for ever:
 - Creatures balk at its edge for 3 turns, then walk in and turn to stone.

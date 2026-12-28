@@ -6,20 +6,24 @@
  *     --jobs 1                              one after the other, in this process
  *     --shard 2/4                           one share of the tests, for running shares on separate machines
  *     --smoke                               the short selection for continuous integration
+ *     --browser firefox                     or webkit, or chromium (the default). The others run what does not need Chromium's
+ *                                           own tools: npx playwright-core install --with-deps firefox
  *   DETAIL=high photographs the screens at full detail (slow in software).
  *   The browser: CHROME_PATH if set, else Playwright's own Chromium, else the Chrome that is installed on the machine.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { build } from 'vite';
+import { inflateRawSync } from 'node:zlib';
+import { build, createServer as createDevServer } from 'vite';
+import { filesOf, onePage, zip } from '../../scripts/release.mjs';
 import { playRun } from '../../tools/bots.ts';
 import { explore } from '../../tools/solve.ts';
-import { legalActions, newStation, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
+import { legalActions, newStation, previewAction, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
 
 const require = createRequire(import.meta.url);
 /** `playwright` or `playwright-core`, from the project or installed globally. */
@@ -30,12 +34,36 @@ const load = () => {
   }
   throw new Error('End-to-end tests need the npm package playwright-core (or playwright).');
 };
+const LAUNCH = {
+  chromium: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
+  // Without a graphics card Firefox refuses WebGL unless it is told that software will do.
+  // Without a display Firefox has no GL at all, so CI starts it on a virtual one: HEADED=1 xvfb-run -a npm run e2e.
+  firefox: { headless: !process.env.HEADED, firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false } },
+  webkit: {},
+};
 async function launch() {
-  const { chromium } = load();
-  const options = { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] };
-  if (process.env.CHROME_PATH) return chromium.launch({ ...options, executablePath: process.env.CHROME_PATH });
-  if (existsSync(chromium.executablePath())) return chromium.launch(options);
-  return chromium.launch({ ...options, channel: 'chrome' });
+  const type = load()[engine];
+  const options = LAUNCH[engine];
+  const have = existsSync(type.executablePath());
+  let started;
+  if (engine !== 'chromium') {
+    if (!have) throw new Error(`${engine} is not installed. Get it with: npx playwright-core install --with-deps ${engine}`);
+    started = await type.launch(options);
+  } else if (process.env.CHROME_PATH) started = await type.launch({ ...options, executablePath: process.env.CHROME_PATH });
+  else started = await type.launch(have ? options : { ...options, channel: 'chrome' });
+  const page = await started.newPage();
+  const gl = await page.evaluate(() => {
+    const c = document.createElement('canvas').getContext('webgl2');
+    return c && String(c.getParameter(c.getExtension('WEBGL_debug_renderer_info') ? 0x9246 : c.RENDERER));
+  });
+  await page.close();
+  if (!gl) {
+    const version = started.version();
+    await started.close();
+    throw new Error(`${engine} ${version} offers no WebGL2 on this machine, so the game cannot start in it. Nothing was tested.`);
+  }
+  if (!process.env.E2E_SITE || shard?.[0] === 1) console.log(`${engine} ${started.version()}, drawing with ${gl}`);
+  return started;
 }
 const root = resolve(import.meta.dirname, '../..');
 const shots = join(root, 'artifacts');
@@ -47,18 +75,21 @@ const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i
 const shard = option('--shard')?.split('/').map(Number) ?? null;
 const jobs = Number(option('--jobs') ?? Math.min(4, availableParallelism()));
 const smoke = flag('--smoke');
+const engine = option('--browser') ?? 'chromium';
+if (!(engine in LAUNCH)) { console.log(`--browser wants one of ${Object.keys(LAUNCH).join(', ')}`); process.exit(1); }
 const filter = args[0] ?? '';
 
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
-const equal = (a, b, message) => { if (!isDeepStrictEqual(a, b)) throw new Error(`${message}\n  got      ${JSON.stringify(a)?.slice(0, 600)}\n  expected ${JSON.stringify(b)?.slice(0, 600)}`); };
+const equal = (a, b, message) => { if (!isDeepStrictEqual(a, b)) throw new Error(`${message}\n  got      ${JSON.stringify(a)?.slice(0, 1500)}\n  expected ${JSON.stringify(b)?.slice(0, 600)}`); };
 
 // ------------------------------------------------------------------ server
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 let rewrite = (_path, body) => body;
+let alias = (path) => path;
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
-  const file = join(dist, path.endsWith('/') ? `${path}index.html` : path);
+  const file = join(dist, path.endsWith('/') ? `${path}index.html` : alias(path));
   try {
     const body = rewrite(path, readFileSync(file));
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(body);
@@ -72,13 +103,15 @@ const VIEWPORTS = [
   { name: '844x390', width: 844, height: 390, touch: true },
   { name: '1366x768', width: 1366, height: 768, touch: false },
   { name: '2560x1440', width: 2560, height: 1440, touch: false },
+  // The commonest phone.
+  { name: '390x844', width: 390, height: 844, touch: true },
 ];
 let browser;
 let url;
 
 async function visit(view, options = {}) {
   const context = await browser.newContext({
-    viewport: { width: view.width, height: view.height }, hasTouch: view.touch, isMobile: view.touch, reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
+    viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr ?? 1, hasTouch: view.touch, ...(engine === 'firefox' ? {} : { isMobile: view.touch }), reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
   });
   const problems = [];
   // Drawing in software is slow, so tests about rules run with little detail. Screens are photographed in full.
@@ -105,6 +138,7 @@ async function visit(view, options = {}) {
   page.on('pageerror', (e) => problems.push(`page error: ${e.stack}`));
   page.on('console', (m) => {
     if (/GL Driver Message.*ReadPixels/.test(m.text())) return; // the headless compositor copying the canvas, not the game
+    if (/WebGL: CONTEXT_LOST_WEBGL: loseContext/.test(m.text())) return; // a test took the picture away
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text()}`);
   });
   page.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) problems.push(`outside request: ${r.url()}`); });
@@ -123,7 +157,7 @@ async function visit(view, options = {}) {
     },
     async point(v) {
       const p = await page.evaluate((q) => window.__vesper.tile(q.x, q.y), v);
-      return { x: p.x, y: p.y };
+      return { x: p.x, y: p.y, size: p.size };
     },
     async shot(name) {
       await page.waitForFunction(() => window.__vesper.ready);
@@ -175,6 +209,96 @@ async function visit(view, options = {}) {
         return out;
       }, view.touch);
       equal(bad, [], `${view.name} ${name}`);
+    },
+    /**
+     * Contrast of every text (4.5, or 3 when large) and icon (3) against the pixels that are really behind it: the page
+     * is photographed with its letters and icons gone, and the worst tenth of the ground under each one must still do.
+     */
+    async readable(name) {
+      await page.waitForFunction(() => window.__vesper.ready);
+      await page.evaluate(() => Promise.all(document.getAnimations().filter((x) => !x.effect?.target?.closest?.('.banner')).map((x) => x.finished.catch(() => 0))));
+      const items = await page.evaluate(() => {
+        const out = [];
+        const rgb = (c) => c.match(/[\d.]+/g).map(Number);
+        const add = (el, rects, need, what) => {
+          if (el.closest('[inert], :disabled, [hidden], .sr, .banner, .step[aria-disabled]') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
+          let alpha = 1;
+          let clip = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+          for (let e = el; e; e = e.parentElement) {
+            const s = getComputedStyle(e);
+            alpha *= Number(s.opacity);
+            if (s.overflowY !== 'visible' || s.overflowX !== 'visible') { const b = e.getBoundingClientRect(); clip = { left: Math.max(clip.left, b.left), top: Math.max(clip.top, b.top), right: Math.min(clip.right, b.right), bottom: Math.min(clip.bottom, b.bottom) }; }
+          }
+          const [r, g, b, a = 1] = rgb(getComputedStyle(el).color);
+          for (const q of rects) {
+            const box = [Math.max(q.left, clip.left), Math.max(q.top, clip.top), Math.min(q.right, clip.right), Math.min(q.bottom, clip.bottom)].map(Math.round);
+            // Under the row of buttons that stays in sight, scrolled text is covered and not read.
+            const over = document.elementFromPoint((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)?.closest('.sheet-body > .row');
+            if (over && !over.contains(el)) continue;
+            if (box[2] - box[0] > 2 && box[3] - box[1] > 2) out.push({ what, box, ink: [r, g, b], alpha: alpha * a, need });
+          }
+        };
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const el = n.parentElement;
+          if (!n.data.trim() || el.closest('script, style, noscript')) continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const size = parseFloat(getComputedStyle(el).fontSize);
+          add(el, range.getClientRects(), size >= 24 ? 3 : 4.5, `${el.className || el.tagName} in ${el.closest('[class]')?.parentElement?.className ?? ''}: "${n.data.trim().slice(0, 30)}"`);
+        }
+        for (const svg of document.querySelectorAll('svg.icon')) add(svg, [svg.getBoundingClientRect()], 3, `icon in ${svg.parentElement.className || svg.parentElement.tagName}`);
+        return out;
+      });
+      const style = await page.addStyleTag({ content: '*, *::placeholder { color: transparent !important; transition: none !important; animation: none !important; } svg.icon, .banner { visibility: hidden !important; }' });
+      if (!options.drawn) await page.evaluate(async () => {
+        window.__draw = true;
+        for (let drawn = 0; drawn < 2;) { window.__drawn = false; await new Promise((r) => requestAnimationFrame(r)); if (window.__drawn) drawn++; }
+      });
+      const picture = (await page.screenshot({ scale: 'css' })).toString('base64');
+      await page.evaluate(() => { window.__draw = false; });
+      await style.evaluate((e) => e.remove());
+      const bad = await page.evaluate(async ([b64, list]) => {
+        const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+        const c = new OffscreenCanvas(img.width, img.height).getContext('2d', { willReadFrequently: true });
+        c.drawImage(img, 0, 0);
+        const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+        const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+        return list.flatMap(({ what, box: [x0, y0, x1, y1], ink, alpha, need }) => {
+          const { data } = c.getImageData(x0, y0, x1 - x0, y1 - y0);
+          const all = [];
+          for (let i = 0; i < data.length; i += 4) {
+            const [r, g, b] = [0, 1, 2].map((k) => ink[k] * alpha + data[i + k] * (1 - alpha));
+            const [p, q] = [lum(r, g, b), lum(data[i], data[i + 1], data[i + 2])];
+            all.push((Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05));
+          }
+          const worst = all.sort((a, b) => a - b)[Math.floor(all.length / 10)];
+          return worst < need ? [`${worst.toFixed(2)} < ${need}: ${what}`] : [];
+        });
+      }, [picture, items]);
+      assert(items.length > 3, `${name}: something was measured`);
+      equal([...new Set(bad)], [], `${view.name} ${name}: contrast`);
+    },
+    /** What assistive technology is told, from the browser's own accessibility tree. */
+    async spoken(name) {
+      const cdp = await context.newCDPSession(page);
+      const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+      await cdp.detach();
+      const seen = nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value?.trim() ?? '', props: Object.fromEntries((n.properties ?? []).map((p) => [p.name, p.value.value])) }));
+      const of = (...roles) => seen.filter((n) => roles.includes(n.role));
+      const bad = [];
+      for (const n of of('button', 'radio', 'switch', 'slider', 'textbox', 'tab', 'tabpanel', 'radiogroup', 'group', 'image', 'application', 'dialog', 'region', 'log')) if (!n.name && n.role !== 'log') bad.push(`${n.role} without a name`);
+      for (const n of of('radio', 'switch')) if (n.props.checked === undefined) bad.push(`${n.role} "${n.name}" does not say whether it is on`);
+      const screen = await page.evaluate(() => window.__vesper.screen);
+      if (screen === 'play') {
+        if (of('application').length !== 1) bad.push('the board is not one thing');
+        if (of('log').length !== 1) bad.push('there is not one log');
+      } else if (of('dialog').length + of('main').length !== 1) bad.push(`${of('dialog').length} dialogs, ${of('main').length} main regions`);
+      if (!of('heading').length) bad.push('no heading');
+      const names = of('button').map((n) => n.name);
+      const twice = names.filter((n, i) => names.indexOf(n) !== i);
+      if (twice.length) bad.push(`two buttons are called "${twice[0]}"`);
+      equal(bad, [], `${view.name} ${name}: accessibility tree`);
     },
     /** Do something and insist on the exact state that the action must produce. */
     async expectAction(action, how) {
@@ -279,7 +403,12 @@ const tests = [];
 /** `cost` is a rough number of seconds, for sharing the work out evenly. */
 const test = (name, cost, run) => tests.push({ name, cost, run });
 /** Every way of playing once, saving, and one whole descent: about a minute and a half of work, shared over the cores. */
-const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal|a whole|keyboard focus|the operating|offline)/;
+const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|stations|a fatal|a whole|keyboard focus|the operating|offline|release)/;
+/**
+ * What the other engines run: every way of playing, and the layouts at two sizes. Left out: what drives the browser through
+ * Chromium's protocol (raw touches, the accessibility tree) or depends on its frame clock and its worker for offline play.
+ */
+const ELSEWHERE = /^(lessons: offered|lessons at 360|keyboard|mouse|touch|gamepad|stations|keys|a fatal|a keeper|tools|hints at 360|forecast|choices and endings at (360|1366)|menus at (360|1366)|later floors and bosses at (360|1366)|a whole|settings|damaged|the operating|browser zoom of 200% on a 1366|release)/;
 const DESK = VIEWPORTS[2];
 /** For rules rather than looks: small, because every pixel is drawn in software here. */
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
@@ -394,7 +523,8 @@ for (const view of VIEWPORTS.slice(0, 2)) {
     await descend(t, 'e2e touch');
     const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const names = ['north', 'east', 'south', 'west'];
-    const cdp = await t.context.newCDPSession(t.page);
+    const raw = engine === 'chromium'; // only there can a finger be put down, moved and lifted
+    const cdp = raw && await t.context.newCDPSession(t.page);
     const touch = async (from, to) => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
       if (to) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [to] });
@@ -412,16 +542,17 @@ for (const view of VIEWPORTS.slice(0, 2)) {
         const go = await t.point({ x: s.player.x + D[a.dir][0], y: s.player.y + D[a.dir][1] });
         if (a.type === 'face') { await t.page.getByRole('button', { name: 'Turn' }).tap(); return t.page.touchscreen.tap(go.x, go.y); }
         if (turns % 3 === 0) return t.page.getByRole('button', { name: `Move ${names[a.dir]}` }).tap();
-        if (turns % 3 === 1) return t.page.touchscreen.tap(go.x, go.y);
+        if (turns % 3 === 1 || !raw) return t.page.touchscreen.tap(go.x, go.y);
         return touch({ x: at.x, y: at.y }, { x: at.x + D[a.dir][0] * 60, y: at.y + D[a.dir][1] * 60 });
       });
     }
     assert(turns >= 12, `only ${turns} touch turns were played`);
     await t.shot('touch-play');
+    if (!raw) { await t.done(); return; }
     // press and hold reads a tile without taking a turn
     const s = await t.state();
     const p = await t.point(s.enemies[0] ?? s.player);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y }] });
     await t.page.locator('.card.floating').waitFor();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await t.shot('touch-inspect');
@@ -600,6 +731,83 @@ test('a fatal move needs a second press, unless the player turned that off', 16,
   await t.done();
 });
 
+test('a keeper that falls in the dark: the shade is told after the death, even if the player acts', 8, async () => {
+  const t = await visit(SMALL);
+  await t.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); p.settings.motion = 'full'; localStorage['vesperstone.profile'] = JSON.stringify(p); });
+  await reload(t);
+  await descend(t, 'e2e shade');
+  await edit(t, "s.phase = 'boon'; s.floor.index = 3; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }]; s.player.relics = [];");
+  await reload(t);
+  await resume(t, 'boon');
+  await t.press('Enter');
+  await t.page.waitForFunction(() => window.__vesper.state.floor.index === 4);
+  await t.on('play');
+  await edit(t, `const p = s.player, D = [[0,-1],[1,0],[0,1],[-1,0]];
+    const spot = D.map(([x, y]) => ({ x: p.x + x, y: p.y + y })).find((v) => s.floor.tiles[v.y * s.floor.width + v.x] === 'floor');
+    const boss = s.enemies.find((e) => e.kind === 'sexton'); boss.x = spot.x; boss.y = spot.y; boss.hp = 1; s.enemies = [boss]; p.shutterOpen = false;`);
+  await reload(t);
+  await resume(t);
+  const s = await t.state();
+  const boss = s.enemies[0];
+  const dir = [[0, -1], [1, 0], [0, 1], [-1, 0]].findIndex(([x, y]) => s.player.x + x === boss.x && s.player.y + y === boss.y);
+  equal(step(s, { type: 'move', dir }).state.shades, 1, 'the simulation gives a shade for this');
+  const shown = () => t.page.locator('.banner', { hasText: 'A shade follows you' }).isVisible();
+  await t.press(DIR_KEYS[dir]);
+  await t.page.waitForFunction(() => window.__vesper.state.shades === 1);
+  assert(!(await shown()), 'the death is not covered');
+  await t.settled();
+  await t.press('Space');
+  await t.page.locator('.banner', { hasText: 'A shade follows you' }).waitFor();
+  await t.done();
+});
+
+test('detail follows a slow clock down and back up, and a quiet board is drawn less often', 14, async () => {
+  // A device in a bottle: the page is told that each frame took as long as this one would have taken.
+  const t = await visit(SMALL, { detail: true, init: () => {
+    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, settings: { motion: 'full' } });
+    const raf = window.requestAnimationFrame.bind(window);
+    let clock = 0;
+    let real = -1;
+    window.__cost = { 'high 1': 16.7, 'low 1': 16.7 };
+    window.__frames = 0;
+    performance.now = () => clock;
+    window.requestAnimationFrame = (f) => raf((at) => {
+      if (at !== real) { real = at; clock += window.__cost[document.documentElement.dataset.detail]; window.__frames++; }
+      f(clock);
+    });
+    const { drawArrays } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.drawArrays = function (...a) { window.__pictures ??= new Set(); window.__pictures.add(clock); return drawArrays.apply(this, a); };
+  } });
+  const detail = () => t.page.evaluate(() => document.documentElement.dataset.detail);
+  /** Looking about with the mouse takes no turns, and keeps the picture moving. */
+  const busy = async (until) => {
+    const { player } = await t.state();
+    const p = await t.point(player);
+    for (let i = 0; i < 900 && (await detail()) !== until; i++) { await t.page.mouse.move(p.x + (i % 2) * p.size, p.y); await t.page.waitForTimeout(40); }
+  };
+  await descend(t, 'e2e pace');
+  equal(await detail(), 'high 1', 'everybody begins with full detail');
+  await t.page.evaluate(() => { window.__cost = { 'high 1': 60, 'low 1': 17 }; });
+  await busy('low 1');
+  equal(await detail(), 'low 1', 'frames that come late cost detail');
+  await t.page.evaluate(() => { window.__cost = { 'high 1': 16.7, 'low 1': 23 }; });
+  await busy('high 1');
+  equal(await detail(), 'high 1', 'twenty smooth seconds bring it back');
+  const count = () => t.page.evaluate(async () => {
+    window.__pictures = new Set();
+    const from = window.__frames;
+    while (window.__frames < from + 60) await new Promise((r) => requestAnimationFrame(r));
+    return window.__pictures.size;
+  });
+  await t.press('f');
+  const lively = await count();
+  await t.page.waitForTimeout(200);
+  for (let i = 0; i < 4; i++) await count();
+  const calm = await count();
+  assert(lively >= 50 && calm <= 32, `sixty frames gave ${lively} pictures after an action and ${calm} at rest`);
+  await t.done();
+});
+
 test('tools: aim with keys, use, cancel', 20, async () => {
   const t = await visit(DESK);
   await descend(t, 'e2e tools');
@@ -627,6 +835,83 @@ test('tools: aim with keys, use, cancel', 20, async () => {
   await t.page.locator('.card', { hasText: 'If you wait' }).waitFor();
   await t.shot('hover');
   await t.done();
+});
+
+for (const view of [...VIEWPORTS.slice(0, 3), VIEWPORTS[4]]) {
+  test(`hints at ${view.name}: every one can be read and none covers the board`, 12, async () => {
+    const t = await visit(view, { init: () => { localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, settings: { quality: 'low', motion: 'reduced' } }); } });
+    await descend(t, 'e2e hints');
+    await edit(t, "s.player.oil = 15; s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }];");
+    await reload(t);
+    await resume(t);
+    const tip = t.page.locator('.tip');
+    await t.press('f');
+    await tip.waitFor();
+    const texts = [...readFileSync(join(root, 'src/app/hints.ts'), 'utf8').matchAll(/text: [`'](.+?)[`'] ?}/g)].map((m) => m[1]);
+    assert(texts.length >= 17, 'the hints are found in the source');
+    for (const text of texts) {
+      equal(await t.page.evaluate((said) => {
+        const el = document.querySelector('.tip');
+        el.lastElementChild.textContent = said;
+        const a = el.getBoundingClientRect(), b = document.querySelector('.board').getBoundingClientRect();
+        const box = el.parentElement.getBoundingClientRect();
+        return { over: a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1, cut: el.scrollHeight > el.clientHeight + 1 || (box.height > 0 && a.bottom > box.bottom + 1) };
+      }, text), { over: false, cut: false }, `"${text}"`);
+    }
+    await t.shot('hint');
+    // Where it stands in for the forecast, it gives way as soon as the player is choosing something.
+    await t.press('1');
+    assert(await t.page.locator('.fc-title').isVisible(), 'aiming shows what will happen');
+    if (view.touch) assert(!(await tip.isVisible()), 'and the hint steps aside');
+    await t.press('Escape');
+    if (view.touch) await tip.tap(); else await tip.click();
+    assert(!(await tip.isVisible()) && await t.page.locator('.fc-title').isVisible(), 'a touch puts it away');
+    await t.done();
+  });
+}
+
+test('forecast: the longest that real descents produce fits on every small screen', 25, async () => {
+  // The game's own words for every step and every pointed-at neighbour, over whole descents of the search bot.
+  const vite = await createDevServer({ root, logLevel: 'error', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  const said = new Map();
+  try {
+    const { aroundYou, ifYouWait, meaning } = await vite.ssrLoadModule('/src/app/point.ts');
+    const keep = (f, hint) => {
+      const key = JSON.stringify([f.title, f.phrases.map((p) => [p.tone, p.text]), hint]);
+      said.set(key, f.title.length + f.phrases.reduce((n, p) => n + p.text.length + 4, 0) + (hint?.length ?? 0));
+    };
+    for (const [i, lantern] of ['hooded', 'votive', 'janus', 'bullseye', 'hooded', 'votive'].entries()) {
+      playRun('lookahead', lantern, `words${i}`, i % 2 ? 0 : 4, { depth: 2, width: 4 }, (_before, _action, s) => {
+        if (s.phase !== 'play') return;
+        keep(ifYouWait(s), aroundYou(s));
+        for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { const m = meaning(s, { x: s.player.x + x, y: s.player.y + y }, false); keep(m.say, m.hint); }
+      });
+    }
+  } finally { await vite.close(); }
+  const longest = [...said].sort((a, b) => b[1] - a[1]).slice(0, 60).map(([key]) => JSON.parse(key));
+  assert(said.size > 500, `only ${said.size} different forecasts were seen`);
+  for (const view of [...VIEWPORTS.slice(0, 2), VIEWPORTS[4]]) {
+    const t = await visit(view);
+    await descend(t, 'e2e words');
+    await edit(t, "s.player.tools = [{ id: 'candle', charges: 2, maxCharges: 2 }];"); // the row that takes the most room
+    await reload(t);
+    await resume(t);
+    const cut = await t.page.evaluate((list) => {
+      const box = document.querySelector('.forecast');
+      const [title, ul, hint] = box.children;
+      const mark = document.querySelector('.fc-list .icon');
+      return list.flatMap(([name, phrases, note]) => {
+        title.textContent = name;
+        ul.replaceChildren(...phrases.map(([tone, text]) => { const li = document.createElement('li'); li.className = tone; const span = document.createElement('span'); span.textContent = text; li.append(mark.cloneNode(true), span); return li; }));
+        hint.textContent = note ?? '';
+        hint.hidden = !note;
+        return box.scrollHeight > box.clientHeight + 1 ? [`${box.scrollHeight} in ${box.clientHeight}: ${box.textContent}`] : [];
+      });
+    }, longest);
+    await t.page.screenshot({ path: join(shots, `${view.name}-long-forecast.png`) });
+    equal(cut, [], `${view.name}: forecasts that are cut off`);
+    await t.done();
+  }
 });
 
 /** Someone who has played before, so that every page has something on it. */
@@ -759,12 +1044,12 @@ for (const view of VIEWPORTS) {
 }
 
 for (const view of VIEWPORTS) {
-  test(`later floors and bosses at ${view.name}`, view.width > 2000 ? 90 : 30, async () => {
+  test(`later floors and bosses at ${view.name}`, view.width > 2000 ? 85 : 60, async () => {
     const t = await visit(view, { detail: process.env.DETAIL === 'high' });
     await descend(t, 'e2e deep');
     for (const floor of [4, 5, 8, 9, 12]) {
       // Reach the floor through the game's own door: a boon declined on the floor above.
-      await edit(t, `s.phase = '${[4, 8, 12].includes(floor) ? 'boon' : 'path'}'; s.floor.index = ${floor - 1}; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }]; s.player.hp = 5; s.player.relics = ['mirror_shard', 'weathervane'];`);
+      await edit(t, `s.phase = '${[4, 8, 12].includes(floor) ? 'boon' : 'path'}'; s.floor.index = ${floor - 1}; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }]; s.player.hp = 5; s.player.relics = ${JSON.stringify(Object.keys(RELICS).filter((id) => !['glass_heart', 'blind_saint'].includes(id)).slice(0, floor + 2))};`);
       await reload(t);
       await resume(t, [4, 8, 12].includes(floor) ? 'boon' : 'path');
       await t.press('Enter');
@@ -826,6 +1111,257 @@ for (const view of VIEWPORTS) {
       }
     }
     await t.done();
+  });
+}
+
+for (const view of [DESK, VIEWPORTS[0], VIEWPORTS[1]]) {
+  test(`readable at ${view.name}: contrast, names and roles on every screen`, 80, async () => {
+    const t = await visit(view, { init: veteran });
+    const { page } = t;
+    const faults = [];
+    const look = async (name) => { for (const check of ['spoken', 'readable']) await t[check](name).catch((e) => faults.push(e.message)); };
+    const leave = async (to) => { await t.press('Escape'); await t.on(to); };
+    await look('title');
+    for (const [name, screen] of [['Codex', 'codex'], ['Ledger', 'records']]) {
+      await t.click(name);
+      await t.on(screen);
+      for (const tab of await page.getByRole('tab').all()) { await (view.touch ? tab.tap() : tab.click()); await look(`${screen} ${await tab.innerText()}`); }
+      await leave('title');
+    }
+    await t.click('Settings');
+    await look('settings');
+    await t.click('Change keys');
+    await look('keys');
+    await leave('settings');
+    await leave('title');
+    await t.click('Credits');
+    await look('credits');
+    await leave('title');
+    await t.click('Stations');
+    await look('stations');
+    await page.getByRole('button', { name: /^10\. / }).click();
+    await t.on('play');
+    await look('station');
+    await t.click('Menu');
+    await t.click('All stations');
+    await t.press('Escape');
+    await t.click('Lessons');
+    await t.on('play');
+    await look('lesson');
+    await t.press('Escape');
+    await t.click('End the lessons');
+    await t.on('title');
+    await t.click(/^Descend/);
+    await look('lantern');
+    await page.fill('#seed', 'e2e readable');
+    await t.click('Descend');
+    await t.on('play');
+    const kit = `s.player.relics = ['mirror_shard', 'far_lens', 'glass_heart', 'tallow_hands', 'pike']; s.player.tools = [{ id: 'flare', charges: 2, maxCharges: 2 }, { id: 'hook', charges: 0, maxCharges: 2 }, { id: 'mirror', charges: 1, maxCharges: 2 }]; s.player.ash = 9; s.player.oil = 6;`;
+    const stage = async (change, screen) => { await edit(t, kit + change); await reload(t); await resume(t, screen); };
+    const stock = "[{ id: 'heal', type: 'heal', cost: 5 }, { id: 'salt', type: 'tool', cost: 7 }, { id: 'pike', type: 'relic', cost: 12 }]";
+    await stage("s.phase = 'path'; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }, { id: 'dry', type: 'omen', cost: 0 }].slice(0, 1);", 'path');
+    await look('path');
+    for (const floor of [2, 5, 9]) { // one of each part of the descent, whose colours differ
+      await stage(`s.phase = 'path'; s.floor.index = ${floor - 1}; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }];`, 'path');
+      await t.press('Enter');
+      await t.on('play');
+      await t.press('Shift+ArrowUp');
+      await t.settled();
+      await look(`floor ${floor}`);
+      if (floor === 2) { await t.press('x'); await t.press('ArrowUp'); await look('look'); await t.press('Escape'); await t.press('Escape'); await look('pause'); await leave('play'); }
+    }
+    await stage("s.phase = 'boon'; s.offers = [{ id: 'reapers_arc', type: 'relic', cost: 0 }, { id: 'blind_saint', type: 'relic', cost: 0 }, { id: 'flare', type: 'tool', cost: 0 }];", 'boon');
+    await look('boon');
+    await stage(`s.phase = 'shrine'; s.offers = ${stock}; s.floor.shrineStock = ${stock};`, 'shrine');
+    await look('shrine');
+    for (const ending of ['dawn', 'dusk']) {
+      await stage(`s.phase = 'won'; s.enemies = []; s.floor.index = 12; s.ending = '${ending}';`, 'summary');
+      await look(`ending ${ending}`);
+      await t.click('Title');
+      await t.click(/^Descend/);
+      await t.click('Descend');
+      await t.on('play');
+    }
+    await t.click('Menu');
+    await t.click('Abandon this descent');
+    await look('confirm');
+    await t.click('Abandon');
+    await look('summary');
+    assert(!faults.length, faults.join('\n'));
+    await t.done();
+  });
+}
+
+test('spoken: a real fight is told completely, in order, once, and before any advice', 25, async () => {
+  const t = await visit(SMALL);
+  await descend(t, 'e2e spoken');
+  // Everything the live region ever says, as a screen reader is handed it: in the order of insertion.
+  await t.page.evaluate(() => {
+    window.__heard = [];
+    new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) window.__heard.push(n.textContent); }).observe(document.querySelector('[role="log"]'), { childList: true });
+  });
+  const vite = await createDevServer({ root, logLevel: 'error', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  let hits = 0;
+  let warned = 0;
+  let turns = 0;
+  try {
+    const { narrate } = await vite.ssrLoadModule('/src/app/telling.ts');
+    for (; turns < 45; turns++) {
+      const s = await t.state();
+      if (s.phase !== 'play') break;
+      // Fight rather than flee: strike when possible, else as usual.
+      const a = legalActions(s).find((x) => x.type === 'move' && step(s, x).events.some((e) => e.type === 'strike')) ?? sensible(s, turns);
+      const r = step(s, a);
+      if (r.state.phase !== 'play' || r.state.floor.index !== s.floor.index) break;
+      await t.page.evaluate(() => { window.__heard = []; });
+      await t.press('Escape'); await t.press('Escape'); // opening and closing the menu says nothing by itself
+      // A warned action needs its second press.
+      await t.expectAction(a, async () => { await pressAction(t, a, turns); if (r.state.player.hp < 1) await pressAction(t, a, turns); });
+      const heard = await t.page.evaluate(() => window.__heard);
+      const lines = narrate(s, r.events, r.state).join(' ');
+      if (r.events.some((e) => e.type === 'playerHurt')) hits++;
+      const { damage } = previewAction(r.state, { type: 'wait' });
+      if (lines) assert(heard[0]?.startsWith(lines), `turn ${turns} is told first and in full: ${JSON.stringify([lines, heard])}`);
+      if (damage) assert(/If you wait: You (lose|die)/.test(heard[0]), `turn ${turns}: a blow about to fall is told: ${JSON.stringify(heard)}`);
+      else assert(!/If you wait: You (lose|die)/.test(heard.join()), `turn ${turns}: no false alarm`);
+      assert(heard.length <= (lines || /^If you wait/.test(heard[0]) ? 2 : 1), `turn ${turns}: at most the turn and one hint are said, not ${JSON.stringify(heard)}`);
+      if (damage) warned++;
+    }
+  } finally { await vite.close(); }
+  assert(turns >= 15 && hits > 0 && warned > 0, `a fight worth the name: ${turns} turns, ${hits} hits, ${warned} warnings`);
+  equal(await t.page.evaluate(() => { const e = document.querySelector('[role="log"]'); return [e.getAttribute('aria-live'), e.closest('[inert]') === null, e.childElementCount <= 6]; }), ['polite', true, true], 'the log is live, reachable and short');
+  await t.done();
+});
+
+for (const zoom of [{ name: 'zoom200-1366', width: 683, height: 384, touch: false, dpr: 2 }, { name: 'zoom200-1280', width: 640, height: 360, touch: false, dpr: 2 }]) {
+  test(`browser zoom of 200% on a ${zoom.name.slice(8)} wide screen: everything can still be reached and read`, 40, async () => {
+    const t = await visit(zoom, { init: veteran });
+    const { page } = t;
+    await t.shot('title');
+    for (const [name, screen] of [['Codex', 'codex'], ['Ledger', 'records'], ['Settings', 'settings'], ['Stations', 'stations']]) { await t.click(name); await t.on(screen); await t.shot(screen); await t.press('Escape'); await t.on('title'); }
+    await t.click('Lessons');
+    await t.on('play');
+    await t.shot('lesson');
+    await t.press('Escape');
+    await t.click('End the lessons');
+    await t.click(/^Descend/);
+    await t.on('lantern');
+    await t.shot('lantern');
+    await page.fill('#seed', 'e2e zoom');
+    await t.click('Descend');
+    await t.on('play');
+    for (const phase of ['play', 'boon', 'shrine']) {
+      await edit(t, `s.phase = '${phase}'; s.floor.index = 9; s.player.ash = 15; s.player.relics = ['mirror_shard', 'far_lens', 'tallow_hands', 'pike', 'second_wick']; s.player.tools = ['flare', 'hook', 'mirror'].map((id) => ({ id, charges: 2, maxCharges: 2 }));
+        s.offers = s.phase === 'play' ? [] : ['reapers_arc', 'blind_saint', 'kindling'].map((id) => ({ id, type: 'relic', cost: s.phase === 'shrine' ? 12 : 0 })); if (s.phase === 'shrine') s.floor.shrineStock = s.offers;`);
+      await reload(t);
+      await resume(t, phase);
+      await t.shot(phase);
+      if (phase === 'play') { await t.press('Shift+ArrowLeft'); await t.shot('turned'); }
+    }
+    await t.done();
+  });
+}
+
+/** How many random events each monkey makes. MONKEY=20000 for a long night. */
+const EVENTS = Number(process.env.MONKEY ?? 1200);
+const MONKEYS = [{ ...SMALL, seed: 11 }, { ...VIEWPORTS[0], seed: 23 }, { ...VIEWPORTS[1], seed: 37 }, { ...DESK, seed: 53 }];
+for (const view of MONKEYS) {
+  test(`monkey ${view.seed} at ${view.width}x${view.height}: random keys, touches, resizes, hiding, lost pictures and reloads`, 75, async () => {
+    const t = await visit(view, { init: () => {
+      // A lost picture, on demand.
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...a) { const gl = real.call(this, kind, ...a); if (kind === 'webgl2' && gl) window.__gl = gl; return gl; };
+      let hidden = false;
+      Object.defineProperty(document, 'hidden', { get: () => hidden });
+      Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+      window.__hide = (v) => { hidden = v; document.dispatchEvent(new Event('visibilitychange')); };
+    } });
+    const { page } = t;
+    let at = view.seed;
+    const random = () => { at = (at * 1664525 + 1013904223) >>> 0; return at / 2 ** 32; };
+    const any = (list) => list[Math.floor(random() * list.length)];
+    const cdp = await t.context.newCDPSession(page);
+    const point = () => { const { width, height } = page.viewportSize(); return { x: Math.floor(random() * width), y: Math.floor(random() * height) }; };
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const KEYS = [...DIR_KEYS, ...DIR_KEYS, ...DIR_KEYS, ...WASD, 'f', 'f', 'Space', 'Space', 'Enter', 'Enter', '1', '2', '3', 'x', 't', 'z', 'r', 'Tab', 'Escape', 'Shift+ArrowLeft', 'Shift+ArrowUp', 'q', 'Backspace'];
+    const trail = [];
+    const does = {
+      key: async () => { const k = any(KEYS); trail.push(k); await t.press(k); },
+      burst: async () => { for (let i = 0; i < 4; i++) { const k = any(KEYS); trail.push(k); await t.press(k); } },
+      click: async () => { const p = point(); const button = random() < 0.2 ? 'right' : 'left'; trail.push(`${button} ${p.x},${p.y}`); await page.mouse.click(p.x, p.y, { button }); },
+      // Aimed at something that can be pressed, or the monkey would hardly ever leave a menu.
+      press: async () => {
+        const list = await page.evaluate(() => [...document.querySelectorAll('button:not(:disabled), summary, [role=switch]')].filter((e) => !e.closest('[inert]') && e.checkVisibility()).map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, name: e.textContent.slice(0, 20) }; }).filter((p) => p.x > 0 && p.y > 0 && p.x < innerWidth && p.y < innerHeight));
+        if (!list.length) return;
+        const p = any(list);
+        trail.push(`press ${p.name}`);
+        if (view.touch) { await touch('touchStart', { x: p.x, y: p.y }); await touch('touchEnd'); } else await page.mouse.click(p.x, p.y);
+      },
+      swipe: async () => {
+        const a = point(), b = random() < 0.5 ? point() : a;
+        trail.push(`touch ${a.x},${a.y} to ${b.x},${b.y}`);
+        await touch('touchStart', a);
+        await touch('touchMove', b);
+        if (random() < 0.15) await touch('touchCancel'); else await touch('touchEnd');
+      },
+      move: async () => { const p = point(); await page.mouse.move(p.x, p.y); },
+      resize: async () => { const [width, height] = any([[360, 640], [640, 360], [844, 390], [1024, 600], [700, 700], [320, 480], [view.width, view.height]]); trail.push(`resize ${width}x${height}`); await page.setViewportSize({ width, height }); },
+      hide: async () => { trail.push('hide'); await page.evaluate(() => window.__hide(true)); if (random() < 0.5) await t.press(any(KEYS)); await page.evaluate(() => window.__hide(false)); },
+      lose: async () => {
+        trail.push('lose the picture');
+        await page.evaluate(() => { const gl = window.__gl; if (!gl || gl.isContextLost()) return; const ext = gl.getExtension('WEBGL_lose_context'); ext.loseContext(); setTimeout(() => ext.restoreContext(), 60); });
+        await t.press(any(KEYS));
+        await page.waitForTimeout(90);
+      },
+      reload: async () => {
+        trail.push('reload');
+        const kept = await page.evaluate(() => { const { state } = window.__vesper; const run = localStorage['vesperstone.run']; return { state, run: run ? JSON.parse(run).state : null }; });
+        if (kept.state && !kept.state.tutorial && kept.state.station === null) equal(kept.run, kept.state, 'what is on the screen is what is on the disk');
+        await reload(t);
+        // A descent that had just ended may have been entered in the ledger in the meantime.
+        const now = await t.state();
+        if (now || !['dead', 'won'].includes(kept.run?.phase)) equal(now, kept.run, 'a reload keeps the descent exactly');
+      },
+    };
+    const deck = [...Array(34).fill('key'), ...Array(6).fill('burst'), ...Array(12).fill('click'), ...Array(22).fill('press'), ...Array(8).fill('swipe'), ...Array(6).fill('move'), 'resize', 'resize', 'hide', 'lose', 'reload'];
+    const vite = await createDevServer({ root, logLevel: 'error', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+    const seen = new Set();
+    let turns = 0;
+    try {
+      const { validState } = await vite.ssrLoadModule('/src/app/runsave.ts');
+      const HOME = { play: 'play', boon: 'boon', path: 'path', shrine: 'shrine' };
+      for (let i = 0; i < EVENTS; i++) {
+        await does[any(deck)]();
+        const now = await page.evaluate(() => ({ screen: window.__vesper.screen, state: window.__vesper.state, settled: window.__vesper.settled, layers: document.querySelectorAll('.layers > *').length, dead: !!document.querySelector('.failure') }));
+        seen.add(now.screen);
+        assert(!now.dead, 'the game gave up');
+        const { state: s } = now;
+        if (s) {
+          turns = Math.max(turns, s.stats.turns);
+          assert(validState({ ...s, station: null, goal: null }), 'the state is valid');
+          assert(s.player.hp >= 0 && s.player.hp <= s.player.maxHp && s.player.oil >= 0 && s.player.oil <= s.player.maxOil && s.player.ash >= 0, 'hearts, oil and ash are within bounds');
+          if (now.settled && now.screen in HOME) equal(now.screen, s.phase, 'the screen belongs to the phase');
+        }
+        assert(now.screen === 'play' ? now.layers === 0 : now.layers >= 1, `${now.screen} with ${now.layers} layers`);
+      }
+      // From wherever it is now, a player can get out and play.
+      await page.setViewportSize({ width: view.width, height: view.height });
+      await page.waitForFunction(() => window.__vesper.settled);
+      for (let i = 0; i < 14 && (await t.screen()) !== 'title'; i++) {
+        const screen = await t.screen();
+        if (screen === 'pause') await t.click(/^(Save and leave|End the lessons|All stations)$/); else await t.press('Escape');
+        await page.waitForFunction(() => window.__vesper.settled);
+      }
+      equal(await t.screen(), 'title', 'there is always a way back to the title');
+      await page.evaluate(() => { delete localStorage['vesperstone.run']; const p = JSON.parse(localStorage['vesperstone.profile']); p.settings = { quality: 'low', motion: 'reduced' }; localStorage['vesperstone.profile'] = JSON.stringify(p); });
+      await reload(t);
+      await descend(t, 'e2e after the monkey');
+      await t.expectAction({ type: 'shutter' }, () => t.press('f'));
+      assert(seen.size >= 8, `the monkey saw only ${[...seen]}`);
+      await t.done();
+    } catch (e) {
+      throw new Error(`${e.message}\n  the last events: ${trail.slice(-25).join(' | ')}`, { cause: e });
+    } finally { await vite.close(); }
   });
 }
 
@@ -898,14 +1434,10 @@ test('keyboard focus: never lost, never trapped', 10, async () => {
   await t.done();
 });
 
+const offlineReady = (t) => t.page.waitForFunction(() => document.documentElement.dataset.offline === 'ready');
 test('offline: plays without a network, and an update is never hidden', 9, async () => {
   const t = await visit(DESK);
-  await t.page.waitForFunction(async () => {
-    const reg = await navigator.serviceWorker.getRegistration();
-    const cache = await caches.open('vesperstone');
-    const urls = (await cache.keys()).map((r) => r.url);
-    return reg?.active && urls.some((u) => u.endsWith('.js')) && urls.some((u) => u.endsWith('.css')) && (await cache.match(location.href));
-  });
+  await offlineReady(t);
   await t.context.setOffline(true);
   await reload(t);
   await descend(t, 'e2e offline');
@@ -918,9 +1450,158 @@ test('offline: plays without a network, and an update is never hidden', 9, async
   await t.context.close();
 });
 
+test('offline: a copy that is not whole is never used, and an old one stays until the new one is', 14, async () => {
+  const t = await visit(DESK);
+  await offlineReady(t);
+  const keys = () => t.page.evaluate(() => caches.keys());
+  const [first] = await keys();
+  equal((await keys()).length, 1, 'one copy is kept');
+  // The next build: other names, and at first one of its files cannot be had.
+  const renamed = (text) => String(text).replace(/(assets\/index-)[\w-]{8}(\.(?:js|css))/g, '$1NEWBUILD$2');
+  let missing = true;
+  rewrite = (path, body) => (path.endsWith('/') ? Buffer.from(renamed(body).replace('<title>Vesperstone', '<title>Vesperstone (updated)')) : body);
+  alias = (path) => {
+    if (!path.includes('NEWBUILD')) return path;
+    if (missing && path.endsWith('.css')) return '/none';
+    return readdirSync(join(dist, 'assets')).map((f) => `/assets/${f}`).find((f) => f.endsWith(path.slice(path.lastIndexOf('.'))));
+  };
+  try {
+    const css = t.page.waitForResponse((r) => r.url().endsWith('NEWBUILD.css') && r.status() === 404);
+    await t.page.reload();
+    await css;
+    await t.page.waitForFunction(() => window.__vesper?.screen === 'title');
+    // Ask for the copy again and wait for the worker's answer to a second question, so that the first is surely done.
+    await t.page.evaluate(async () => { const reg = await navigator.serviceWorker.ready; const files = [...document.querySelectorAll('script[src], link[href]')].map((e) => e.src || e.href); reg.active.postMessage({ files: [location.href, ...files] }); });
+    await t.page.evaluate(async () => {
+      for (;;) {
+        const names = (await caches.keys()).filter((n) => n.startsWith('vesperstone:'));
+        const marked = [];
+        for (const n of names) if (await (await caches.open(n)).match('./whole')) marked.push(n);
+        if (names.length > 1 && marked.length === 1) return;
+        await new Promise((r) => { setTimeout(r, 20); });
+      }
+    });
+    assert(!(await t.page.evaluate(() => document.documentElement.dataset.offline)), 'nothing is promised');
+    await t.context.setOffline(true);
+    await reload(t);
+    assert(!(await t.page.title()).includes('updated'), 'the old build opens, whole');
+    assert(await t.page.evaluate(() => getComputedStyle(document.body).overflow === 'hidden'), 'with its style');
+    await t.context.setOffline(false);
+    missing = false;
+    await reload(t);
+    await offlineReady(t);
+    const after = await keys();
+    assert(after.length === 1 && after[0] !== first, 'the new copy has replaced the old one');
+    await t.context.setOffline(true);
+    await reload(t);
+    assert((await t.page.title()).includes('updated'), 'the new build opens without a network');
+  } finally { rewrite = (_path, body) => body; alias = (path) => path; }
+  await t.context.close();
+});
+
+test('a sideways swipe never leaves the page', 20, async () => {
+  const t = await visit({ width: 700, height: 700, touch: true });
+  const { page } = t;
+  const cdp = await t.context.newCDPSession(page);
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  // The browser decides before any script runs, so this has to hold for every element.
+  const loose = () => page.evaluate(() => [...document.querySelectorAll('body, body *')].filter((e) => e.checkVisibility() && !e.closest('.relics.long') && !/^(none|pan-y|pan-y pinch-zoom)$/.test(getComputedStyle(e).touchAction)).map((e) => `${e.tagName}.${e.className}: ${getComputedStyle(e).touchAction}`));
+  const swipe = async (name) => {
+    equal(await loose(), [], `${name}: nothing lets a sideways swipe begin`);
+    for (let i = 0; i < 8; i++) {
+      await touch('touchStart', { x: 255, y: 356 });
+      await touch('touchMove', { x: 627, y: 467 });
+      await touch('touchEnd');
+      await page.waitForTimeout(60);
+    }
+    assert(page.url() === url && (await page.evaluate(() => !!window.__vesper)), `${name}: still here`);
+    // Flung this fast, the browser takes the next touch as a hand laid on what is still sliding. Give it that touch.
+    await touch('touchStart', { x: 4, y: 4 });
+    await touch('touchEnd');
+  };
+  await swipe('title');
+  for (const [name, screen] of [['Settings', 'settings'], ['Codex', 'codex'], ['Ledger', 'records']]) { await t.click(name); await t.on(screen); await swipe(name); await t.press('Escape'); await t.on('title'); }
+  await descend(t, 'e2e swipe');
+  await edit(t, "s.player.relics = ['mirror_shard'];");
+  await reload(t);
+  await resume(t);
+  await t.press('Escape');
+  await t.on('pause');
+  await swipe('pause');
+  await t.press('Escape');
+  await t.on('play');
+  equal(await loose(), [], 'play: nothing lets a sideways swipe begin');
+  await t.done();
+});
+
+/** The release as it is handed out: made from the same build as the pages under test. */
+const oneFile = join(shots, `one-page-${process.pid}.html`);
+test('release: one file plays from disk, and in a sandbox without storage', 14, async () => {
+  writeFileSync(oneFile, onePage(dist));
+  try {
+    const listen = (page, problems) => {
+      page.on('pageerror', (e) => problems.push(e.stack));
+      page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GL Driver Message/.test(m.text())) problems.push(m.text()); });
+      page.on('request', (r) => { if (!/^(data|blob|about):/.test(r.url()) && r.url() !== `file://${oneFile}` && r.url() !== `${url}frame`) problems.push(`request: ${r.url()}`); });
+    };
+    const play = async (page, frame) => {
+      const state = () => frame.evaluate(() => window.__vesper.state);
+      const on = (name) => frame.waitForFunction((n) => window.__vesper?.screen === n && window.__vesper.settled, name);
+      await on('title');
+      await frame.getByRole('button', { name: /^Descend/ }).click();
+      await on('offer');
+      await frame.getByRole('button', { name: 'Skip them' }).click();
+      await on('lantern');
+      await page.keyboard.press('Enter');
+      await frame.getByRole('button', { name: 'Descend' }).click();
+      await on('play');
+      const want = step(await state(), { type: 'shutter' }).state;
+      await page.keyboard.press('f');
+      await frame.waitForFunction(() => window.__vesper.settled && window.__vesper.state.stats.turns === 1);
+      equal(await state(), want, 'a key reaches the game');
+    };
+    const disk = await browser.newPage({ viewport: { width: 900, height: 600 } });
+    let problems = [];
+    listen(disk, problems);
+    await disk.goto(`file://${oneFile}`);
+    await play(disk, disk.mainFrame());
+    await disk.reload();
+    await disk.getByRole('button', { name: /^Continue/ }).waitFor();
+    equal(problems, [], 'from disk: the console stays clean and nothing else is asked for');
+    await disk.close();
+
+    const host = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    problems = [];
+    listen(host, problems);
+    const html = readFileSync(oneFile, 'utf8');
+    await host.route('**/frame', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title><iframe sandbox="allow-scripts" width="960" height="640"></iframe>' }));
+    await host.goto(`${url}frame`);
+    await host.evaluate((text) => { document.querySelector('iframe').srcdoc = text; }, html);
+    await host.waitForFunction(() => frames.length === 1);
+    const frame = host.frames()[1];
+    await frame.waitForFunction(() => window.__vesper?.screen === 'title');
+    assert(await frame.getByRole('status').filter({ hasText: 'nothing is kept' }).isVisible(), 'the player is told that nothing is saved');
+    equal(await host.evaluate(() => document.activeElement.tagName), 'BODY', 'the page around it keeps its focus');
+    await play(host, frame);
+    equal(problems, [], 'in a sandbox: the console stays clean and nothing else is asked for');
+    await host.close();
+    // Every file comes back out of the zip.
+    const files = filesOf(dist);
+    const packed = zip(files);
+    assert(files.some((f) => f.name === 'index.html') && files.some((f) => f.name === 'sw.js'), 'the zip holds the whole site');
+    let at = 0;
+    for (const f of files) {
+      const [size, name] = [packed.readUInt32LE(at + 18), packed.readUInt16LE(at + 26)];
+      equal(packed.toString('utf8', at + 30, at + 30 + name), f.name, 'names in the zip');
+      assert(inflateRawSync(packed.subarray(at + 30 + name, at + 30 + name + size)).equals(f.data), `${f.name} comes out of the zip as it went in`);
+      at += 30 + name + size;
+    }
+  } finally { rmSync(oneFile, { force: true }); }
+});
+
 // ------------------------------------------------------------------ run
 
-const chosen = tests.filter((t) => (!smoke || SMOKE.test(t.name)) && new RegExp(filter).test(t.name));
+const chosen = tests.filter((t) => (!smoke || SMOKE.test(t.name)) && (engine === 'chromium' || ELSEWHERE.test(t.name)) && new RegExp(filter).test(t.name));
 /** Longest first, each to the share with the least to do. The same everywhere, so shares never overlap or miss a test. */
 function shares(n) {
   const out = Array.from({ length: n }, () => ({ cost: 0, tests: [] }));
@@ -936,7 +1617,7 @@ function shares(n) {
 async function perform(list) {
   await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
   url = `http://localhost:${server.address().port}/`;
-  browser = await launch();
+  browser = await launch().catch((e) => { console.log(e.message); process.exit(1); });
   let failed = 0;
   for (const { name, run } of list) {
     const from = performance.now();
@@ -968,7 +1649,7 @@ const parts = Math.min(jobs, chosen.length);
 if (shard) failed = await perform(shares(shard[1])[shard[0] - 1]);
 else if (parts <= 1) failed = await perform(chosen);
 else {
-  const passOn = [...(filter ? [filter] : []), ...(smoke ? ['--smoke'] : [])];
+  const passOn = [...(filter ? [filter] : []), ...(smoke ? ['--smoke'] : []), '--browser', engine];
   const codes = await Promise.all(Array.from({ length: parts }, (_, i) => new Promise((done) => {
     const p = spawn(process.execPath, [import.meta.filename, ...passOn, '--shard', `${i + 1}/${parts}`], { env: { ...process.env, E2E_SITE: dist }, stdio: ['ignore', 'pipe', 'inherit'] });
     let text = '';

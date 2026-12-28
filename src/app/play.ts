@@ -16,7 +16,11 @@ import { interrupted, planWalk, safeStep } from './walk';
 /** How long the last blow of a descent is left on the screen. Any input cuts it short. */
 const LAST_LOOK = { won: 2100, dead: 700 } as const;
 
-const HINT_ACTIONS = 6;
+/** How long a hint stays: so many actions, and never less than the time to read it. Where it stands in for the forecast it leaves sooner. */
+const HINT_ACTIONS = { wide: 6, small: 2 } as const;
+const HINT_MS = 5000;
+/** A keeper's death, as the renderer plays it. */
+const DEATH_MS = 2400;
 
 /** What the board needs from the app around it. */
 export interface PlayHost {
@@ -49,6 +53,9 @@ export class Play {
   private lookUntil = 0;
   /** Actions left before the hint on screen goes away by itself. */
   private hintLeft = 0;
+  private hintUntil = 0;
+  /** When to say that a shade follows: after the keeper's death has been seen. Acting meanwhile does not lose it. */
+  private shadeAt: number | null = null;
 
   constructor(private session: Session, private hud: Hud, private stage: Stage, private audio: GameAudio, private host: PlayHost) {}
 
@@ -65,6 +72,7 @@ export class Play {
     this.lookAt = null;
     this.turning = false;
     this.pendingPhase = false;
+    this.shadeAt = null;
     this.hover = null;
     this.hud.hideBanner();
     this.hud.card(null, false);
@@ -76,14 +84,16 @@ export class Play {
   private dropHint(): void { this.hintLeft = 0; this.hud.hint(null); }
   /** After an action: let the present hint run out, then see whether there is something new to say. */
   private hint(newFloor: boolean): void {
-    if (this.hintLeft && (newFloor || !--this.hintLeft)) this.dropHint();
+    if (this.hintLeft) this.hintLeft = Math.max(1, this.hintLeft - 1);
+    if (this.hintLeft && (newFloor || (this.hintLeft === 1 && performance.now() >= this.hintUntil))) this.dropHint();
     const { profile } = this.session;
     // The floor's own banner comes first.
     if (this.hintLeft || newFloor || !profile.settings.hints) return;
     const h = nextHint(this.state, profile.hinted);
     if (!h) return;
     this.session.save({ hinted: [...profile.hinted, h.id] });
-    this.hintLeft = HINT_ACTIONS;
+    this.hintLeft = 1 + HINT_ACTIONS[this.stage.small ? 'small' : 'wide'];
+    this.hintUntil = performance.now() + HINT_MS;
     this.hud.hint(h);
     this.hud.announce(h.text);
   }
@@ -116,7 +126,7 @@ export class Play {
       const said = why?.type === 'invalid' ? why.reason : 'Nothing to do there.';
       this.audio.ui('deny');
       this.armed = null;
-      this.hud.forecast({ ...f, title: said }, null);
+      this.hud.forecast({ ...f, title: said }, null, true);
       this.hud.announce(said);
       return;
     }
@@ -127,7 +137,7 @@ export class Play {
     if (ask && this.armed !== key) {
       this.armed = key;
       const hint = f.fatal ? 'This costs your last heart. Press again to do it anyway.' : 'Press again to do it.';
-      this.hud.forecast(f, hint);
+      this.hud.forecast(f, hint, true);
       this.hud.announce(`${f.title}. ${f.phrases.map((p) => p.text).join(' ')} ${hint}`);
       this.stage.overlay({ preview: f.preview });
       this.audio.ui(f.fatal ? 'deny' : 'hover');
@@ -168,15 +178,18 @@ export class Play {
     }
     this.stage.apply(state, events);
     hud.log(log);
-    hud.announce(lines.join(' '));
+    // Whoever sees the board sees a raised blow. Whoever listens is told.
+    const harm = state.phase === 'play' ? ifYouWait(state).phrases.filter((p) => p.tone === 'bad').map((p) => p.text) : [];
+    hud.announce([...lines, ...(harm.length ? [`If you wait: ${harm.join(' ')}`] : [])].join(' '));
     this.host.music();
     if (state.phase !== before.phase) this.changePhase(before);
     else if (['boon', 'path', 'shrine'].includes(state.phase)) this.host.chooseAgain();
     this.refresh();
     if (session.run && state.phase === 'play') this.hint(newFloor); else this.dropHint();
     if (state.player.tools.length !== before.player.tools.length || state.player.relics.length !== before.player.relics.length || newFloor) this.stage.layout();
+    if (newFloor || state.phase !== 'play') this.shadeAt = null;
     if (newFloor && state.phase === 'play') this.floorBanner();
-    else if (state.shades > before.shades && state.phase === 'play') hud.banner(SHADE.title, SHADE.text, `${state.shades} of 3`);
+    else if (state.shades > before.shades && state.phase === 'play') this.shadeAt = performance.now() + (this.stage.reduced ? 0 : DEATH_MS);
     return true;
   }
 
@@ -194,7 +207,11 @@ export class Play {
 
   /** Called after every drawn frame: things that wait for the animation to end. */
   tick(now: number): void {
-    if (this.stage.busy) return;
+    if (this.shadeAt !== null && now >= this.shadeAt && this.host.playing()) {
+      this.shadeAt = null;
+      this.hud.banner(SHADE.title, SHADE.text, `${this.state.shades} of 3`);
+    }
+    if (this.stage.busy || !this.host.playing()) return;
     if (this.pendingPhase) { if (now >= this.lookUntil) this.leaveBoard(); return; }
     if (this.queued) { const a = this.queued; this.queued = null; this.perform(a); } else if (this.walk) this.stride();
   }
@@ -212,8 +229,9 @@ export class Play {
   // ------------------------------------------------------------ intents
 
   intent(i: Intent): void {
-    if (i.type === 'menu') { this.stopWalk(); this.host.pause(); return; }
+    // Before the menu: nothing may open over a board that is about to be left.
     if (this.pendingPhase) { this.lookUntil = 0; return; }
+    if (i.type === 'menu') { this.pause(); return; }
     if (!this.session.run) return;
     const { player } = this.state;
     if (this.walk && i.type !== 'back') this.stopWalk();
@@ -241,10 +259,13 @@ export class Play {
         break;
       case 'back':
         if (this.armed || this.aim || this.lookAt || this.turning) { this.armed = null; this.aim = null; this.lookAt = null; this.turning = false; this.refresh(); }
-        else this.host.pause();
+        else this.pause();
         break;
     }
   }
+
+  /** Whatever was still waiting to be done is forgotten: it must not happen behind the menu, nor long after it. */
+  private pause(): void { this.queued = null; this.stopWalk(); this.host.pause(); }
 
   private direction(dir: Dir, turn: boolean): void {
     const s = this.state;
@@ -275,7 +296,7 @@ export class Play {
     const targets = toolTargets(s, slot);
     if (!targets.length) {
       this.audio.ui('deny');
-      this.hud.forecast(null, `${info.name}: nothing here to use it on.`);
+      this.hud.forecast(null, `${info.name}: nothing here to use it on.`, true);
       this.hud.announce('Nothing here to use it on.');
       return;
     }
@@ -428,7 +449,7 @@ export class Play {
       const at = hover && targets.some((t) => same(t, hover)) ? hover : this.aim.at;
       this.aim = { ...this.aim, at };
       const f = forecast(s, toolAction(s, this.aim));
-      hud.forecast(f, 'Choose where, then press again to use it.');
+      hud.forecast(f, 'Choose where, then press again to use it.', true);
       stage.overlay({ preview: f.preview, targets, hover: at });
       return;
     }
@@ -437,12 +458,12 @@ export class Play {
       const m = meaning(s, pointed, this.turning);
       const near = !!this.lookAt || !!enemyAt(s, pointed) || distance(pointed, s.player) > 1 || tileAt(s, pointed) !== 'floor' || !!s.floor.pickups.find((p) => same(p, pointed));
       hud.card(near ? describe(s, pointed) : null, !!this.lookAt, this.inUpperHalf(pointed));
-      hud.forecast(m.say, m.hint);
+      hud.forecast(m.say, m.hint, true);
       stage.overlay(m.overlay);
       return;
     }
     hud.card(null, false);
-    if (this.turning) hud.forecast({ title: 'Turn which way?', phrases: [] }, 'Press a direction, or choose a tile. Turning takes a turn.');
+    if (this.turning) hud.forecast({ title: 'Turn which way?', phrases: [] }, 'Press a direction, or choose a tile. Turning takes a turn.', true);
     else hud.forecast(ifYouWait(s), aroundYou(s));
     stage.overlay(null);
   }
