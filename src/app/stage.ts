@@ -1,12 +1,12 @@
 /** The canvas behind everything: which scene is drawn on it, at what size and detail, and how often. */
-import { createRenderer, createTitleScene, type Overlay, type Renderer, type TitleScene } from '../render/index';
+import { createRenderer, createTitleScene, looksSlow, type Overlay, type Renderer, type TitleScene } from '../render/index';
 import type { GameEvent, GameState, Vec } from '../core/index';
 import { due, FULL, Governor, interval, ladder, type Detail } from './pace';
 import type { Settings } from './profile';
 
 /** Scenes paint themselves over their first frames and then fade in. */
-const FADE_MS = 2200;
-const FADE_FRAMES = 45;
+const FADE_MS = 1300;
+const FADE_FRAMES = 8;
 
 type Picture = 'title' | 'dawn' | 'dusk';
 
@@ -43,6 +43,8 @@ export class Stage {
   showBoard(state: GameState | null): void {
     if (!this.board) {
       this.clear();
+      // A device that was too slow for the title need not find that out again on the first floor.
+      if (looksSlow()) this.governor.level = Math.max(this.governor.level, this.levels.findIndex((l) => l.quality === 'low'));
       this.board = this.make((c) => createRenderer(c, { reducedMotion: this.reduced, quality: this.detail.quality }));
       this.applySettings();
       if (state) this.board?.reset(state);

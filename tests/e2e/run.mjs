@@ -1711,22 +1711,28 @@ test('robust: two tabs on one descent, which belongs to the tab that played last
   await a.expectAction({ type: 'shutter' }, () => a.press('f'));
   const b = await a.also();
   await resume(b);
+  // A browser gives no frames to a window that is covered, so the one that is used or waited for comes to the front.
+  const front = (which) => which.page.bringToFront();
   equal(await a.screen(), 'play', 'looking at it elsewhere disturbs nobody');
   const s = await b.expectAction({ type: 'wait' }, () => b.press('Space'));
+  await front(a);
   await a.on('title');
   assert(await a.page.getByText('went on in another tab').isVisible(), 'the first tab says why it stepped back');
   await resume(a);
   equal(await a.state(), s, 'and takes the descent up as it stands');
   await a.expectAction({ type: 'shutter' }, () => a.press('f'));
+  await front(b);
   await b.on('title');
   // What one tab wins the other does not lose, and an ended descent stays ended.
   await b.click('Settings');
   await b.page.locator('#set-contrast').click();
   await b.press('Escape');
+  await front(a);
   await a.click('Menu');
   await a.click('Abandon this descent');
   await a.click('Abandon');
   await a.on('summary');
+  await front(b);
   await b.page.waitForFunction(() => ![...document.querySelectorAll('.title button')].some((e) => /^Continue/.test(e.textContent)));
   await b.click('Settings');
   await b.page.locator('#set-contrast').click();
