@@ -161,6 +161,14 @@ export interface RunLog {
   end: 'bell' | 'called' | 'creature' | null;
 }
 
+/** State to log once per completed floor, before any reward or next-floor oil. */
+export function completedFloor(before: GameState, after: GameState): GameState | null {
+  if (before.phase !== 'play') return null;
+  // A cold altar may go straight to a keeper, bypassing both the boon and the path.
+  if (after.floor.index !== before.floor.index) return before;
+  return after.phase === 'boon' || after.phase === 'path' || after.phase === 'dead' || after.phase === 'won' ? after : null;
+}
+
 export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: number, search: SearchOptions, watch?: (before: GameState, a: Action, after: StepResult) => void, maxTurns = 4000, gift: { relics: string[]; tools: string[] } = { relics: [], tools: [] }): RunLog {
   const r = stream(seed, 'bot', bot), compass = new Compass();
   let s = newRun({ seed, lantern, vigil }).state, steps = 0;
@@ -188,8 +196,9 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
       if (s.floor.rule) rules.add(s.floor.rule);
       const states = creatureStates(s);
       for (const e of s.enemies) if (near(e, s.player) <= NEAR) { once('met', e); if (states[e.id]!.held) once('held', e); }
+      actions[a.type] = (actions[a.type] ?? 0) + 1;
+      if (res.state.stats.turns > s.stats.turns && !res.state.player.shutterOpen) closed++;
     }
-    if (s.phase === 'play') { actions[a.type] = (actions[a.type] ?? 0) + 1; if (!res.state.player.shutterOpen) closed++; }
     for (const e of res.events) {
       const whom = 'id' in e ? e.id : 'target' in e ? e.target : -1, creature = s.enemies.find((o) => o.id === whom);
       if (e.type === 'shove' && creature && e.result !== 'blocked') once('pushed', creature);
@@ -203,11 +212,12 @@ export function playRun(bot: BotName, lantern: LanternId, seed: string, vigil: n
       end = by === 'other' ? 'bell' : s.enemies.some((e) => e.kind === by && e.data.called && e.windup?.tiles.some((t) => t.x === p.x && t.y === p.y)) ? 'called' : 'creature';
     }
     if (res.state.phase === 'shrine') visited = s.floor.index;
-    const left = res.state.phase === 'boon' && s.phase === 'play';
+    const completed = completedFloor(s, res.state);
     if (s.phase === 'play') { const k = res.state.player.y * s.floor.width + res.state.player.x; compass.visits.set(k, (compass.visits.get(k) ?? 0) + 1); }
-    if (left) compass.visits.clear();
-    if (left || res.state.phase === 'dead' || res.state.phase === 'won') {
-      const p = res.state.player, f = res.state.floor;
+    // Preserve the benchmark's movement policy. It forgets visited tiles on reaching a boon.
+    if (s.phase === 'play' && res.state.phase === 'boon') compass.visits.clear();
+    if (completed) {
+      const p = completed.player, f = completed.floor;
       floors.push({ index: f.index, turns: f.turn, hp: p.hp, oil: p.oil, ash: p.ash, closed, gatherings: f.gatherings, omen: f.omen, cast, crowd, hurtBy });
       closed = 0; hurtBy = {};
     }
