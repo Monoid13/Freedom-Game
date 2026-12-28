@@ -16,6 +16,9 @@ export const FORMER_ORDER: readonly string[] = [
   'a-cap-for-the-moon', 'the-changeling', 'one-beam-down-two-halls', 'the-masons-problem', 'stepping-stones', 'raven-ink', 'the-quarry', 'the-last-lamp',
 ];
 
+/** Whether any station knows its own way out. Where none does, the command is not mentioned. */
+export const helpExists = (): boolean => STATIONS.some((_, i) => !!info(i).solution?.length);
+
 export interface WayOut { back: number; action: Action }
 
 /**

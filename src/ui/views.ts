@@ -4,7 +4,7 @@ import type { EnemyKind, GameState, LanternId, Offer } from '../core/index';
 import { dailyLantern, shareText } from '../app/daily';
 import { DEEDS, deedFor, hasLantern, isDone, lockedIds, topVigil, type Deed } from '../app/deeds';
 import { LANTERN_IDS, type Profile, type RunKind, type RunRecord, type Settings } from '../app/profile';
-import { stationId } from '../app/stations';
+import { helpExists, stationId } from '../app/stations';
 import { offlineReady } from '../app/offline';
 import { cap, nameOf, plural } from '../app/telling';
 import { bind, canBind, capOf, COMMAND_IDS, COMMANDS, keyFor, type CommandId, type KeyChoice } from '../app/input';
@@ -224,7 +224,7 @@ function controls(keys: KeyChoice): HTMLElement {
   const k = (...ids: CommandId[]): string => ids.map((id) => keyFor(keys, id).label).join(' ');
   const rows: [string, string][] = [
     [`Arrows, or ${k('north', 'west', 'south', 'east')}`, 'Step, strike, shove, light'], [`Shift or ${k('turn')}, then a direction`, 'Turn in place'], [k('shutter'), 'Shutter'], [k('wait'), 'Wait'],
-    [k('tool1', 'tool2', 'tool3'), 'Tools'], [k('look'), 'Look around'], [k('undo', 'restart', 'help'), 'Undo, start again, show a step (stations)'], ['Click', 'Act, or walk there'], ['Right click', 'Turn towards'],
+    [k('tool1', 'tool2', 'tool3'), 'Tools'], [k('look'), 'Look around'], [helpExists() ? k('undo', 'restart', 'help') : k('undo', 'restart'), helpExists() ? 'Undo, start again, show a step (stations)' : 'Undo, start again (stations)'], ['Click', 'Act, or walk there'], ['Right click', 'Turn towards'],
     ['Swipe or tap', 'Act'], ['Hold', 'Inspect'], ['Pad: A, X, B', 'Confirm or wait, shutter, back'], ['Pad: LB, Y, RB', 'Turn, look, next tool'], ['Pad: Back', 'Undo (stations)'],
   ];
   return h('details', { class: 'controls', 'aria-label': 'Controls' }, h('summary', {}, 'Controls'), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
@@ -288,7 +288,7 @@ export function keysView(o: { keys: KeyChoice; change: (keys: KeyChoice) => void
     }
   };
   const set = (next: KeyChoice): void => { keys = next; o.change(keys); };
-  const list = h('dl', { class: 'keys' }, COMMAND_IDS.map((id) => {
+  const list = h('dl', { class: 'keys' }, COMMAND_IDS.filter((id) => id !== 'help' || helpExists()).map((id) => {
     const el = h('button', { type: 'button', class: 'keycap', onclick: () => { open = open === id ? null : id; setText(said, open ? 'Press the new key, or Escape to leave it as it is.' : ''); show(); } });
     el.addEventListener('blur', () => { if (open === id) { open = null; show(); } });
     caps.set(id, el);
