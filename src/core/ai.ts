@@ -20,8 +20,8 @@ function canStand(f: Floor, kind: EnemyKind, x: number, y: number): boolean {
  */
 function stepToward(c: Ctx, e: Enemy, goals: Vec[], shunLight = false): boolean {
   const { s } = c, f = s.floor, n = f.tiles.length, w = f.width;
-  // Creatures know which lights do not move, and balk at the rim before they walk in and turn to stone.
-  const fixed = e.kind === 'moth' || isInverted(s) ? 0 : e.kind === 'snuffer' ? GLOW | FLARE : GLOW | FLARE | HEARTH;
+  // Keepers fear no fire: they walk into its light and put it out. Others know which lights do not move, and balk at the rim before they walk in and turn to stone.
+  const fixed = e.kind === 'moth' || isBoss(e.kind) || isInverted(s) ? 0 : e.kind === 'snuffer' ? GLOW | FLARE : GLOW | FLARE | HEARTH;
   if (cost.length !== n) { cost = new Int16Array(n); dist = new Int16Array(n); queue = new Int16Array(n * 64); queued = new Uint8Array(n); }
   for (let i = 0; i < n; i++) {
     cost[i] = canStand(f, e.kind, i % w, (i / w) | 0) ? 1 + (c.bits[i]! & fixed ? 12 : shunLight && c.bits[i] ? 5 : 0) : 0;
@@ -61,11 +61,19 @@ function stepToward(c: Ctx, e: Enemy, goals: Vec[], shunLight = false): boolean 
   if (best < 0) return false;
   const to = ahead(e, best as Dir);
   e.dir = best as Dir;
-  if (same(to, s.player) || enemyAt(s, to.x, to.y) || f.marks.some((m) => m.kind === 'salt' && same(m, to))) return false;
+  const sleeper = enemyAt(s, to.x, to.y);
+  if (sleeper?.kind === 'moth' && e.kind !== 'moth' && !c.bits[to.y * w + to.x] && !sleeper.windup) {
+    // A moth at rest is no plug: whoever wants to pass changes places with it.
+    const from = at(e);
+    moveEnemy(c, e, to);
+    moveEnemy(c, sleeper, from);
+    return true;
+  }
+  if (same(to, s.player) || sleeper || f.marks.some((m) => m.kind === 'salt' && same(m, to))) return false;
   if (c.bits[to.y * w + to.x]! & fixed) {
-    // Nothing waits for ever: hunger wins after a few turns, except in those who know better.
+    // Nothing waits for ever: hunger wins after a few turns.
     e.data.balk = (e.data.balk ?? 0) + 1;
-    if (isBoss(e.kind) || e.data.balk <= BALK) return false;
+    if (e.data.balk <= BALK) return false;
   }
   e.data.balk = 0;
   moveEnemy(c, e, to);
@@ -80,9 +88,9 @@ export function windUp(c: Ctx, e: Enemy, tiles: Vec[], damage: number): void {
 const beside = (e: Vec, v: Vec): boolean => manhattan(e, v) === 1;
 
 /** The three tiles in front. */
-const arc = (e: Enemy): Vec[] => {
+const arc = (f: Floor, e: Enemy): Vec[] => {
   const front = ahead(e, e.dir);
-  return [front, ahead(front, turn(e.dir, 1)), ahead(front, turn(e.dir, 3))];
+  return [front, ahead(front, turn(e.dir, 1)), ahead(front, turn(e.dir, 3))].filter((v) => !opaque(f, v.x, v.y));
 };
 
 const opaque = (f: Floor, x: number, y: number): boolean => { const t = tileAt(f, x, y); return t === 'wall' || t === 'pillar'; };
@@ -103,7 +111,9 @@ export function trace(s: GameState, from: Vec, dx: number, dy: number, reach: nu
 export const SONG = 9;
 const song = (s: GameState, e: Enemy): Vec[] => trace(s, e, DX[e.dir], DY[e.dir], SONG);
 function rays(s: GameState, e: Enemy): Vec[] {
-  const diagonal = e.data.beat === 1;
+  // In its last third it burns every way at once.
+  const last = 3 * e.hp <= e.maxHp, diagonal = e.data.beat === 1;
+  if (last) return DIRS.flatMap((d) => [...trace(s, e, DX[d], DY[d], 12), ...trace(s, e, DX[d] + DX[turn(d, 1)], DY[d] + DY[turn(d, 1)], 12)]);
   return DIRS.flatMap((d) => (diagonal ? trace(s, e, DX[d] + DX[turn(d, 1)], DY[d] + DY[turn(d, 1)], 12) : trace(s, e, DX[d], DY[d], 12)));
 }
 
@@ -120,17 +130,20 @@ function melee(c: Ctx, e: Enemy, damage = 1): boolean {
   const p = c.s.player;
   if (!beside(e, p)) return false;
   e.dir = dirTo(e, p);
-  windUp(c, e, [at(p)], damage);
+  // A lurcher's claws reach past you: step aside, not back.
+  const past = ahead(p, e.dir);
+  windUp(c, e, e.kind === 'lurcher' && !opaque(c.s.floor, past.x, past.y) ? [at(p), past] : [at(p)], damage);
   return true;
 }
 
 const special = (c: Ctx, e: Enemy, name: string, v: Vec = e): void => { c.ev.push({ type: 'enemySpecial', id: e.id, name, at: at(v) }); };
 
-export function raise(c: Ctx, kind: EnemyKind, v: Vec): void {
+export function raise(c: Ctx, kind: EnemyKind, v: Vec): Enemy {
   const { s } = c, e = makeEnemy(s.nextId++, kind, v.x, v.y, s.player);
   e.data.hollow = 1;
   s.enemies.push(e);
   c.ev.push({ type: 'enemySpawn', id: e.id, kind, at: at(v) });
+  return e;
 }
 
 const darkGraves = (c: Ctx): Vec[] => c.s.floor.marks.filter((m) => m.kind === 'grave' && !c.bits[m.y * c.s.floor.width + m.x]
@@ -147,6 +160,7 @@ export function act(c: Ctx, e: Enemy): void {
     if (e.kind === 'drownedSun') { e.windup.tiles = rays(s, e); e.data.beat = e.data.beat === 1 ? 0 : 1; e.data.rest = 1; }
     if (e.kind === 'moth') { drain(c, e); return; }
     if (e.kind === 'snuffer') { snuff(c, e); return; }
+    if (e.kind === 'brute') e.data.rest = 1;
     enemyStrike(c, e);
     return;
   }
@@ -165,9 +179,11 @@ export function act(c: Ctx, e: Enemy): void {
       melee(c, e);
       return;
     case 'brute':
+      // The bell is heavy: after a swing it needs a turn to lift it. That is the moment to strike.
+      if (e.data.rest) { e.data.rest = 0; return; }
       if (!beside(e, p) && !(stepToward(c, e, [p]) && beside(e, p))) return;
       e.dir = dirTo(e, p);
-      windUp(c, e, arc(e), 2);
+      windUp(c, e, arc(s.floor, e), 2);
       return;
     case 'eclipse':
       if (melee(c, e)) return;
@@ -241,12 +257,12 @@ function sexton(c: Ctx, e: Enemy): void {
     e.data.toll = 0;
     e.data.wait = 5;
     const graves = darkGraves(c).sort((a, b) => manhattan(a, p) - manhattan(b, p));
-    for (const g of graves.slice(0, roused ? 2 : 1)) raise(c, 'husk', g);
+    for (const g of graves.slice(0, roused ? 2 : 1)) raise(c, e.hp <= 2 || s.vigil >= 4 ? 'lurcher' : 'husk', g);
     special(c, e, 'raise');
     return;
   }
   e.data.wait = Math.max(0, (e.data.wait ?? 0) - 1);
-  if (roused && beside(e, p)) { e.dir = dirTo(e, p); windUp(c, e, arc(e), 1); return; }
+  if (roused && beside(e, p)) { e.dir = dirTo(e, p); windUp(c, e, arc(s.floor, e), 1); return; }
   if (!e.data.wait && s.enemies.length < (roused ? 5 : 3) && darkGraves(c).length) { e.data.toll = 1; special(c, e, 'toll'); return; }
   stepToward(c, e, [p]);
 }
@@ -272,7 +288,7 @@ function sun(c: Ctx, e: Enemy): void {
   e.data.count = (e.data.count ?? 0) + 1;
   if (e.data.count % 4 === 0 && s.enemies.length < 5) {
     const graves = darkGraves(c).sort((a, b) => manhattan(a, p) - manhattan(b, p)).slice(0, 2);
-    if (graves.length) { for (const g of graves) raise(c, 'husk', g); special(c, e, 'raise'); return; }
+    if (graves.length) { for (const g of graves) raise(c, s.vigil >= 4 ? 'lurcher' : 'husk', g); special(c, e, 'raise'); return; }
   }
   windUp(c, e, rays(s, e), 2);
 }

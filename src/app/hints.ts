@@ -11,9 +11,11 @@ export const HINTS: readonly Hint[] = [
   { id: 'sexton', icon: 'sexton', when: meets('sexton'), text: 'The Sexton raises husks from dark graves, and does not strike until he is hurt. Shove a stone husk into him.' },
   { id: 'saints', icon: 'saintA', when: meets('saintA'), text: 'Your light holds only the nearer Saint. Watch where the other one stands, and strike the one that is dark.' },
   { id: 'sun', icon: 'drownedSun', when: meets('drownedSun'), text: 'At high tide the rule turns over: light frees, darkness holds. The tide is written beside its health.' },
-  { id: 'gathering', icon: 'bell', when: (s) => s.floor.gatherIn <= 12 && s.floor.gatherings === 0, text: 'The bell is nearly at zero. Then something new crawls out of the dark, and sooner each time. Finish this floor and go down.' },
-  { id: 'bite', icon: 'heart', when: (s) => s.floor.gatherings >= GATHER_BITE - 4, text: 'You have been here very long. Soon the Gathering will cost you a heart each time it comes. Go down.' },
-  { id: 'oil', icon: 'oil', when: (s) => s.player.oil <= 15, text: 'An open lantern burns 1 oil a turn. Close it when there is nothing to hold. Kills, flasks and the next floor give more.' },
+  { id: 'keeperbell', icon: 'bell', when: (s) => s.floor.boss && s.enemies.length > 0 && s.floor.gatherIn <= 12, text: 'At zero this bell calls nobody. It wakes the keeper for one turn, and no light will hold it. Be out of reach.' },
+  { id: 'gathering', icon: 'bell', when: (s) => !s.floor.boss && s.floor.gatherIn <= 12 && s.floor.gatherings === 0, text: 'The bell is nearly at zero. Then something new crawls out of the dark, and sooner each time. Finish this floor and go down.' },
+  { id: 'bite', icon: 'bell', when: (s) => !s.floor.boss && s.floor.gatherings >= GATHER_BITE - 1, text: 'You have been here very long. From now on each toll wakes everything on this floor, light or no light. Go down.' },
+  { id: 'oil', icon: 'oil', when: (s) => s.player.oil <= 15, text: 'An open lantern burns 1 oil a turn. Empty, it lights only the tile you face. Kills, flasks and the next floor give more.' },
+  { id: 'awake', icon: 'look', when: (s) => s.enemies.some((e) => e.data.loose === 2), text: 'An open eye above a creature means that it is awake. No light holds it any more, but your blade always hurts it.' },
   { id: 'moth', icon: 'moth', when: meets('moth'), text: 'A Lamp Moth is the other way round: light frees it, darkness holds it. Close the shutter, then strike it.' },
   { id: 'cantor', icon: 'cantor', when: meets('cantor'), text: 'A Cantor sings down a whole row or column. Leave the line, or put a creature or a pillar between you.' },
   { id: 'lurcher', icon: 'lurcher', when: meets('lurcher'), text: 'A Lurcher moves two tiles a turn and walks around your light. Do not count on it being far away.' },
@@ -24,7 +26,7 @@ export const HINTS: readonly Hint[] = [
   { id: 'goal', icon: 'brazier', when: (s) => s.floor.index === 1 && !s.floor.stairsOpen, text: 'Light every brazier to open the stair down: walk into one to light it. The bell counts the turns until something new comes.' },
   { id: 'shrine', icon: 'ash', when: (s) => s.floor.tiles.includes('shrine') && s.player.ash >= 4, text: 'There is a shrine on this floor. Walk into it to trade ash for hearts, oil or a relic.' },
   { id: 'stair', icon: 'stair', when: (s) => s.floor.stairsOpen && s.floor.index === 1, text: 'Every brazier burns, so the stair is open. Walk onto it to go down. Whatever is left up here can stay.' },
-  { id: 'crumble', icon: 'brazier', when: (s) => s.enemies.some((e) => (e.data.bask ?? 0) >= CRUMBLE / 2), text: `Stone that stands ${CRUMBLE} turns in firelight falls to dust and pays nothing. Deal with it before that.` },
+  { id: 'woken', icon: 'brazier', when: (s) => s.enemies.some((e) => (e.data.bask ?? 0) >= CRUMBLE / 2), text: `Firelight does not hold for ever. After ${CRUMBLE} turns in it a creature wakes. Shove it out, or be gone by then.` },
   { id: 'pit', icon: 'procession', when: (s) => s.floor.tiles.includes('pit'), text: 'Shoved stone slides until something stops it. Send a creature into a pit and it is gone, for double ash.' },
 ];
 

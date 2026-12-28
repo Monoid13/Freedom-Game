@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { computeLight, legalActions, newRun, OMENS, previewAction, RELICS, step, TOOLS, toolTargets, VIGILS, type GameState } from '../../src/core/index';
 import { CROWD, KILL_OIL, MAX_TOOLS } from '../../src/core/config';
-import { boonOffers, giveTool, pathOffers, takeOffer } from '../../src/core/offers';
+import { boonOffers, shrineOffers, giveTool, pathOffers, takeOffer } from '../../src/core/offers';
 import { heal } from '../../src/core/engine';
 import { lightBits } from '../../src/core/light';
 import { makeFloor } from '../../src/core/gen';
@@ -271,28 +271,28 @@ describe('omens and vigils', () => {
   test('each vigil adds its one rule', () => {
     expect(VIGILS).toHaveLength(9);
     const run = (vigil: number): GameState => newRun({ seed: 'v', lantern: 'hooded', vigil }).state;
-    expect(run(1).player.maxOil).toBe(run(0).player.maxOil - 15);
-    expect(run(2).enemies.length).toBe(run(1).enemies.length + 1);
-    expect(run(3).floor.gatherIn).toBe(run(2).floor.gatherIn - 10);
-    expect(litAt(scene('######\n#B..@#\n######', { open: false, vigil: 4 }), 3, 1)).toBe(false);
-    expect(litAt(scene('######\n#B..@#\n######', { open: false, vigil: 3 }), 3, 1)).toBe(true);
-    expect(floor(null, 5, 4).enemies[0]!.hp).toBe(floor(null, 4, 4).enemies[0]!.hp + 2);
-    expect(boonOffers({ ...run(6) })).toHaveLength(2);
+    expect(run(1).floor.gatherIn).toBe(run(0).floor.gatherIn - 14);
+    const awake = (vigil: number): number => floor(null, vigil, 9).enemies.filter((e) => e.data.loose === 2).length;
+    expect(awake(2)).toBeGreaterThan(awake(1));
+    const kinds = (vigil: number, kind: string, index = 6): number => floor(null, vigil, index).enemies.filter((e) => e.kind === kind).length;
+    expect(kinds(2, 'husk')).toBeGreaterThan(0);
+    expect(kinds(3, 'husk')).toBe(0);
     expect(run(7).player.maxHp).toBe(run(6).player.maxHp - 1);
-    expect(run(8).enemies.every((e) => e.kind !== 'husk')).toBe(true);
+    const mends = (vigil: number): boolean => shrineOffers(run(vigil)).some((o) => o.type === 'heal');
+    expect([mends(6), mends(7)]).toEqual([true, false]);
+    const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
+    expect([struck(5), struck(6)]).toEqual([1, 2]);
+    const keeper = (vigil: number): number => { const s = scene('#######\n#.@X..#\n#######', { open: false, vigil, boss: true, hp: 9 }); s.enemies[0]!.hp = 3; let t = s; for (let i = 0; i < 4 && t.player.hp === 9; i++) t = play(t, wait).s; return 9 - t.player.hp; };
+    expect([keeper(3), keeper(4)]).toEqual([1, 2]);
+    expect([kinds(4, 'wraith', 3), kinds(5, 'wraith', 3), kinds(5, 'wraith', 4)]).toEqual([0, 1, 0]);
+    const eyes = (vigil: number): number => floor(null, vigil, 3).enemies.filter((e) => e.data.loose === 2).length;
+    expect(eyes(8)).toBeGreaterThan(eyes(7));
   });
-  test('the first boon is a gift; what is left can be bought with ash', () => {
-    const at = (ash: number): GameState => { const s = scene('####\n#@E#\n####', { ash }); s.floor.stairsOpen = true; return play(s, move(E)).s; };
-    const poor = play(at(3), { type: 'choose', index: 0 }).s;
-    expect(poor.phase).toBe('path');
-    const rich = play(at(50), { type: 'choose', index: 0 }).s;
-    expect(rich).toMatchObject({ phase: 'boon', player: { ash: 50 } });
-    expect(rich.offers.map((o) => o.cost)).toEqual([15, 15]);
-    const twice = play(rich, { type: 'choose', index: 0 }).s;
-    expect(twice.player.ash).toBe(35);
-    expect(twice.offers.map((o) => o.cost)).toEqual([30]);
-    const left = play(twice, { type: 'choose', index: -1 }).s;
-    expect(left).toMatchObject({ phase: 'path', player: { ash: 35 } });
+  test('one boon after each floor, and nothing for sale there', () => {
+    const s = scene('####\n#@E#\n####', { ash: 50 });
+    s.floor.stairsOpen = true;
+    const r = play(s, move(E), { type: 'choose', index: 0 }).s;
+    expect(r).toMatchObject({ phase: 'path', player: { ash: 50 } });
   });
   test('locked things are never offered', () => {
     const locked = Object.keys(RELICS).slice(0, 25).concat(Object.keys(TOOLS).slice(0, 9));

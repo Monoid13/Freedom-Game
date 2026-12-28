@@ -365,7 +365,7 @@ export class App {
     const warn = settings.hints && !hinted.includes(CURSED_HINT.id) && s.offers.some((o) => RELICS[o.id]?.rarity === 'cursed');
     if (warn) this.session.save({ hinted: [...hinted, CURSED_HINT.id] });
     return views.choiceView({
-      state: s, hint: warn ? CURSED_HINT.text : null, inscription: s.phase === 'boon' ? this.session.carving() : null, decline: s.phase === 'boon' && !s.offers.some((o) => o.cost) ? 'Gives 2 ash' : '',
+      state: s, hint: warn ? CURSED_HINT.text : null, inscription: s.phase === 'boon' ? this.session.carving() : null, decline: s.phase === 'boon' ? 'Gives 2 ash' : '',
       describe: (o) => views.offerText(o, s),
       refusal: (index) => {
         if (s.offers[index]!.cost > s.player.ash) return 'too dear';

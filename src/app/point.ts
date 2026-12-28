@@ -1,5 +1,5 @@
 /** What a tile means when it is pointed at. Pure: the same answer for mouse, finger, look mode and tests. */
-import { GATHER_BITE, LANTERNS, step, threatenedTiles, TOOLS } from '../core/index';
+import { LANTERNS, step, threatenedTiles, TOOLS } from '../core/index';
 import type { Action, Dir, GameState, Vec } from '../core/index';
 import type { Overlay } from '../render/index';
 import { readingCard, type Card, type Saying } from '../ui/hud';
@@ -86,6 +86,14 @@ const worth = (w: Way): number => 4 * w.f.preview.kills.length + 2 * Number(!w.f
 const best = (ways: readonly Way[]): Way[] => [...ways].sort((a, b) => worth(b) - worth(a) || a.far - b.far).slice(0, 2);
 const name = (ways: readonly Way[]): string => ways.map((w) => lower(w.title)).join(' or ');
 
+/** So many turns before it rings, what the next bell does is said. */
+const SOON = 5;
+/** What the next bell will do, asked of the rules themselves by letting it ring now. */
+const toll = once((s: GameState): { wakes: boolean; bites: boolean } => {
+  const { events } = step({ ...s, floor: { ...s.floor, gatherIn: 1 } }, WAIT);
+  return { wakes: events.some((e) => e.type === 'enemySpecial' && e.name === 'woken'), bites: events.some((e) => e.type === 'playerHurt' && e.by === 'other') };
+});
+
 /** After this action nothing hurts yet, but every step and turn after it does. */
 const cornered = once((s: GameState, action: Action): boolean => {
   const p = previewOf(s, action);
@@ -113,16 +121,15 @@ export function aroundYou(s: GameState, guided = false): string | null {
   // Of two answers that are as good, the one that leads on: a way out must not lead back and forth.
   const away = guided ? distances(s) : null;
   const far = (dir: Dir | null): number => { const v = dir === null ? s.player : ahead(s.player, dir); return away!.get(v.y * s.floor.width + v.x) ?? 99; };
-  const bites = s.floor.gatherings + 1 >= GATHER_BITE;
   const ways: Way[] = !guided ? [] : [
     ...steps.map(({ dir, f }) => ({ f, action: { type: 'move', dir } as Action, title: pointed(f.title, dir), far: far(f.preview.verb === 'move' ? dir : null) })),
     ...turns.map(({ dir, f }) => ({ f, action: { type: 'face', dir } as Action, title: f.title, far: far(null) })),
     ...(shutter.ok ? [{ f: shutter, action: { type: 'shutter' } as Action, title: shutter.title, far: far(null) }] : []),
   ];
   // The dark's own share cannot be dodged: say what it is, not that everything hurts.
-  const share = bites ? step(s, WAIT).events.reduce((n, e) => n + (e.type === 'playerHurt' && e.by === 'other' ? e.amount : 0), 0) : 0;
+  const share = step(s, WAIT).events.reduce((n, e) => n + (e.type === 'playerHurt' && e.by === 'other' ? e.amount : 0), 0);
+  const bell = s.floor.gatherIn <= SOON ? toll(s, WAIT) : null;
   if (share) out.push('The Gathering takes a heart now, unless you take the stair.');
-  else if (bites && s.floor.gatherIn <= 6) out.push('At the next bell the Gathering takes a heart. Go down.');
   if (share && waiting.preview.damage <= share) return out.join(' ');
   if (stay && guided) {
     const unhurt = ways.filter((w) => w.f.preview.damage <= share);
@@ -134,10 +141,13 @@ export function aroundYou(s: GameState, guided = false): string | null {
     const mild = ways.filter((w) => w.f.preview.damage === least);
     return [...out, least < waiting.preview.damage || mild.some((w) => w.f.preview.kills.length) ? `Whatever you do hurts now, least if you ${name(best(mild).slice(0, 1))}.` : 'Whatever you do hurts now.'].join(' ');
   }
+  // First the way out of this turn, then what the bell brings.
+  if (bell?.bites && !share) out.push('The next bell takes a heart. Go down.');
+  else if (bell?.wakes && guided) out.push('At the next bell no light holds for a turn.');
   // One turn earlier there is still something to be done about it.
   if (guided && cornered(s, WAIT)) {
     const free = ways.filter((w) => !hurts(w.f) && !cornered(s, w.action));
-    if (free.length) return [...out, `Waiting corners you. Not cornered if you ${name(best(free))}.`].join(' ');
+    if (free.length) return [...out, `You will be cornered unless you ${name(best(free))}.`].join(' ');
   }
   const trap = guided ? steps.filter((x) => cornered(s, { type: 'move', dir: x.dir })).map((x) => x.dir) : [];
   // An attack that only the light holds back is a trap for whoever stands still: say how to leave it.

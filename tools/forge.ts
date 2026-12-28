@@ -12,7 +12,7 @@ import { explore } from './solve.ts';
 import { IDEAS, type Idea } from './ideas.ts';
 import { SKETCHES } from './sketches.ts';
 
-export interface Sketch { base: Omit<Station, 'title' | 'epigraph' | 'par' | 'art'>; art: string; place: string[]; fill: [string, number][]; ideas: Idea[]; par: [number, number] }
+export interface Sketch { base: Omit<Station, 'id' | 'way' | 'weight' | 'title' | 'epigraph' | 'par' | 'art'>; art: string; place: string[]; fill: [string, number][]; ideas: Idea[]; par: [number, number] }
 /** Needed nearly everywhere, so no sign of a good station. */
 const PLAIN: Idea[] = ['lure', 'light', 'turn'];
 const LIMIT = 40_000;
@@ -39,7 +39,7 @@ function needs(start: GameState, used: Idea[]): Idea[] {
 }
 
 function judge(k: Sketch, art: string, floorScore: number): Found | null {
-  const start = openStation({ ...k.base, title: '', epigraph: '', par: 0, art }, 0).state, quick = explore(start, undefined, 6000, true), par = quick.solutionLength;
+  const start = openStation({ ...k.base, id: '', way: '', weight: 0, title: '', epigraph: '', par: 0, art }, 0).state, quick = explore(start, undefined, 6000, true), par = quick.solutionLength;
   if (par === null || par < k.par[0] || par > k.par[1]) return null;
   let s = start;
   const used = new Set<Idea>();
@@ -78,6 +78,6 @@ while (Date.now() < until) {
 }
 console.log(`${name}: ${tried} drawings`);
 for (const f of kept) {
-  const g = explore(openStation({ ...k.base, title: '', epigraph: '', par: 0, art: f.art }, 0).state, undefined, LIMIT, true);
+  const g = explore(openStation({ ...k.base, id: '', way: '', weight: 0, title: '', epigraph: '', par: 0, art: f.art }, 0).state, undefined, LIMIT, true);
   console.log(`${f.art}\npar ${f.par}, ways ${f.ways}, needs ${f.needs.join('+')}\n${g.solution.map((a) => (a.type === 'move' ? 'NESW'[a.dir] : a.type === 'face' ? 'nesw'[a.dir] : a.type === 'tool' ? `T${a.target ? `${a.target.x},${a.target.y}` : ''}` : a.type[0])).join(' ')}\n`);
 }

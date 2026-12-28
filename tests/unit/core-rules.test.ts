@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { computeLight, creatureStates, isInverted, legalActions, newRun, previewAction, step, threatenedTiles, type EnemyKind, type GameState } from '../../src/core/index';
 import { sees } from '../../src/core/light';
-import { CRUMBLE, FLASK_OIL, GATHER_BITE, HP, KILL_OIL } from '../../src/core/config';
+import { CALLED, CRUMBLE, FLASK_OIL, GATHER_BITE, GATHER_DOOM, HP, KILL_OIL, SHADE_TOLL } from '../../src/core/config';
 import { E, face, has, move, N, play, S, scene, shutter, W, wait, who } from './core-scene';
 
 const lit = (s: GameState): string => {
@@ -83,9 +83,11 @@ describe('light', () => {
     s.floor.lights.push({ id: 99, kind: 'flare', x: 4, y: 1, radius: 1, ttl: 3 });
     expect(computeLight(s).lit[9 + 4]).toBe(true);
   });
-  test('no light without oil or with the shutter closed', () => {
-    expect(computeLight(scene(open, { oil: 0 })).lit.some(Boolean)).toBe(false);
+  test('no light with the shutter closed; an empty lantern still lights the tile you face', () => {
     expect(computeLight(scene(open, { open: false })).lit.some(Boolean)).toBe(false);
+    const s = scene('#####\n#...#\n#.@.#\n#...#\n#####', { oil: 0, dir: N });
+    expect(lit(s)).toBe(drawn('.....\n..*..\n..*..\n.....\n.....'));
+    expect(lit({ ...s, player: { ...s.player, shutterOpen: false } })).not.toContain('*');
   });
 });
 
@@ -136,11 +138,28 @@ describe('the one rule', () => {
       expect(play(one, wait).s.player.hp).toBe(5 - damage);
     }
   });
-  test('a dark lantern calls the Gathering twice as fast', () => {
+  test('a closed lantern calls the Gathering twice as fast, except the Votive', () => {
     const art = '####\n#@.#\n####';
     expect(play(scene(art), wait).s.floor.gatherIn).toBe(499);
     expect(play(scene(art, { open: false }), wait).s.floor.gatherIn).toBe(498);
-    expect(play(scene(art, { oil: 0 }), wait).s.floor.gatherIn).toBe(498);
+    expect(play(scene(art, { oil: 0 }), wait).s.floor.gatherIn).toBe(499);
+    expect(play(scene(art, { open: false, lantern: 'votive' }), wait).s.floor.gatherIn).toBe(499);
+  });
+  test('a blow that meets nobody carries the creature into the tile', () => {
+    const s = play(scene('#######\n#..@h.#\n#######', { open: false }), wait).s, r = play(s, move(W)).s;
+    expect(who(r, 'husk')!.x).toBe(3);
+  });
+  test('a lurcher reaches past you, a Bellringer rests after its swing, and nobody marks a wall', () => {
+    expect(who(play(scene('########\n#...@l.#\n########', { open: false }), wait).s, 'lurcher')!.windup!.tiles).toEqual([{ x: 4, y: 1 }, { x: 3, y: 1 }]);
+    let s = play(scene('#######\n#..@r.#\n#######', { open: false, hp: 9 }), wait).s;
+    expect(who(s, 'brute')!.windup!.tiles).toEqual([{ x: 3, y: 1 }]);
+    s = play(s, wait).s;
+    expect(play(s, wait).s.enemies[0]!.windup).toBeNull();
+    expect(play(s, wait, wait).s.enemies[0]!.windup).not.toBeNull();
+  });
+  test('a moth asleep in a doorway changes places with whoever wants through', () => {
+    const s = play(scene('########\n#@..mh.#\n########', { open: false }), wait).s;
+    expect([who(s, 'husk')!.x, who(s, 'moth')!.x]).toEqual([4, 5]);
   });
   test('a blow also lands on other flesh in its tiles', () => {
     const s = scene('#######\n#.....#\n#.rh..#\n#..@..#\n#######', { dir: S });
@@ -239,18 +258,39 @@ describe('floor', () => {
     expect(s.floor.shrineStock).toHaveLength(1);
     expect(play(s, { type: 'choose', index: -1 }).s.phase).toBe('play');
   });
-  test('the Gathering comes faster and faster, pays nothing, and in the end takes hearts', () => {
-    let s = scene('#########\n#@......#\n#.......#\n#########');
+  test('the Gathering comes faster and faster, and pays nothing', () => {
+    const s = scene('#########\n#@......#\n#.......#\n#########');
     s.floor.gatherIn = 1;
     const r = play(s, wait);
     expect(has(r.ev, 'gathering')).toBe(true);
     expect(r.s.enemies[0]!.data.hollow).toBe(1);
     expect(r.s.floor.gatherIn).toBeLessThan(12);
-    s = scene('####\n#@.#\n####');
-    s.floor.gatherIn = 1; s.floor.gatherings = GATHER_BITE - 1;
-    expect(play(s, wait).s.player.hp).toBe(4);
   });
-  test('creatures balk at fixed light, then walk in, turn to stone and crumble for nothing', () => {
+  const toll = (s: GameState, before: number): GameState => { s.floor.gatherIn = 1; s.floor.gatherings = before; return s; };
+  test('a late toll wakes everything for one turn; only a very late one takes a heart', () => {
+    const at = (before: number): ReturnType<typeof play> => play(toll(scene('#######\n#@.h..#\n#######'), before), wait);
+    expect(who(at(GATHER_BITE - 2).s, 'husk')!.data.loose).toBeUndefined();
+    const { s, ev } = at(GATHER_BITE - 1);
+    expect(ev).toContainEqual(expect.objectContaining({ type: 'enemySpecial', name: 'woken' }));
+    expect(creatureStates(s)[who(s, 'husk')!.id]).toEqual({ stone: false, held: false });
+    const next = play(s, wait).s;
+    expect(who(next, 'husk')).toMatchObject({ x: 2, data: { loose: 0 } });
+    expect(who(play(next, wait).s, 'husk')!.x).toBe(2);
+    expect(s.player.hp).toBe(5);
+    expect(at(GATHER_DOOM - 1).s.player.hp).toBe(4);
+  });
+  test('where a keeper stands the bell calls nobody and wakes the keeper; once it has fallen the bell is still', () => {
+    const { s } = play(toll(scene('########\n#@..X..#\n#......#\n########', { boss: true }), 0), wait);
+    expect(s.enemies).toHaveLength(1);
+    expect(who(s, 'sexton')!.data.loose).toBe(1);
+    expect(play(toll(scene('####\n#@.#\n####', { boss: true }), 0), wait).s.floor.gatherings).toBe(0);
+  });
+  test('the Gathering keeps few at once', () => {
+    let s = scene('###########\n#@........#\n#.........#\n#.........#\n###########');
+    s.player.hp = s.player.maxHp = 99;
+    for (let i = 0; i < 12; i++) { toll(s, i); s = play(s, wait).s; expect(s.enemies.filter((e) => e.data.called).length).toBeLessThanOrEqual(CALLED); }
+  });
+  test('creatures balk at fixed light, then walk in, turn to stone, and at last wake for good', () => {
     let s = scene('##########\n#.....h.@#\n#.B......#\n##########', { open: false });
     s.floor.lights.push({ id: 60, kind: 'moon', x: 8, y: 1, radius: 1, ttl: null });
     const x = who(s, 'husk')!.x;
@@ -258,10 +298,11 @@ describe('floor', () => {
     expect(who(s, 'husk')!.x).toBe(x);
     s = play(s, wait).s;
     expect(who(s, 'husk')!.x).toBe(x + 1);
-    const before = s.player.ash;
     for (let i = 0; i < CRUMBLE; i++) s = play(s, wait).s;
-    expect(s.enemies).toHaveLength(0);
-    expect(s.player.ash).toBe(before);
+    expect(who(s, 'husk')!.data.loose).toBe(2);
+    expect(creatureStates(s)[who(s, 'husk')!.id]!.stone).toBe(false);
+    s = play(s, wait, wait).s;
+    expect(who(s, 'husk')!.data.loose).toBe(2);
   });
 });
 
@@ -369,18 +410,52 @@ describe('bosses', () => {
     const s = scene('########\n#@h..X.#\n########', { boss: true });
     expect(who(play(s, move(E)).s, 'sexton')!.hp).toBe(HP.sexton - 1);
   });
-  test('a keeper who falls while you stand in the dark leaves a shade; three shades are dusk', () => {
-    const kill = (c: string, index: number, shades: number, open: boolean): GameState => {
-      const s = scene(`########\n#.${c}@...#\n########`, { boss: true, dir: E, open, index });
+  describe('shades', () => {
+    /** The keeper falls; the lantern was open or closed. */
+    const fell = (c: string, index: number, shades: number, open: boolean, relics: string[] = []): GameState => {
+      const s = scene(`########\n#.${c}@...#\n########`, { boss: true, dir: E, open, index, relics });
       s.enemies[0]!.hp = 1; s.shades = shades;
       return play(s, move(W)).s;
     };
-    expect(kill('X', 4, 0, false).shades).toBe(1);
-    expect(kill('X', 4, 0, true).shades).toBe(0);
-    expect(kill('X', 4, 0, false).ending).toBeNull();
-    expect(kill('D', 12, 2, false).ending).toBe('dusk');
-    expect(kill('D', 12, 2, true).ending).toBe('dawn');
-    expect(kill('D', 12, 1, false).ending).toBe('dawn');
+    const left = (s: GameState): boolean => s.floor.marks.some((m) => m.kind === 'shade');
+    test('a keeper leaves its shade; kneeling on it in the dark takes it', () => {
+      const s = fell('X', 4, 0, false);
+      expect(left(s)).toBe(true);
+      const on = play(s, move(W));
+      expect(on.s.shades).toBe(0);
+      const { s: took, ev } = play(on.s, wait);
+      expect(took).toMatchObject({ shades: 1, phase: 'play' });
+      expect(left(took)).toBe(false);
+      expect(ev).toContainEqual(expect.objectContaining({ type: 'enemySpecial', name: 'shade' }));
+      expect(play(play(fell('X', 4, 0, false, ['dripping_candle']), move(W)).s, wait).s.shades).toBe(1);
+    });
+    test('light burns it, but not before you had one action to close the shutter', () => {
+      const s = fell('X', 4, 0, true);
+      expect(left(s)).toBe(true);
+      const burnt = play(s, wait);
+      expect(left(burnt.s)).toBe(false);
+      expect(burnt.ev).toContainEqual(expect.objectContaining({ type: 'enemySpecial', name: 'shadeBurnt' }));
+      expect(play(s, shutter, move(W), wait).s.shades).toBe(1);
+    });
+    test('the Sun: without two shades it is dawn at once; with two its own shade is the last choice', () => {
+      expect(fell('D', 12, 1, false)).toMatchObject({ phase: 'won', ending: 'dawn' });
+      const s = fell('D', 12, 2, true);
+      expect(s).toMatchObject({ phase: 'play', ending: null, enemies: [] });
+      expect(play(s, wait).s).toMatchObject({ phase: 'won', ending: 'dawn' });
+      expect(play(s, shutter, move(W), wait).s).toMatchObject({ phase: 'won', ending: 'dusk', shades: 3 });
+    });
+    test('walking over it is not enough, and shades hurry the bell on later floors', () => {
+      const s = fell('X', 4, 0, false);
+      expect(play(s, move(W), move(E), move(E)).s.shades).toBe(0);
+      const go = (shades: number): number => { const t = scene('####\n#@E#\n####', { index: 3 }); t.floor.stairsOpen = true; t.shades = shades; return play(t, move(E), { type: 'choose', index: 0 }).s.floor.gatherIn; };
+      expect(go(1)).toBe(go(0) - SHADE_TOLL);
+    });
+  });
+  test('no light holds the last saint two turns running', () => {
+    const s = scene('##########\n#@....L..#\n##########', { boss: true, lantern: 'bullseye' });
+    const one = play(s, wait).s;
+    expect(who(one, 'saintA')).toMatchObject({ x: 6, data: { loose: 1 } });
+    expect(who(play(one, wait).s, 'saintA')!.x).toBeLessThan(6);
   });
   test('hurt, the Sexton sinks into a dark grave; with every grave lit he cannot', () => {
     const near = garden.replace('#....X....#', '#.........#').replace('#....@....#', '#...X@....#');

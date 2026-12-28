@@ -164,6 +164,7 @@ export function readEnemy(state: GameState, e: Enemy): Reading {
   const traits: string[] = [];
   if (!info.shovable) traits.push('Cannot be shoved');
   if (!info.opaque) traits.push('Casts no shadow');
+  if (e.data.loose) traits.push(e.data.loose === 1 ? 'Awake this turn: no light holds it' : 'Awake: no light holds it');
   return {
     name: info.name,
     does: info.blurb,
@@ -215,7 +216,7 @@ export function readTile(state: GameState, v: Vec): { name: string; text: string
   if (kind === 'brazier') {
     const b = state.floor.braziers.find((x) => same(x, v));
     return b?.lit
-      ? { name: 'Lit brazier', text: 'Its light turns creatures to stone, and after ten turns to dust.', lit }
+      ? { name: 'Lit brazier', text: 'Its light turns creatures to stone, but wakes them after ten turns.', lit }
       : { name: 'Cold brazier', text: 'Walk into it to light it. When every brazier burns, the stair opens.', lit };
   }
   if (kind === 'stairs') {
@@ -224,12 +225,18 @@ export function readTile(state: GameState, v: Vec): { name: string; text: string
   }
   const t = TILE_TEXT[kind] ?? TILE_TEXT.floor!;
   if (t !== TILE_TEXT.floor) return { ...t, lit };
+  if (kind === 'floor' && state.floor.marks.some((m) => (m.kind as string) === 'shade' && same(m, v))) {
+    return { name: 'Something left behind', text: 'It is the shape of the keeper, and as thin as breath. It is only there because it is dark.', lit };
+  }
   const holds = lit !== isInverted(state);
   return { ...t, lit, text: holds ? 'Creatures that stand here turn to stone.' : 'Creatures that stand here can move, strike and be killed.' };
 }
 
-/** The bell counts two a turn in the dark, except for whoever carries the Votive. */
-export const bellHurried = (s: GameState): boolean => s.player.lantern !== 'votive' && !(s.player.shutterOpen && s.player.oil > 0);
+/** The Sun is down, its fires are out, and what it left decides how this ends: taken or burnt. */
+export const lastChoice = (s: GameState): boolean => s.floor.index === 12 && s.shades >= 2 && s.enemies.length === 0 && s.floor.marks.some((m) => (m.kind as string) === 'shade');
+
+/** The bell counts two a turn while the shutter is closed, except for whoever carries the Votive. */
+export const bellHurried = (s: GameState): boolean => s.player.lantern !== 'votive' && !s.player.shutterOpen;
 
 /** The turn log. One short sentence for each thing that matters, in order. */
 export function narrate(before: GameState, events: readonly GameEvent[], after: GameState): string[] {
@@ -237,7 +244,6 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
   const kinds = new Map<number, string>([...before.enemies, ...after.enemies].map((e) => [e.id, e.kind]));
   const who = (id: number): string => cap(nameOf(kinds.get(id) ?? 'husk'));
   const dead = new Set(events.flatMap((e) => (e.type === 'enemyDeath' ? [e.id] : [])));
-  const crumbled = new Set(events.flatMap((e) => (e.type === 'enemySpecial' && e.name === 'crumble' ? [e.id] : [])));
   let wounded = false;
   for (const ev of events) {
     switch (ev.type) {
@@ -248,20 +254,30 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
         else if (ev.result === 'collide') out.push(`You shove ${nameOf(kinds.get(ev.target) ?? 'husk')} into ${events.filter((e) => e.type === 'enemyHurt').length > 1 ? 'another creature. Both are hurt' : 'something hard'}.`);
         break;
       case 'enemyDeath':
-        if (crumbled.has(ev.id)) { out.push(`${cap(nameOf(ev.kind))} has stood in the firelight too long, and falls to dust. It leaves nothing.`); break; }
         out.push(ev.cause === 'pit' ? `${cap(nameOf(ev.kind))} drops into the pit.` : `${cap(nameOf(ev.kind))} is dead.`);
         break;
       case 'enemyWindup': out.push(`${who(ev.id)} raises an attack.`); break;
       case 'enemyStrike': if (!ev.hit) out.push(`${who(ev.id)} strikes and misses.`); break;
-      case 'playerHurt': wounded = true; out.push(`${ev.by === 'other' ? 'You have stayed too long. The dark takes its share' : ev.by === 'pit' ? 'You are hurt' : `${cap(nameOf(ev.by))} hits you`}: ${plural(ev.amount, 'heart')} lost, ${ev.hp} left.`); break;
+      case 'playerHurt': wounded = true; out.push(`${ev.by === 'other' ? 'You have stayed too long, and the dark takes its share' : ev.by === 'pit' ? 'You are hurt' : `${cap(nameOf(ev.by))} hits you`}: ${plural(ev.amount, 'heart')} lost, ${ev.hp} left.`); break;
       case 'playerHeal': out.push(`You recover ${plural(ev.amount, 'heart')}.`); break;
-      case 'lampOut': out.push('The oil is gone. The lantern dies.'); break;
+      case 'lampOut': out.push('The oil is gone. The lantern lights only the tile you face.'); break;
       case 'brazier': out.push(ev.lit ? 'The brazier catches.' : 'A brazier goes out.'); break;
       case 'stairsOpen': out.push('Stone grinds. The stair is open.'); break;
       case 'enemySpawn': out.push(`${cap(newcomer(ev.kind))} crawls out of the dark.`); break;
       case 'pickup': out.push({ oil: 'You refill the lantern.', heart: 'You take the votive heart.', ash: 'You gather the ash.', tool: 'You take the tool.' }[ev.kind]); break;
       case 'lightExpired': out.push('A light burns out.'); break;
-      case 'enemySpecial': if (ev.name === 'shade') out.push('Something gets up in the dark where the keeper fell, and follows you.'); break;
+      case 'enemySpecial':
+        if (ev.name === 'shadeLeft') out.push('The keeper has left something lying in the dark.');
+        else if (ev.name === 'shadeBurnt') out.push('Light falls on what the keeper left, and then it is nothing.');
+        else if (ev.name === 'shade') out.push('You wait with it in the dark. It gets up, and follows you.');
+        else if (ev.name === 'woken') {
+          const tolled = after.floor.gatherings > before.floor.gatherings;
+          const kind = kinds.get(ev.id) ?? 'husk';
+          const said = tolled ? 'The bell wakes whatever stands here. For a turn no light will hold it.'
+            : kind === 'saintA' || kind === 'saintB' ? 'No light holds the last Saint for long. It wakes.' : `${who(ev.id)} has stood too long in the firelight, and wakes.`;
+          if (!out.includes(said)) out.push(said);
+        }
+        break;
       case 'shutter': out.push(ev.open ? 'You open the shutter.' : 'You close the shutter.'); break;
       default: break;
     }

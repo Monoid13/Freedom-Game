@@ -4,8 +4,8 @@ import { stream } from '../../src/core/rng';
 import { anywhere, LANTERNS, must, randomAction } from './core-fuzzing';
 
 describe('random play', () => {
-  test('every legal action is accepted and every tool target is legal', () => {
-    for (let k = 0; k < 60; k++) {
+  test.each([0, 15, 30, 45])('every legal action is accepted and every tool target is legal, starts from %i', (from) => {
+    for (let k = from; k < from + 15; k++) {
       const s = anywhere(k, stream('legal', k));
       for (const a of legalActions(s)) must(step(s, a).ok, JSON.stringify(a));
       s.player.tools.forEach((_, slot) => {
@@ -44,7 +44,7 @@ describe('random play', () => {
 test('a step is fast', () => {
   const states: GameState[] = [];
   for (let k = 0; k < 40; k++) states.push(anywhere(k, stream('speed', k)));
-  const time = (work: (s: GameState) => void): number => { const t = process.hrtime.bigint(); for (let i = 0; i < 400; i++) work(states[i % 40]!); return Number(process.hrtime.bigint() - t); };
+  const time = (work: (s: GameState) => void): number => { const t = process.hrtime.bigint(); for (let i = 0; i < 160; i++) work(states[i % 40]!); return Number(process.hrtime.bigint() - t); };
   const turn = (s: GameState): void => { step(s, { type: 'wait' }); computeLight(s); }, copy = (s: GameState): void => { JSON.parse(JSON.stringify(s)); };
   time(turn); time(copy);
   // Alternate the two and keep the best of each: a pause then spoils one sample, not the verdict.

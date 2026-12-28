@@ -31,4 +31,11 @@ export const SKETCHES: Record<string, Sketch> = {
   bullseye: { base: { goal: 'kill', dir: 1, lantern: 'bullseye' }, art: room(6, 4), place: ['l', 'n', 'h'], fill: sparse, ideas: [], par: [8, 24] },
   choir: { base: { goal: 'light', dir: 1 }, art: room(6, 4), place: ['n', 'n', 'H', 'b', 'b'], fill: sparse, ideas: [], par: [9, 26] },
   finale: { base: { goal: 'kill', dir: 1 }, art: room(6, 4), place: ['e', 'n', 'r', 'H', '^'], fill: sparse, ideas: [], par: [10, 30] },
+  overreach: { base: { goal: 'kill', dir: 1 }, art: room(5, 4), place: ['h', 'H', 'H'], fill: [['.', 7], ['o', 1.5], ['#', 1]], ideas: ['overreach'], par: [7, 18] },
+  reach: { base: { goal: 'kill', dir: 1 }, art: room(5, 4), place: ['l', 'H', 'H'], fill: [['.', 7], ['o', 1.5], ['#', 1]], ideas: ['betrayal'], par: [6, 18] },
+  hurry: { base: { goal: 'stair', dir: 1 }, art: room(6, 4), place: ['l', 'l', 'E', 'b'], fill: [['.', 6], ['#', 3]], ideas: ['overreach'], par: [8, 20] },
+  haloes: { base: { goal: 'kill', dir: 1, wounded: 1 }, art: room(6, 4), place: ['L', 'C'], fill: [['.', 7], ['o', 1.5], ['#', 1]], ideas: ['twin'], par: [6, 20] },
+  haloes2: { base: { goal: 'kill', dir: 1, wounded: 2 }, art: room(6, 4), place: ['L', 'C'], fill: [['.', 7], ['o', 1.5], ['#', 1]], ideas: ['twin'], par: [6, 24] },
+  ebb: { base: { goal: 'kill', dir: 1, wounded: 3 }, art: room(6, 5), place: ['D', 'h'], fill: [['.', 7], ['o', 1.5]], ideas: ['tide'], par: [8, 22] },
+  tidelight: { base: { goal: 'light', dir: 1, wounded: 3 }, art: room(6, 5), place: ['D', 'b', 'b'], fill: [['.', 7], ['o', 1.5]], ideas: ['tide'], par: [8, 22] },
 };

@@ -225,9 +225,9 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       setText(bellNum, `${s.floor.gatherIn}${hurried ? ' \u00d72' : ''}`);
       bell.classList.toggle('hurried', hurried);
       bell.setAttribute('aria-label', `The Gathering in ${s.floor.gatherIn}, counting ${hurried ? 'two' : 'one'} a turn`);
-      bell.title = `The Gathering: at zero something new crawls out of the dark.${hurried ? ' Your lantern is dark, so the bell counts two a turn.' : ''}`;
+      bell.title = `The Gathering: ${s.floor.boss ? 'at zero the bell wakes the keeper.' : 'at zero something new crawls out of the dark.'}${hurried ? ' Your shutter is closed, so the bell counts two a turn.' : ''}`;
       bell.classList.toggle('low', s.floor.gatherIn <= 5);
-      setText(lampText, `${LANTERNS[p.lantern].name}, ${p.oil <= 0 ? 'out of oil' : p.shutterOpen ? 'open' : 'closed'}, facing ${DIRS[p.dir]}.${s.shades ? ` ${plural(s.shades, 'shade')} behind you.` : ''}`);
+      setText(lampText, `${LANTERNS[p.lantern].name}, ${p.shutterOpen ? (p.oil <= 0 ? 'out of oil' : 'open') : 'closed'}, facing ${DIRS[p.dir]}.${s.shades ? ` ${plural(s.shades, 'shade')} behind you.` : ''}`);
 
       const bosses = s.enemies.filter((e) => ['sexton', 'saintA', 'saintB', 'drownedSun'].includes(e.kind));
       const high = bosses.length > 0 && isInverted(s);

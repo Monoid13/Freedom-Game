@@ -5,18 +5,18 @@ const enemy = (kind: EnemyKind, name: string, blurb: string, shovable = true, op
   ({ kind, name, blurb, hp: HP[kind], shovable, opaque });
 
 export const ENEMIES: Record<EnemyKind, EnemyInfo> = {
-  husk: enemy('husk', 'Husk', 'Walks straight at you, but balks for 3 turns at the edge of any light that does not move. It winds up as it reaches your side, then strikes your tile for 1.'),
+  husk: enemy('husk', 'Husk', 'Walks straight at you, but waits 3 turns at the edge of firelight. It raises its attack beside you, and strikes a turn later for 1.'),
   lurcher: enemy('lurcher', 'Lurcher', 'Moves two tiles at a time and goes around the light. Strikes for 1.'),
   moth: enemy('moth', 'Lamp Moth', 'Moves only in light; in the dark it rests and can be killed. Its touch drains 6 oil, or 1 heart if you have none. Flies over pits and casts no shadow.', true, false),
   cantor: enemy('cantor', 'Cantor', 'Lines up from afar, then sings along the whole line for 1. The first creature or wall in the way stops the song.'),
-  brute: enemy('brute', 'Bellringer', 'Cannot be shoved. Swings across the three tiles in front of it for 2.', false),
+  brute: enemy('brute', 'Bellringer', 'Cannot be shoved. Swings across the three tiles in front of it for 2, then needs a turn to lift the bell again.', false),
   eclipse: enemy('eclipse', 'Eclipse', 'No light but a flare survives near it. Moves every other turn. Strikes for 1.'),
   snuffer: enemy('snuffer', 'Snuffer', 'Ignores you and puts out lit braziers. Brazier light does not hold it; your lantern does.'),
   wraith: enemy('wraith', 'Wraith', 'Walks through walls, pillars and glass. Pits do not hold it. Strikes for 2.'),
-  sexton: enemy('sexton', 'The Sexton', 'Raises husks from graves that lie in the dark. Once hurt, he swings across three tiles for 1, and sinks into the farthest dark grave at every wound. Fires that light a boss go out.', false),
-  saintA: enemy('saintA', 'Saint of the Lance', 'Thrusts three tiles in a line for 2. When light falls on both saints it holds only the nearer. A free saint grows wrathful while its twin is held.', false),
-  saintB: enemy('saintB', 'Saint of the Censer', 'Strikes all eight tiles around it for 1. When light falls on both saints it holds only the nearer. A free saint grows wrathful while its twin is held.', false),
-  drownedSun: enemy('drownedSun', 'The Drowned Sun', 'Burns along rows and columns, then along diagonals, for 2. At high tide the rule turns over: light frees every creature and darkness holds it.', false),
+  sexton: enemy('sexton', 'The Sexton', 'Raises husks from graves that lie in the dark. Once hurt, he swings across three tiles for 1, and sinks into the farthest dark grave at every wound. Fires that light a keeper go out.', false),
+  saintA: enemy('saintA', 'Saint of the Lance', 'Thrusts three tiles in a line for 2. Light holds only the nearer of the two saints.', false),
+  saintB: enemy('saintB', 'Saint of the Censer', 'Strikes all eight tiles around it for 1. A free saint grows wrathful while its twin is held.', false),
+  drownedSun: enemy('drownedSun', 'The Drowned Sun', 'Burns along rows and columns, then along diagonals, for 2. At high tide the rule turns over: light frees and darkness holds. No tide lasts.', false),
 };
 
 const relic = (id: string, rarity: RelicInfo['rarity'], name: string, text: string, flavour: string): [string, RelicInfo] =>
@@ -63,7 +63,7 @@ export const TOOLS: Record<string, ToolInfo> = Object.fromEntries([
   tool('snuff', 'Snuffing Cap', 2, 'tile', 5, 'Drown a tile within 5 and everything within 1 of it in darkness for 3 turns. Only flares survive it.'),
   tool('blink', 'Raven Ink', 2, 'tile', 4, 'Step from here to any free dark tile within 4, walls or no walls.'),
   tool('mirror', 'Standing Mirror', 2, 'none', 0, 'For 4 turns your lantern also shines behind you.'),
-  tool('bell', 'Hand Bell', 2, 'none', 0, 'Every creature on the floor loses its wind-up.'),
+  tool('bell', 'Hand Bell', 2, 'none', 0, 'Every raised attack on the floor is dropped.'),
   tool('salt', 'Blessed Salt', 2, 'dir', 3, 'Pour salt on up to 3 free tiles in a line. No creature steps onto it for 8 turns.'),
   tool('hook', 'Chain Hook', 2, 'dir', 5, 'Drag the first creature within 5 to your side. If a pit lies between, it falls. Drag yourself to what cannot be shoved.'),
   tool('lens', 'Burning Glass', 1, 'none', 0, 'Every creature your lantern is lighting takes 1 damage, stone or not.'),
@@ -90,21 +90,21 @@ export const OMENS: Record<string, OmenInfo> = Object.fromEntries([
 export const LANTERNS: Record<LanternId, LanternInfo> = {
   hooded: { id: 'hooded', name: 'Hooded Lantern', text: 'A cone ahead of you, one quarter of the circle, 4 tiles deep.' },
   bullseye: { id: 'bullseye', name: 'Bullseye', text: 'A beam one tile wide and 9 tiles long. You begin with 1 more heart.' },
-  votive: { id: 'votive', name: 'Votive', text: 'A circle of 2 tiles all around you. It burns oil only every other turn, and closing it does not hasten the Gathering. You begin with 1 more heart.' },
-  janus: { id: 'janus', name: 'Janus Lamp', text: 'Two cones, ahead and behind, 3 tiles deep. Your sides are always dark. You begin with 1 less heart.' },
+  votive: { id: 'votive', name: 'Votive', text: 'A circle of 2 tiles around you. Burns oil every other turn. Closing it does not hurry the bell.' },
+  janus: { id: 'janus', name: 'Janus Lamp', text: 'Two cones, ahead and behind, 3 tiles deep. Your sides are always dark.' },
 };
 
 /** Index = vigil level. Every level keeps the rules of the levels below it. */
 export const VIGILS: VigilInfo[] = [
   { name: 'Vespers', text: 'The descent as it was first walked.' },
-  { name: 'Thin Oil', text: 'Your lantern holds 15 less oil.' },
-  { name: 'Crowded Dark', text: 'One more husk waits on every floor.' },
-  { name: 'Early Gathering', text: 'The Gathering comes 10 turns sooner on every floor.' },
-  { name: 'Cold Hearths', text: 'Braziers light 1 tile less far.' },
-  { name: 'Old Bones', text: 'Bosses have 2 more health.' },
-  { name: 'Lean Offerings', text: 'You are offered 1 fewer boon after each floor.' },
-  { name: 'Old Wounds', text: 'You begin with 1 less heart.' },
-  { name: 'The Long Night', text: 'Every husk that waits on a floor is a lurcher instead.' },
+  { name: 'Early Gathering', text: 'The bell tolls 14 turns sooner on every floor.' },
+  { name: 'Open Eyes', text: 'Four more creatures on every floor are awake: light never holds them.' },
+  { name: 'The Quick', text: 'Every husk that waits on a floor is a lurcher instead.' },
+  { name: 'Wrathful Keepers', text: 'A keeper strikes for 1 more heart, and what it raises are lurchers.' },
+  { name: 'The Unwalled', text: 'A wraith walks every floor that has no keeper.' },
+  { name: 'Heavy Hands', text: 'Every other creature strikes for 1 more heart too.' },
+  { name: 'Old Wounds', text: 'You begin with 1 less heart, and no shrine or boon mends you.' },
+  { name: 'The Long Night', text: 'Nearly everything that lives here is awake.' },
 ];
 
 /** Index = floor.index - 1 in a tutorial run. */
@@ -113,5 +113,5 @@ export const TUTORIAL: TutorialInfo[] = [
   { title: 'Darkness ends them', text: 'Your blade cannot cut stone. Turn away or close the shutter; when it comes to you in the dark, step into it.', goal: 'Kill the husk, light the brazier, then go back to the stair.' },
   { title: 'Stone can be moved', text: 'Moonlight never lets this one go, so no blade will ever hurt it. Walk into stone to shove it: it slides until something stops it.', goal: 'Shove the husk into the pit.' },
   { title: 'Bodies cast shadows', text: 'Stone blocks light. Whatever stands in its shadow is flesh again.', goal: 'Shove the first husk between the moonlight and the second, then strike the second in its shadow.' },
-  { title: 'Read the wind-up', text: 'A creature marks the tiles it will strike one turn before it strikes them. Be elsewhere. Lit braziers are safe ground.', goal: 'Light every brazier and take the stair.' },
+  { title: 'Read the raised attack', text: 'A creature marks the tiles it will strike one turn before it strikes them. Be elsewhere. Lit braziers are safe ground.', goal: 'Light both braziers and take the stair.' },
 ];
