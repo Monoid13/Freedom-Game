@@ -1,5 +1,5 @@
 /** What a tile means when it is pointed at. Pure: the same answer for mouse, finger, look mode and tests. */
-import { LANTERNS, step, threatenedTiles, TOOLS } from '../core/index';
+import { ALTAR_COLD, LANTERNS, step, threatenedTiles, TOOLS } from '../core/index';
 import type { Action, Dir, GameState, Vec } from '../core/index';
 import type { Overlay } from '../render/index';
 import { readingCard, type Card, type Saying } from '../ui/hud';
@@ -144,6 +144,7 @@ export function aroundYou(s: GameState, guided = false): string | null {
   // First the way out of this turn, then what the bell brings.
   if (bell?.bites && !share) out.push(`The next bell takes a heart.${s.floor.stairsOpen ? ' Go down.' : ''}`);
   else if (bell?.wakes && s.floor.gatherIn <= 2 && !s.floor.boss) out.push('At the next bell nothing is held for a turn.');
+  if (s.vigil >= 6 && !s.floor.boss && s.floor.gatherings === ALTAR_COLD - 1 && s.floor.gatherIn <= SOON) out.push('At the next bell this floor\u2019s boon is gone.');
   // One turn earlier there is still something to be done about it.
   if (guided && cornered(s, WAIT)) {
     const free = ways.filter((w) => !hurts(w.f) && !cornered(s, w.action));

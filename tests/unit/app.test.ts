@@ -15,7 +15,7 @@ import { actionFor, aroundYou, meaning } from '../../src/app/point';
 import { bellHurried, forecast, narrate, readEnemy, readTile, same, woundLine } from '../../src/app/telling';
 import { Session } from '../../src/app/session';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
-import { creatureStates, ENEMIES, FLOOR_RULES, legalActions, MEND_HEARTS, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type Action, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
+import { ALTAR_COLD, creatureStates, ENEMIES, FLOOR_RULES, legalActions, MEND_HEARTS, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type Action, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
 import { floorRule } from '../../src/app/rule';
 import { offerText } from '../../src/ui/views';
 import { hasIcon } from '../../src/ui/icons';
@@ -25,6 +25,7 @@ import { explore } from '../../tools/solve';
 import { playRun } from '../../tools/bots';
 import oldSaves from './fixtures/old-saves.json';
 import laterSaves from './fixtures/old-saves-2.json';
+import thirdSaves from './fixtures/old-saves-3.json';
 import { E, scene, S, wait, W } from './core-scene';
 import { counsel, deathLine, INSCRIPTIONS, nextInscription, RULES } from '../../src/ui/story';
 
@@ -791,17 +792,28 @@ describe('progress carried as a text', () => {
 
 /**
  * Written by the page of round 6, before the rules of round 3 of the simulation, and by the page of round 7, before
- * those of its round 4. The names say where each was left. Of the vigils of round 3 the first two are what they were.
+ * those of its round 4. The names say where each was left. Of the vigils of round 3 the first two are what they were,
+ * and of those of round 4 the first five.
  */
 type OldSave = { rules?: number; state: GameState };
 const before: [string, OldSave, number][] = [
   ...Object.entries(oldSaves).map(([name, old]): [string, OldSave, number] => [`first rules, ${name}`, old as unknown as OldSave, 0]),
   ...Object.entries(laterSaves).map(([name, old]): [string, OldSave, number] => [`second rules, ${name}`, old as unknown as OldSave, old.state.vigil > 2 ? 0 : old.state.vigil]),
+  ...Object.entries(thirdSaves).filter(([, old]) => old.state.vigil > 5).map(([name, old]): [string, OldSave, number] => [`third rules, ${name}`, old as unknown as OldSave, 0]),
 ];
 describe('a descent begun under the rules of before', () => {
   test('the second rules are really in the second set', () => {
     expect(Object.values(laterSaves).every((x) => x.rules === 2)).toBe(true);
-    expect(RUN_RULES).toBe(3);
+    expect(Object.values(thirdSaves).every((x) => x.rules === 3)).toBe(true);
+    expect(RUN_RULES).toBe(4);
+  });
+  for (const [name, old] of Object.entries(thirdSaves).filter(([, x]) => x.state.vigil < 6)) test(`third rules, ${name}: nothing has changed, so nothing is said, and its last turns can still be looked at`, () => {
+    const store = memoryStore();
+    store.set(RUN_KEY, JSON.stringify(old));
+    const session = new Session(store);
+    expect(session.notice).not.toMatch(/rules/);
+    expect(session.run!.state).toEqual(old.state);
+    expect(session.run!.trail === null).toBe(old.trail === null);
   });
   for (const [name, old, kept] of before) test(`${name}: goes on, and the player is told`, () => {
     const store = memoryStore();
@@ -875,6 +887,18 @@ describe('rules that came with round 4 of the simulation', () => {
     saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: once, floorLog: newFloorLog(once), inscriptions: [], met: [], deepest: null, log: [], trail: null });
     expect(loadRun(store, () => {}).run!.state).toEqual(once);
     expect(step(once, { type: 'choose', index: 0 }).state.player.relics).toContain('pike');
+  });
+  test('from vigil 6 the last bell before the boon is gone is announced, and it is then gone', () => {
+    const s = scene(`
+      ######
+      #....#
+      #.@..#
+      ######`, { dir: E, vigil: 6 });
+    const at = (gatherings: number, more: Partial<GameState['floor']> = {}): GameState => ({ ...s, floor: { ...s.floor, gatherings, gatherIn: 1, ...more } });
+    expect(aroundYou(at(ALTAR_COLD - 1))).toMatch(/boon is gone/);
+    for (const other of [at(ALTAR_COLD - 2), at(ALTAR_COLD), at(ALTAR_COLD - 1, { boss: true }), { ...at(ALTAR_COLD - 1), vigil: 5 }]) expect(aroundYou(other) ?? '').not.toMatch(/boon/);
+    const down = (gatherings: number): string => step({ ...at(gatherings, { gatherIn: 9, stairsOpen: true, stairs: { x: 3, y: 2 }, tiles: s.floor.tiles.map((t, i) => (i === 2 * s.floor.width + 3 ? 'stairs' : t)) }) }, { type: 'move', dir: E }).state.phase;
+    expect([down(ALTAR_COLD - 1), down(ALTAR_COLD)]).toEqual(['boon', 'path']);
   });
   test('no carving is lost where a vigil leaves no boon', () => {
     const session = new Session(memoryStore());

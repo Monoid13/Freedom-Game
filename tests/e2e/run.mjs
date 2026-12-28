@@ -1273,6 +1273,8 @@ for (const view of VIEWPORTS) {
     const mend = page.locator('.offer-card', { hasText: 'Mend' });
     assert((await mend.innerText()).includes('15 ash'), 'the price is shown');
     await t.shot('boon-mend');
+    const hidden = await page.evaluate(() => { const b = document.querySelector('.sheet-body').getBoundingClientRect(); return [...document.querySelectorAll('.offer-card, .choice .row button')].filter((e) => { const r = e.getBoundingClientRect(); return r.top < b.top - 1 || r.bottom > b.bottom + 1; }).map((e) => e.innerText); });
+    equal(hidden, [], `${view.name}: every card and "Take nothing" are seen without scrolling`);
     await t.expectAction({ type: 'choose', index: 3 }, () => (view.touch ? mend.tap() : mend.click()));
     await t.on('boon');
     equal((await t.state()).player.hp, 2 + MEND_HEARTS, 'mended');
@@ -1922,13 +1924,14 @@ for (const view of [VIEWPORTS[2], VIEWPORTS[4], VIEWPORTS[1], VIEWPORTS[0]]) tes
 
 test('a descent begun under the rules of before is taken up, and what has changed is said', 20, async () => {
   const read = (name) => JSON.parse(readFileSync(new URL(`../unit/fixtures/${name}.json`, import.meta.url), 'utf8'));
-  const saves = { ...read('old-saves-2'), ...read('old-saves') };
+  const saves = { ...read('old-saves-3'), ...read('old-saves-2'), ...read('old-saves') };
   const t = await visit(VIEWPORTS[4]);
   for (const [name, said, screen] of [
     ['the Sexton, hurt', /The rules have changed since you left your descent\. It goes on under the new ones\.$/, 'play'],
     ['vigil 5, floor 5', /free of its vigil\. An ending still counts for vigil 5\.$/, 'play'],
     ['vigil 2, floor 3', /under the new ones\.$/, 'play'],
     ['vigil 4, the Sexton', /free of its vigil\. An ending still counts for vigil 4\.$/, 'play'],
+    ['vigil 6, floor 2', /free of its vigil\. An ending still counts for vigil 6\.$/, 'play'],
     ['a second boon on offer', /under the new ones\.$/, 'boon'],
   ]) {
     await t.page.evaluate((text) => { localStorage['vesperstone.run'] = text; }, JSON.stringify(saves[name]));

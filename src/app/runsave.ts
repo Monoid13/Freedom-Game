@@ -12,7 +12,7 @@ export const RUN_VERSION = 1;
  * Which rules the state was last played by. Older ones go on under the present rules, and the player is told so. This is
  * not the version: a tab that still runs the page of before can read the file, and must not set it aside.
  */
-export const RUN_RULES = 3;
+export const RUN_RULES = 4;
 
 export interface Run {
   version: number;
@@ -97,16 +97,17 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
     if (isDict(raw) && raw.version === RUN_VERSION && validState(raw.state)) {
       probe(raw.state);
       const rules = isInt(raw.rules) ? raw.rules : 1;
-      // Those vigils are gone, all but the first two of the second rules. What stands in their place asks for other
-      // things, and nobody agreed to that halfway down.
-      const lifted = raw.state.vigil > (rules < 2 ? 0 : rules < 3 ? 2 : Infinity);
+      // The vigils up to these are what they were. What stands in place of the others asks for other things, and nobody
+      // agreed to that halfway down. Between the third rules and the fourth nothing else has changed.
+      const lifted = raw.state.vigil > (rules < 2 ? 0 : rules < 3 ? 2 : rules < 4 ? 5 : Infinity);
+      const changed = rules < 3 || lifted;
       let { state } = raw;
       if (lifted) state = { ...state, vigil: 0 };
       // Nor is there a second boon to buy: what was still on offer then is a gift, and must not be shown with a price.
       if (rules < 2) state = { ...state, offers: state.phase === 'boon' ? state.offers.map((o) => ({ ...o, cost: 0 })) : state.offers };
       return {
         damaged: false,
-        older: rules < RUN_RULES,
+        older: changed,
         run: {
           version: RUN_VERSION,
           rules: RUN_RULES,
@@ -119,7 +120,7 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
           met: strings(raw.met),
           deepest: isInt(raw.deepest) ? raw.deepest : null,
           log: Array.isArray(raw.log) ? raw.log.filter((l): l is string => typeof l === 'string').slice(-40) : [],
-          trail: rules < RUN_RULES ? null : readTrail(raw.trail, raw.state),
+          trail: changed ? null : readTrail(raw.trail, raw.state),
         },
       };
     }
