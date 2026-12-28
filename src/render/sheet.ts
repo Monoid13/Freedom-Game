@@ -1,6 +1,6 @@
 /** The sprite sheet on the GPU, painted a few milliseconds at a time so that no frame ever waits for all of it. */
 import { type Frame, type Painted, type Plan, paintCell, planSheet } from './art/atlas';
-import { type GL, texture } from './gl';
+import { clearedTexture, type GL } from './gl';
 
 /** Sprites painted ahead of time behind the title, waiting for a renderer to pick them up. */
 const larder = { plan: null as Plan | null, cells: new Map<string, Painted>(), open: true };
@@ -23,6 +23,9 @@ export class Sheet {
   private readonly plan: Plan;
   private readonly todo: Set<string>;
   private stale = false;
+  /** Painted since the smaller levels were last made, so they show nothing of these yet. */
+  private readonly raw = new Set<string>();
+  private missed = false;
 
   constructor(private readonly gl: GL, scale: number) {
     // Anything painted ahead at this size or finer is used as it is.
@@ -30,10 +33,8 @@ export class Sheet {
     this.todo = new Set(this.plan.slots.keys());
     const { w, h } = this.plan;
     const levels = Math.floor(Math.log2(Math.max(w, h))) + 1;
-    this.albedo = texture(gl, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
-    this.emissive = texture(gl, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
+    this.albedo = clearedTexture(gl, w, h, levels, gl.LINEAR_MIPMAP_LINEAR);
+    this.emissive = clearedTexture(gl, w, h, levels, gl.LINEAR_MIPMAP_LINEAR);
   }
 
   get scale(): number { return this.plan.scale; }
@@ -47,6 +48,7 @@ export class Sheet {
     if (own) larder.cells.delete(key);
     this.todo.delete(key);
     this.stale = true;
+    this.raw.add(key);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     for (const [tex, src] of [[this.albedo, art.albedo], [this.emissive, art.emissive]] as const) {
       if (!src) continue;
@@ -60,7 +62,8 @@ export class Sheet {
 
   private finishMips(): void {
     const { gl } = this;
-    this.stale = false;
+    this.stale = this.missed = false;
+    this.raw.clear();
     for (const tex of [this.albedo, this.emissive]) {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -93,11 +96,15 @@ export class Sheet {
     larder.plan = null;
   }
 
-  /** The frame of a sprite; one that nobody foresaw is painted on the spot. */
+  /** The frame of a sprite; one that nobody foresaw is painted on the spot. Call `settle` before drawing. */
   frame(key: string): Frame {
-    if (this.todo.has(key)) { this.add(key); this.finishMips(); }
+    if (this.todo.has(key)) this.add(key);
+    if (this.raw.has(key)) this.missed = true;
     return this.plan.slots.get(key)!.frame;
   }
+
+  /** Makes the smaller levels, once for all the sprites that were asked for before they had any. */
+  settle(): void { if (this.missed) this.finishMips(); }
 
   dispose(): void {
     this.gl.deleteTexture(this.albedo);

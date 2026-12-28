@@ -18,7 +18,7 @@ export interface Program {
    * finishing the first: drivers compile side by side.
    */
   finish(): void;
-  /** Uniform location by name, null when the shader does not use it. Arrays are looked up without the [0]. */
+  /** Uniform location by name, once finished; null when the shader does not use it. Arrays are looked up without the [0]. */
   u(name: string): WebGLUniformLocation | null;
 }
 
@@ -37,7 +37,9 @@ export function program(gl: GL, vs: string, fs: string, attribs: string[] = []):
   attribs.forEach((name, i) => gl.bindAttribLocation(id, i, name));
   gl.linkProgram(id);
   const cache = new Map<string, WebGLUniformLocation | null>();
+  let finished = false;
   const finish = (): void => {
+    finished = true;
     if (!gl.getProgramParameter(id, gl.LINK_STATUS) && !gl.isContextLost()) {
       const log = `${gl.getShaderInfoLog(v) ?? ''}\n${gl.getShaderInfoLog(f) ?? ''}\n${gl.getProgramInfoLog(id) ?? ''}`;
       throw new Error(`render: shader failed to link\n${log.trim()}`);
@@ -53,7 +55,11 @@ export function program(gl: GL, vs: string, fs: string, attribs: string[] = []):
   };
   return {
     id, finish,
-    u: (name) => cache.get(name) ?? null,
+    u: (name) => {
+      // Null would make every uniform call do nothing, without a word.
+      if (!finished) throw new Error(`render: ${name} was asked for before the program was finished`);
+      return cache.get(name) ?? null;
+    },
   };
 }
 
@@ -75,6 +81,25 @@ export function uploadCanvas(gl: GL, tex: WebGLTexture, source: HTMLCanvasElemen
   if (mips) gl.generateMipmap(gl.TEXTURE_2D);
 }
 
+/**
+ * Texture memory with every level cleared. A browser has to do that itself before memory is read or partly written,
+ * and Firefox does it slowly, on the processor, with a warning.
+ */
+export function clearedTexture(gl: GL, w: number, h: number, levels: number, filter: number): WebGLTexture {
+  const tex = texture(gl, filter);
+  gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.clearColor(0, 0, 0, 0);
+  for (let i = 0; i < levels; i++) {
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, i);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(fbo);
+  return tex;
+}
+
 export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number }
 
 export interface TargetFormat { internal: number; format: number; type: number; hdr: boolean }
@@ -94,6 +119,9 @@ export function target(gl: GL, w: number, h: number, f: TargetFormat, filter: nu
   const fbo = gl.createFramebuffer()!;
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  // Some targets are bound for reading before anything has been drawn into them.
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   return { tex, fbo, w: tw, h: th };
 }

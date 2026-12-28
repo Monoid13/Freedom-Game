@@ -6,7 +6,7 @@
   --panel: rgb(13 12 17 / 0.82);
   --bone: #ece2cc;
   --dim: #b0a58f;
-  --faint: #857b69;
+  --faint: #9a8f7a;
   --line: #4a4234;
   --line-2: #2c2821;
   --flame: #f2b35a;
@@ -25,14 +25,16 @@
   --panel: #000; --ink-2: #000; --sheet: #000; --bone: #fff; --dim: #e6e0d2; --faint: #cbc3b2; --line: #cdbd97; --line-2: #8c8063;
   --flame: #ffc766; --cold: #c4e4f7; --blood: #ff8f78; --moss: #d3ef9e;
 }
-html { font-size: calc(clamp(13.5px, 0.35vw + 0.75vh + 4.6px, 25px) * var(--scale)); height: 100%; background: var(--ink); -webkit-text-size-adjust: 100%; }
+html { font-size: calc(clamp(13.5px, 0.35vw + 0.75vh + 4.6px, 25px) * var(--scale)); height: 100%; overscroll-behavior: none; background: var(--ink); -webkit-text-size-adjust: 100%; }
 body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--bone); font: 400 1rem/1.42 var(--serif); font-variant-numeric: lining-nums; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
-*, *::before, *::after { box-sizing: border-box; }
+/* A sideways swipe is the browser's own way back, out of the game. Nothing here needs one, so none is allowed to begin.
+   This holds even while the script is busy. A page or sheet still scrolls up and down, and two fingers still enlarge. */
+*, *::before, *::after { box-sizing: border-box; touch-action: pan-y pinch-zoom; }
 [hidden] { display: none !important; }
 h1, h2, h3, p, ul, ol, dl, dd, figure, blockquote { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 button, input, textarea { font: inherit; color: inherit; }
-button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
 h1, h2, h3 { font-weight: 400; line-height: 1.15; text-wrap: balance; }
 p { text-wrap: pretty; }
 .num { font-variant-numeric: tabular-nums lining-nums; }
@@ -40,7 +42,7 @@ p { text-wrap: pretty; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--flame-2); outline-offset: 2px; }
 .board:focus-visible { outline: none; }
-#app { position: fixed; inset: 0; overflow: hidden; user-select: none; -webkit-user-select: none; }
+#app { position: fixed; inset: 0; overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
 .icon { width: 1.35em; height: 1.35em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.3em; }
@@ -82,7 +84,7 @@ p { text-wrap: pretty; }
 /* The gradients are covered by the ground colour at either end: they show only when there is more to scroll to. */
 .sheet-body, .panel { overflow-y: auto; overscroll-behavior: contain; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
   background: linear-gradient(var(--sheet) 40%, transparent) 0 0 / 100% 3rem no-repeat local, linear-gradient(transparent, var(--sheet) 60%) 0 100% / 100% 3rem no-repeat local,
-    linear-gradient(rgb(242 179 90 / 0.22), transparent) 0 0 / 100% 0.9rem no-repeat scroll, linear-gradient(transparent, rgb(242 179 90 / 0.22)) 0 100% / 100% 0.9rem no-repeat scroll; }
+    linear-gradient(rgb(242 179 90 / 0.12), transparent) 0 0 / 100% 0.9rem no-repeat scroll, linear-gradient(transparent, rgb(242 179 90 / 0.12)) 0 100% / 100% 0.9rem no-repeat scroll; }
 .sheet-body { padding: 2px 4px 4px; }
 .sheet > .rule { flex: none; }
 .lead { font-size: 1.12rem; text-align: center; }
@@ -141,6 +143,7 @@ textarea { font-size: 0.85rem; margin-top: 0.6rem; resize: none; }
 .status-line { display: flex; justify-content: center; gap: 1.4rem; margin: 0.5rem 0 1rem; color: var(--dim); }
 .status-line span { display: inline-flex; gap: 0.35rem; align-items: center; }
 .offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0.8rem; }
+.shrine .sheet-body > .row { position: sticky; bottom: -4px; z-index: 1; margin-top: 0.6rem; padding: 0.7rem 0 0.3rem; background: linear-gradient(transparent, var(--sheet) 0.6rem); }
 .offers.n2 { max-width: 38rem; margin: 0 auto; }
 [data-layout='wide'] .offers.n5, [data-layout='short'] .offers.n5 { grid-template-columns: repeat(5, 1fr); }
 .offer-card { border-color: var(--line); }
@@ -150,7 +153,7 @@ textarea { font-size: 0.85rem; margin-top: 0.6rem; resize: none; }
 .offer-card em { color: var(--dim); font-size: 0.88rem; margin-top: auto; padding-top: 0.4rem; }
 .offer-card.rare > .icon, .offer-card.portent > .icon { color: var(--cold); }
 .offer-card.cursed > .icon { color: var(--blood); }
-.offer-card[aria-disabled] { opacity: 0.62; cursor: default; }
+.offer-card[aria-disabled] { opacity: 0.76; cursor: default; }
 .cost { white-space: nowrap; display: inline-flex; gap: 0.3rem; align-items: center; margin-top: auto; padding-top: 0.3rem; }
 .carving { margin: 1.4rem auto 0; max-width: 36rem; padding: 0.9rem 0 0; border-top: 1px solid var(--line-2); text-align: center; }
 .carving blockquote { font-style: italic; font-size: 1.05rem; }
@@ -337,7 +340,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .banner { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); width: min(86vw, 32rem); text-align: center; pointer-events: none; padding: 1.8rem 2rem; background: radial-gradient(closest-side, rgb(0 0 0 / 0.88), rgb(0 0 0 / 0.6) 60%, transparent); }
 .banner h2 { font-size: 2.3rem; }
 .banner .epigraph { font-style: italic; margin-top: 0.5rem; }
-.banner.show { animation: banner 4.6s both; }
+.banner.show { animation: banner 3.4s both; }
 @keyframes banner { 0% { opacity: 0; } 9% { opacity: 1; } 82% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 .flash { animation: flash 0.5s; }
 @keyframes flash { 0%, 40% { background: rgb(226 103 79 / 0.6); } }
@@ -365,6 +368,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='short'] .forecast { flex: 1; min-height: 0; overflow: hidden; }
 [data-layout='short'] .fc-title { font-size: 1rem; }
 [data-layout='short'] .fc-list { font-size: 0.9rem; }
+[data-layout='short'] :is(.fc-list li, .fc-hint) { line-height: 1.24; }
 [data-layout='short'] .tools { grid-auto-flow: column; grid-auto-columns: 1fr; }
 [data-layout='short'] .verbs { grid-template-columns: repeat(3, 1fr); }
 [data-layout='short'] .shutter { grid-column: span 2; }
@@ -388,11 +392,12 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='tall'] .rail .relics li { flex: none; }
 [data-layout='tall'] .tutor { font-size: 0.95rem; line-height: 1.3; }
 [data-layout='tall'] .rail.right { padding: 0.2rem 0.6rem 0.5rem; gap: 0.35rem; }
-[data-layout='tall'] .forecast { min-height: 0; height: 4.9rem; overflow: hidden; line-height: 1.28; }
-[data-layout='tall'] .fc-title { font-size: 1rem; margin: 0; }
-[data-layout='tall'] .fc-list { display: flex; flex-wrap: wrap; gap: 0 0.8rem; font-size: 0.9rem; }
-[data-layout='tall'] .fc-list li { padding: 0; }
-[data-layout='tall'] .fc-hint { font-size: 0.85rem; margin: 0; }
+[data-layout='tall'] .forecast { min-height: 0; height: 6.6rem; overflow: hidden; line-height: 1.28; }
+/* one running text: a line of its own for each sentence is more than a small phone has */
+[data-layout='tall'] :is(.fc-title, .fc-list, .fc-list li, .fc-hint) { display: inline; margin: 0; padding: 0; font-size: 0.9rem; line-height: 1.28; }
+[data-layout='tall'] .forecast .fc-title { font-size: 1rem; margin-right: 0.6rem; }
+[data-layout='tall'] .forecast .fc-list li { margin-right: 0.6rem; }
+[data-layout='tall'] .forecast .fc-list .icon { width: 1em; height: 1em; margin-right: 0.25rem; transform: translateY(0.14em); }
 [data-layout='tall'] .dock { grid-template-columns: minmax(0, 1fr); align-items: end; gap: 0.6rem; }
 [data-layout='tall'].with-pad .dock { grid-template-columns: auto minmax(0, 1fr); }
 [data-layout='tall'] .pad { grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); }
@@ -421,11 +426,11 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='tall'] .setting:has(.segments) { grid-template-columns: 1fr; gap: 0.1rem; padding-bottom: 0.6rem; }
 [data-layout='tall'] .setting .segments { grid-column: auto; }
 [data-layout='tall'] :is(.deeds, .history) li { grid-template-columns: 1.5rem 1fr 4rem; }
-[data-layout='tall'] .choice .offer-card { display: grid; grid-template-columns: 2.6rem 1fr; text-align: left; justify-items: start; column-gap: 0.7rem; row-gap: 0.05rem; padding: 0.65rem 0.7rem; }
+[data-layout='tall'] .choice .offer-card { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); text-align: left; justify-items: start; column-gap: 0.7rem; row-gap: 0.05rem; padding: 0.65rem 0.7rem; }
 [data-layout='tall'] .choice .offer-card > .icon { grid-row: 1 / span 5; width: 2.4rem; height: 2.4rem; }
 [data-layout='tall'] .choice .offer-card > :not(.icon) { grid-column: 2; }
 [data-layout='tall'] .choice .offer-card em { padding-top: 0.1rem; }
-[data-layout='tall'] .offers { gap: 0.5rem; }
+[data-layout='tall'] .offers { gap: 0.5rem; grid-template-columns: minmax(0, 1fr); }
 [data-layout='tall'] .status-line { margin: 0.2rem 0 0.6rem; }
 [data-layout='tall'] .choice .carving { margin-top: 0.9rem; padding-top: 0.6rem; }
 [data-layout='short'] .sheet { padding: 0.7rem 1.2rem; }
@@ -439,7 +444,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='short'] .row { margin-top: 0.7rem; }
 
 .still *, .still *::before, .still *::after { animation-duration: 0.01ms !important; transition: none !important; }
-.still .banner.show { animation: still 4.6s steps(1) both !important; animation-duration: 4.6s !important; }
+.still .banner.show { animation: still 3.4s steps(1) both !important; animation-duration: 3.4s !important; }
 @keyframes still { from { visibility: visible; } to { visibility: hidden; } }
 @media (forced-colors: active) {
   .btn, .act, .offer-card, .lantern { border-color: ButtonText; }
@@ -485,8 +490,16 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .tip { position: absolute; z-index: 1; left: 50%; bottom: 0.9rem; transform: translateX(-50%); width: min(92vw, 30rem); display: grid; grid-template-columns: auto 1fr; gap: 0.7rem; align-items: center; text-align: left; padding: 0.55rem 0.9rem; min-height: 44px; background: rgb(10 9 13 / 0.93); border-left: 2px solid var(--flame); font-size: 0.95rem; line-height: 1.32; animation: appear 0.4s; }
 .tip .icon { width: 1.8rem; height: 1.8rem; color: var(--flame); }
 .hint.first { max-width: 34rem; margin: 0.8rem auto 0; text-align: center; color: var(--flame-2); }
-[data-layout='tall'] .tip { position: relative; grid-area: board; align-self: start; justify-self: center; left: auto; bottom: auto; transform: none; width: calc(100% - 1rem); font-size: 0.9rem; padding: 0.4rem 0.7rem; }
-[data-layout='short'] .tip { bottom: 0.4rem; width: min(100vw - 25rem, 25rem); font-size: 0.85rem; padding: 0.3rem 0.7rem; }
+/* on small screens it takes the place of the forecast, never of the board, and gives way when the player is choosing something */
+.say { display: contents; }
+.tip { pointer-events: auto; }
+:is([data-layout='tall'], [data-layout='short']) .say { display: grid; min-height: 0; }
+:is([data-layout='tall'], [data-layout='short']) .say > * { grid-area: 1 / 1; min-width: 0; }
+:is([data-layout='tall'], [data-layout='short']) .tip { position: static; transform: none; width: auto; align-self: start; max-height: 100%; font-size: 0.88rem; line-height: 1.26; padding: 0.25rem 0.6rem; gap: 0.6rem; }
+:is([data-layout='tall'], [data-layout='short']) .hinting:not(.pressing) .forecast, :is([data-layout='tall'], [data-layout='short']) .pressing .tip { visibility: hidden; }
+[data-layout='short'] .say { flex: 1; }
+[data-layout='short'] .tip { grid-template-columns: 1fr; gap: 0.2rem; }
+[data-layout='short'] .tip .icon { display: none; }
 
 /* upright, the banner belongs to the band of windows above the board */
 [data-layout='tall'] .banner { position: relative; grid-area: board; align-self: start; justify-self: center; left: auto; top: auto; transform: none; width: 100%; padding: 0.5rem 1rem 0.9rem; background: linear-gradient(rgb(6 5 9 / 0.86) 75%, transparent); }
@@ -513,3 +526,26 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 .hud:has(.redo:not([hidden])) .hearts { display: none; }
 [data-layout='wide'] .tip { left: calc(1.4rem + var(--safe-l)); bottom: 1.2rem; transform: none; width: 13.8rem; grid-template-columns: 1fr; gap: 0.3rem; }
 .redo .act { gap: 0.3rem; font-size: 0.92rem; }
+/* in landscape it stays at the upper edge, over the wall, so that the first look at the floor is free */
+:is([data-layout='wide'], [data-layout='short']) .banner { top: calc(var(--safe-t) + 0.3rem); padding: 0.6rem 2rem 0.9rem; }
+[data-layout='wide'] .banner h2 { font-size: 1.8rem; }
+[data-layout='short'] .banner { padding: 0.2rem 1.2rem 0.5rem; }
+[data-layout='short'] .banner h2 { font-size: 1.3rem; }
+[data-layout='short'] .banner .epigraph { margin-top: 0.1rem; font-size: 0.9rem; }
+
+/* on its side a phone has the direction pad under the relics: they stay in one row that scrolls */
+[data-layout='short'] .rail .relics { flex: none; flex-wrap: nowrap; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
+[data-layout='short'] .rail .relics li { flex: none; }
+/* why an offer that is cheap enough still cannot be taken */
+.offer-card .no { font-style: italic; }
+
+/* the price is seen before the shelf needs scrolling */
+[data-layout='short'] .shrine .offer-card :is(.text, em) { order: 1; }
+[data-layout='short'] .shrine .offer-card .cost { margin-top: 0; padding-top: 0; }
+[data-layout='short'] .shrine .offer-card em { display: none; }
+/* The one row that scrolls sideways, and only while there is something to scroll: at its end the swipe stays inside. */
+.relics.long, .relics.long * { touch-action: pan-x pinch-zoom; }
+.relics { overscroll-behavior: contain; }
+
+/* below 16px a phone zooms into the field, and stays there */
+.touch :is(input[type='text'], textarea) { font-size: max(16px, 1rem); }

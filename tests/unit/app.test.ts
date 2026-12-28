@@ -6,6 +6,7 @@ import { bind, COMMAND_IDS, keyFor, keyIntent, PadReader, readKeys, swipe, type 
 import { defaultProfile, loadProfile, PROFILE_KEY, readProfile, recordRun, saveProfile, type RunRecord } from '../../src/app/profile';
 import { loadRun, RUN_KEY, RUN_VERSION, saveRun, validState, type Run } from '../../src/app/runsave';
 import { back, canGo, go, open, top, type Screen, type Stack } from '../../src/app/screens';
+import { due, FULL, Governor, interval, ladder } from '../../src/app/pace';
 import { memoryStore, openStore } from '../../src/app/storage';
 import { actionFor, meaning } from '../../src/app/point';
 import { bellHurried, forecast, narrate, readEnemy, readTile, same } from '../../src/app/telling';
@@ -392,5 +393,95 @@ describe('content', () => {
     }
     expect(shown[2]).toBe('c0');
     expect(shown[10]).toBe('u5');
+  });
+});
+
+describe('words for a crowd', () => {
+  const crowd = (kinds: EnemyKind[]): GameState => {
+    const s = start('crowd');
+    // In a row to the east, out of the light, nearest first.
+    return { ...s, player: { ...s.player, x: 0, y: 0, shutterOpen: false }, floor: { ...s.floor, lights: [], braziers: [], tiles: s.floor.tiles.map(() => 'floor') },
+      enemies: kinds.map((kind, i) => ({ id: 100 + i, kind, x: 2 + i, y: 3, hp: 1, maxHp: 1, dir: 0, data: {}, windup: null })) } as GameState;
+  };
+  const free = (s: GameState): string => forecast(s, { type: 'wait' }).phrases.filter((p) => p.tone === 'free').map((p) => p.text).join();
+  test('up to three kinds are named, the nearest first', () => {
+    expect(free(crowd(['wraith', 'husk', 'husk', 'brute']))).toBe('The wraith, 2 husks and the bellringer are free to act.');
+  });
+  test('of more kinds only the two most pressing are named, and none is lost from the count', () => {
+    const s = crowd(['husk', 'wraith', 'cantor', 'brute', 'lurcher', 'husk']);
+    expect(free(s)).toBe('2 husks, the wraith and 3 more are free to act.');
+    s.enemies[4]!.windup = { tiles: [{ x: 9, y: 9 }], damage: 1 };
+    expect(free(s)).toMatch(/^The lurcher, 2 husks and 3 more/);
+  });
+  test('the Twins are one name', () => {
+    expect(free(crowd(['saintB', 'saintA']))).toBe('The Twin Saints are free to act.');
+  });
+});
+
+describe('pace: detail follows what the device can do', () => {
+  /** A device draws for so many seconds; `gap` says how long a frame takes at a level. Returns every level it went through. */
+  const watch = (g: Governor, seconds: number, gap: (level: number) => number): number[] => {
+    const seen = [g.level];
+    for (let t = 0; t < seconds * 1000;) {
+      const d = gap(g.level);
+      t += d;
+      if (g.frame(d)) seen.push(g.level);
+    }
+    return seen;
+  };
+  test('a ladder has no steps that change nothing', () => {
+    expect(ladder(1)).toEqual([{ quality: 'high', dpr: 1 }, { quality: 'low', dpr: 1 }]);
+    expect(ladder(3).map((d) => `${d.quality} ${d.dpr}`)).toEqual(['high 2', 'high 1', 'low 2', 'low 1']);
+    expect(ladder(0)).toHaveLength(2);
+  });
+  test('a fast device never leaves full detail, not even with hiccups', () => {
+    const g = new Governor(3);
+    let n = 0;
+    expect(watch(g, 600, () => (++n % 9 ? 16.7 : 90))).toEqual([0]);
+  });
+  test('a slow device settles on the finest level it can hold, within a few seconds', () => {
+    const g = new Governor(3);
+    expect(watch(g, 8, (l) => [70, 45, 17, 17][l]!)).toEqual([0, 1, 2]);
+  });
+  test('a hopeless device ends at the bottom and stays there', () => {
+    const g = new Governor(3);
+    expect(watch(g, 300, (l) => [400, 300, 200, 100][l]!)).toEqual([0, 1, 2, 3]);
+  });
+  test('more detail is tried again, and less often each time it fails', () => {
+    const g = new Governor(1);
+    const tries = (minutes: number): number => watch(g, minutes * 60, (l) => (l ? 17 : 60)).filter((l) => l === 0).length;
+    expect(tries(10)).toBeGreaterThan(3);
+    tries(30);
+    expect(tries(10)).toBeLessThanOrEqual(1);
+  });
+  test('a device that was only busy for a while gets its detail back for good', () => {
+    const g = new Governor(3);
+    expect(watch(g, 5, (l) => (l < 2 ? 50 : 17)).at(-1)).toBe(2);
+    expect(watch(g, 600, () => 17)).toEqual([2, 1, 0]);
+  });
+  test('a screen held at 30 a second keeps its detail: there is nothing to gain', () => {
+    const g = new Governor(3);
+    expect(watch(g, 600, () => 33.3)).toEqual([0, 1, 2, 3, 0]);
+    expect(watch(g, 20, (l) => (l < 2 ? 60 : 33.3)).at(-1)).toBe(2);
+  });
+  test('pauses are not frames', () => {
+    const g = new Governor(3);
+    for (let i = 0; i < 500; i++) expect(g.frame(5000)).toBe(false);
+    expect(g.level).toBe(0);
+  });
+  test('the quieter it is, the fewer pictures are drawn, and none are missed while something moves', () => {
+    const m = { busy: false, covered: false, picture: false, reduced: false, quiet: 0 };
+    const drawn = (rest: number, hz: number): number => {
+      let last = -Infinity;
+      let n = 0;
+      for (let i = 0; i < hz; i++) { const now = (i * 1000) / hz; if (due(now - last, rest)) { last = now; n++; } }
+      return n;
+    };
+    expect(interval({ ...m, busy: true, quiet: 1e6 })).toBe(FULL);
+    expect(drawn(interval(m), 60)).toBe(60);
+    expect(drawn(interval(m), 120)).toBe(60);
+    expect(drawn(interval({ ...m, quiet: 5000 }), 60)).toBe(30);
+    expect(drawn(interval({ ...m, quiet: 60_000 }), 60)).toBeLessThanOrEqual(17);
+    expect(drawn(interval({ ...m, covered: true, picture: true }), 60)).toBeLessThanOrEqual(4);
   });
 });

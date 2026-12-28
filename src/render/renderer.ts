@@ -351,11 +351,14 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   let fxLayer!: QuadBatch;
 
   function put(b: QuadBatch, mode: number, x: number, y: number, hw: number, hh: number, c: RGB, a: number, p0: number, p1: number, rot: number): void {
+    // Marks and glows appear with the ground they belong to, not before it.
+    const front = scene.reveal * 26 - Math.hypot(x - scene.player.x - 0.5, y - scene.player.y - 0.5) - 1;
+    if (front <= 0) return;
     const o = b.next();
     if (o < 0) return;
     const d = b.data;
     d[o] = x; d[o + 1] = y; d[o + 2] = hw; d[o + 3] = hh;
-    d[o + 4] = c[0]; d[o + 5] = c[1]; d[o + 6] = c[2]; d[o + 7] = a;
+    d[o + 4] = c[0]; d[o + 5] = c[1]; d[o + 6] = c[2]; d[o + 7] = a * Math.min(1, front / 2.4);
     d[o + 8] = mode; d[o + 9] = rot; d[o + 10] = p0; d[o + 11] = p1;
   }
   /** Over the figures. */
@@ -749,7 +752,6 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           putSprite(g, f, f);
           if (l.kind === 'flare') {
             flame(it.x + 0.18, it.y - 0.05, 0.2, FLARE, 1, it.seed, it.y);
-            if (!scene.reducedMotion && Math.random() < 0.3) scene.fx.emit(it.x + 0.2, it.y - 0.1, FLARE_SPRAY);
           } else flame(it.x, it.y - 0.29, 0.1, pal.brazier, 1, it.seed, it.y);
         }
       }
@@ -760,13 +762,18 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   const TOOLC: RGB = [0.5, 0.95, 1.3];
   const MOON: RGB = [0.55, 0.75, 1.2];
   const FLARE: RGB = [1.4, 0.95, 0.65];
-  const FLARE_SPRAY = { count: 1, life: 0.5, size: 0.03, speed: 1.4, lift: 1.8, gravity: 5, color: [1.8, 1.2, 0.6] as const };
 
   /** What will be struck, by tile. A live blow outranks a held one, and two blows on one tile are one mark. */
   let threats = new Uint8Array(0);
   let threatAt = new Float64Array(0);
   const HOLLOW = 1;
   const LIVE = 2;
+  /** Can anybody be hit here? Songs and rays also run over walls and furniture, where a mark would say nothing. */
+  function standable(s: GameState, x: number, y: number): boolean {
+    const t = s.floor.tiles[y * s.floor.width + x];
+    return t === 'floor' || t === 'pit' || t === 'stairs' || s.enemies.some((e) => e.x === x && e.y === y);
+  }
+
   function gatherThreats(s: GameState): void {
     const { width: w, tiles } = s.floor;
     if (threats.length !== tiles.length) { threats = new Uint8Array(tiles.length); threatAt = new Float64Array(tiles.length); }
@@ -775,6 +782,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       if (!a.wind) continue;
       const v = a.held ? HOLLOW : LIVE;
       for (const t of a.windTiles) {
+        if (!standable(s, t.x, t.y)) continue;
         const i = t.y * w + t.x;
         if (v > (threats[i] ?? LIVE)) { threats[i] = v; threatAt[i] = a.windAt; }
       }
@@ -846,7 +854,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       fx(FX.step, v.x + 0.5, v.y + 0.5, end ? 0.13 : 0.085, end ? 0.13 : 0.085, PATH, 0.9);
     }
     if (pv) for (const v of pv.threatened) {
-      if (threats[v.y * s.floor.width + v.x] !== LIVE) fx(FX.bracket, v.x + 0.5, v.y + 0.5, 0.46, 0.46, WARN, 0.75 + 0.2 * Math.sin(time * 6));
+      if (threats[v.y * s.floor.width + v.x] !== LIVE && standable(s, v.x, v.y)) fx(FX.bracket, v.x + 0.5, v.y + 0.5, 0.46, 0.46, WARN, 0.75 + 0.2 * Math.sin(time * 6));
     }
     if (o?.hover) fx(FX.bracket, o.hover.x + 0.5, o.hover.y + 0.5, 0.5, 0.5, WHITE, 0.95);
     for (const a of scene.actors.values()) {
@@ -981,6 +989,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     stage(s);
     gatherThreats(s);
     layOut(g, s);
+    g.sheet!.settle();
     const sh = scene.shake * shakeScale;
     setView(Math.sin(time * 71) * sh * 0.075, Math.sin(time * 83 + 1) * sh * 0.075);
 
@@ -1192,15 +1201,23 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       if (!s || !gpu || gl.isContextLost()) return;
       if (layout.scrolls) relayout();
       ensureTargets(gpu);
-      // The last picture stays up, and the clock waits, until the new one can be drawn whole.
-      if (!ensureSheet(gpu, s) || !ensureBoard(gpu, s)) return;
+      // The clock waits until the picture can be drawn whole. Meanwhile there is darkness, and not the floor we have left.
+      if (!ensureSheet(gpu, s) || !ensureBoard(gpu, s)) {
+        if (shown !== boardKey(s) && shown) {
+          bindTarget(null);
+          gl.clearColor(0.012, 0.012, 0.02, 1);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        }
+        return;
+      }
       time += dt / 1000;
       scene.update(dt);
       const on = overlay?.preview?.ok && s.phase === 'play' ? 1 : 0;
       predictMix += (on - predictMix) * Math.min(1, dt * 0.016);
       // The dark leans in during the last turns before the Gathering.
       const near = s.phase === 'play' && s.floor.gatherIn <= 3 ? (4 - Math.max(1, s.floor.gatherIn)) / 3 : 0;
-      const hurt = s.phase === 'play' && s.player.hp === 1 ? 1 : 0;
+      // One heart is a wound only to someone who has had more.
+      const hurt = s.phase === 'play' && s.player.hp === 1 && s.player.maxHp > 1 && !s.station && !s.tutorial ? 1 : 0;
       dread += (near - dread) * Math.min(1, dt * 0.004);
       pain += (hurt - pain) * Math.min(1, dt * 0.004);
       uploadMask(gpu);

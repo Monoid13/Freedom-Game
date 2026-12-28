@@ -81,6 +81,13 @@ describe('timeline', () => {
     { type: 'playerHurt', amount: 1, hp: 2, by: 'husk' },
   ];
 
+  it('waits for the last crash when one deed shoves twice', () => {
+    const shove = (id: number, n: number): GameEvent => ({ type: 'shove', target: id, from: v(1, id), to: v(1 + n, id), result: 'collide' });
+    const move: GameEvent = { type: 'enemyMove', id: 9, from: v(3, 3), to: v(3, 4) };
+    const answer = (events: GameEvent[]) => schedule(events).find((c) => c.ev === move)!.at;
+    expect(answer([shove(1, 6), shove(2, 1), move])).toBe(answer([shove(1, 6), move]));
+  });
+
   it('never lasts longer than a turn is allowed to', () => {
     expect(endOf(schedule(crowd))).toBeLessThanOrEqual(TURN_MS);
     expect(schedule([])).toEqual([]);

@@ -22,11 +22,11 @@ export const tileAt = (s: GameState, v: Vec) => (v.x < 0 || v.y < 0 || v.x >= s.
 export const enemyAt = (s: GameState, v: Vec): Enemy | undefined => s.enemies.find((e) => same(e, v));
 
 const PROPER: ReadonlySet<string> = new Set(['sexton', 'drownedSun']);
-/** "the husk", "The Sexton". */
+/** "the husk", "the Sexton". */
 export const nameOf = (kind: EnemyKind | string): string => {
   if (kind === 'other') return 'the Gathering';
   const name = ENEMIES[kind as EnemyKind]?.name ?? kind;
-  if (PROPER.has(kind)) return name;
+  if (PROPER.has(kind)) return name.replace(/^The /, 'the ');
   return kind === 'saintA' || kind === 'saintB' ? `the ${name}` : `the ${name.toLowerCase()}`;
 };
 /** "a husk", "an eclipse". */
@@ -44,13 +44,21 @@ export function bearing(from: Vec, to: Vec): string {
   return parts.join(', ') || 'here';
 }
 
+/** Most pressing first: a raised blow, then whatever stands nearest. */
+const pressing = (s: GameState) => (a: Enemy, b: Enemy): number => Number(!!b.windup) - Number(!!a.windup) || distance(a, s.player) - distance(b, s.player) || a.id - b.id;
+
+/** More kinds than this are not read, only counted. The board marks every one of them. */
+const NAMED = 3;
 function group(state: GameState, ids: number[]): { names: string; count: number } {
   const kinds = new Map<string, number>();
-  for (const id of ids) {
-    const e = state.enemies.find((x) => x.id === id);
-    if (e) kinds.set(e.kind, (kinds.get(e.kind) ?? 0) + 1);
-  }
-  const names = [...kinds].map(([k, n]) => (n === 1 ? nameOf(k) : `${n} ${(ENEMIES[k as EnemyKind]?.name ?? k).toLowerCase()}s`));
+  for (const e of state.enemies.filter((x) => ids.includes(x.id)).sort(pressing(state))) kinds.set(e.kind, (kinds.get(e.kind) ?? 0) + 1);
+  // The Twins are one name, whichever stands nearer.
+  if (kinds.has('saintA') && kinds.has('saintB')) { kinds.set('twins', 2); kinds.delete('saintA'); kinds.delete('saintB'); }
+  const all = [...kinds];
+  const told = all.length > NAMED ? all.slice(0, NAMED - 1) : all;
+  const names = told.map(([k, n]) => (k === 'twins' ? 'the Twin Saints' : n === 1 ? nameOf(k) : `${n} ${(ENEMIES[k as EnemyKind]?.name ?? k).toLowerCase()}s`));
+  const rest = ids.length - told.reduce((n, [, m]) => n + m, 0);
+  if (rest > 0) names.push(`${rest} more`);
   const list = names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
   return { names: cap(list), count: ids.length };
 }
@@ -77,7 +85,9 @@ export const toolName = (s: GameState, slot: number): string => {
   return t ? (TOOLS[t.id]?.name ?? t.id).toLowerCase() : 'nothing';
 };
 
-export const STUCK = 'It does not budge, and the turn is spent.';
+/** With so much to say already, only changes are told. */
+const CROWDED = 3;
+export const STUCK = 'It does not budge. The turn is spent.';
 export function forecast(state: GameState, action: Action): Forecast {
   const preview = previewAction(state, action);
   const phrases: Phrase[] = [];
@@ -100,10 +110,11 @@ export function forecast(state: GameState, action: Action): Forecast {
   say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be freed', 'will be freed');
   say('held', preview.frozen.filter((id) => alive(id) && !now.frozen.includes(id)), 'will be frozen', 'will be frozen');
   if (preview.threatened.some((t) => same(t, landing(state, action, preview)))) {
-    phrases.push({ tone: 'bad', ids: [], text: 'A blow is then raised against your tile. It falls a turn later.' });
+    phrases.push({ tone: 'bad', ids: [], text: 'Then a blow is raised at you, to fall a turn later.' });
   }
   const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
-  say('free', still, 'is free to act', 'are free to act');
+  // What stays as it was gives way when there is much that changes: it is shown whenever nothing is pointed at.
+  if (phrases.length < CROWDED || action.type === 'wait') say('free', still, 'is free to act', 'are free to act');
   if (!phrases.length) say('held', preview.frozen.filter(alive), 'stays frozen', 'stay frozen');
   if (!phrases.length) phrases.push({ tone: 'calm', ids: [], text: 'Nothing stirs.' });
   return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal: false };
