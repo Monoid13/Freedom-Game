@@ -1649,6 +1649,17 @@ test('the operating system can ask for reduced motion, and then nothing moves by
     const moving = await t.page.evaluate(() => document.getAnimations().filter((a) => !a.effect.target.closest('.banner') && a.effect.getComputedTiming().activeDuration > 20).map((a) => a.effect.target.className));
     equal(moving, [], `${where}: moves by itself`);
     const shots = [];
+    await t.page.waitForFunction(() => window.__vesper.ready);
+    // The next turn can be played before the light of the last one has quite faded. That is the turn's doing and may end
+    // first. The scene counts at most a tenth of a second for a frame, however long it took, and so does this.
+    await t.page.evaluate(async () => {
+      let last = performance.now();
+      for (let faded = 0; faded < 1000;) {
+        const now = await new Promise((r) => requestAnimationFrame(r));
+        faded += Math.min(100, Math.max(0, now - last));
+        last = now;
+      }
+    });
     for (let i = 0; i < 2; i++) {
       await t.page.waitForFunction(() => window.__vesper.ready);
       await drawOnce(t.page);
