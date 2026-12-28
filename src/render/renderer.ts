@@ -752,7 +752,6 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           putSprite(g, f, f);
           if (l.kind === 'flare') {
             flame(it.x + 0.18, it.y - 0.05, 0.2, FLARE, 1, it.seed, it.y);
-            if (!scene.reducedMotion && Math.random() < 0.3) scene.fx.emit(it.x + 0.2, it.y - 0.1, FLARE_SPRAY);
           } else flame(it.x, it.y - 0.29, 0.1, pal.brazier, 1, it.seed, it.y);
         }
       }
@@ -763,7 +762,6 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   const TOOLC: RGB = [0.5, 0.95, 1.3];
   const MOON: RGB = [0.55, 0.75, 1.2];
   const FLARE: RGB = [1.4, 0.95, 0.65];
-  const FLARE_SPRAY = { count: 1, life: 0.5, size: 0.03, speed: 1.4, lift: 1.8, gravity: 5, color: [1.8, 1.2, 0.6] as const };
 
   /** What will be struck, by tile. A live blow outranks a held one, and two blows on one tile are one mark. */
   let threats = new Uint8Array(0);
@@ -991,6 +989,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     stage(s);
     gatherThreats(s);
     layOut(g, s);
+    g.sheet!.settle();
     const sh = scene.shake * shakeScale;
     setView(Math.sin(time * 71) * sh * 0.075, Math.sin(time * 83 + 1) * sh * 0.075);
 
