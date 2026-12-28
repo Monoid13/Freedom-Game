@@ -109,6 +109,17 @@ const VIEWPORTS = [
 let browser;
 let url;
 
+/**
+ * Lets one whole frame reach the driver, and none after it: it stays on the page, and the photograph does not wait for
+ * the next ones. A still scene is drawn only now and then, so this waits for a frame that was drawn, not for a frame.
+ */
+const drawOnce = (page) => page.evaluate(async () => {
+  window.__drawn = false;
+  window.__draw = true;
+  while (!window.__drawn) await new Promise((r) => requestAnimationFrame(r));
+  window.__draw = false;
+});
+
 /** What every page of a context gets before its own scripts run. */
 async function prepare(context, options) {
   // Drawing in software is slow, so tests about rules run with little detail. Screens are photographed in full.
@@ -117,9 +128,9 @@ async function prepare(context, options) {
   if (!options.drawn) await context.addInitScript(() => {
     window.__draw = false;
     const gl = WebGL2RenderingContext.prototype;
-    for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+    for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear']) {
       const real = gl[name];
-      gl[name] = function (...a) { if (window.__draw) { window.__drawn = true; real.apply(this, a); } };
+      gl[name] = function (...a) { if (window.__draw) { window.__drawn ||= name !== 'clear'; real.apply(this, a); } };
     }
   });
   if (options.init) await context.addInitScript(options.init);
@@ -166,18 +177,9 @@ async function visit(view, options = {}) {
     },
     async shot(name) {
       await page.waitForFunction(() => window.__vesper.ready);
-      if (!options.drawn) await page.evaluate(async () => {
-        window.__draw = true;
-        // A still scene is drawn only now and then: wait for frames that were drawn, not for frames.
-        for (let drawn = 0; drawn < 2;) {
-          window.__drawn = false;
-          await new Promise((r) => requestAnimationFrame(r));
-          if (window.__drawn) drawn++;
-        }
-      });
+      if (!options.drawn) await drawOnce(page);
       await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => !(a.effect?.target?.closest?.('.banner'))).map((a) => a.finished.catch(() => 0))));
       await page.screenshot({ path: join(shots, `${view.name}-${name}.png`) });
-      await page.evaluate(() => { window.__draw = false; });
       await t.fits(name);
     },
     /** Nothing scrolls the page, nothing is cut off, and everything meant for a finger is big enough for one. */
@@ -256,12 +258,8 @@ async function visit(view, options = {}) {
         return out;
       });
       const style = await page.addStyleTag({ content: '*, *::placeholder { color: transparent !important; transition: none !important; animation: none !important; } svg.icon, .banner { visibility: hidden !important; }' });
-      if (!options.drawn) await page.evaluate(async () => {
-        window.__draw = true;
-        for (let drawn = 0; drawn < 2;) { window.__drawn = false; await new Promise((r) => requestAnimationFrame(r)); if (window.__drawn) drawn++; }
-      });
+      if (!options.drawn) await drawOnce(page);
       const picture = (await page.screenshot({ scale: 'css' })).toString('base64');
-      await page.evaluate(() => { window.__draw = false; });
       await style.evaluate((e) => e.remove());
       const bad = await page.evaluate(async ([b64, list]) => {
         const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
@@ -1353,7 +1351,8 @@ for (const view of MONKEYS) {
       const HOME = { play: 'play', boon: 'boon', path: 'path', shrine: 'shrine' };
       for (let i = 0; i < EVENTS; i++) {
         await does[any(deck)]();
-        const now = await page.evaluate(() => ({ screen: window.__vesper.screen, state: window.__vesper.state, settled: window.__vesper.settled, layers: document.querySelectorAll('.layers > *').length, dead: !!document.querySelector('.failure') }));
+        // A state is an object of its own, so one that was checked before need not cross over again.
+        const now = await page.evaluate(() => { const { state } = window.__vesper; const fresh = state !== window.__checked; window.__checked = state; return { screen: window.__vesper.screen, phase: state?.phase, state: fresh ? state : null, settled: window.__vesper.settled, layers: document.querySelectorAll('.layers > *').length, dead: !!document.querySelector('.failure') }; });
         seen.add(now.screen);
         assert(!now.dead, 'the game gave up');
         const { state: s } = now;
@@ -1361,8 +1360,8 @@ for (const view of MONKEYS) {
           turns = Math.max(turns, s.stats.turns);
           assert(validState({ ...s, station: null, goal: null }), 'the state is valid');
           assert(s.player.hp >= 0 && s.player.hp <= s.player.maxHp && s.player.oil >= 0 && s.player.oil <= s.player.maxOil && s.player.ash >= 0, 'hearts, oil and ash are within bounds');
-          if (now.settled && now.screen in HOME) equal(now.screen, s.phase, 'the screen belongs to the phase');
         }
+        if (now.phase && now.settled && now.screen in HOME) equal(now.screen, now.phase, 'the screen belongs to the phase');
         assert(now.screen === 'play' ? now.layers === 0 : now.layers >= 1, `${now.screen} with ${now.layers} layers`);
       }
       // From wherever it is now, a player can get out and play.
@@ -1440,13 +1439,9 @@ test('damaged saves are explained, set aside and survived', 25, async () => {
 /** How much there is to see on the board or behind the title: the spread of brightness over the middle of the page. */
 async function picture(t) {
   await t.page.waitForFunction(() => window.__vesper.ready);
-  await t.page.evaluate(async () => {
-    window.__draw = true;
-    for (let drawn = 0; drawn < 2;) { window.__drawn = false; await new Promise((r) => requestAnimationFrame(r)); if (window.__drawn) drawn++; }
-  });
+  await drawOnce(t.page);
   const shot = (await t.page.screenshot({ scale: 'css' })).toString('base64');
   return t.page.evaluate(async (b64) => {
-    window.__draw = false;
     const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
     const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
     c.drawImage(img, 0, 0);
