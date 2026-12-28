@@ -146,14 +146,14 @@ async function prepare(context, options) {
   });
   if (options.init) await context.addInitScript(options.init);
   // Whoever has never played (`fresh`) is offered the lessons and has no lantern to choose. Everyone else has been down once.
-  if (!options.detail) await context.addInitScript((fresh) => {
+  await context.addInitScript(({ fresh, detail }) => {
     try {
       const profile = JSON.parse(localStorage['vesperstone.profile'] ?? '{"version":2}');
-      if (profile.settings) return;
-      const been = fresh ? {} : { tutorialAsked: true, totals: { runs: 1, ...profile.totals } };
-      localStorage['vesperstone.profile'] = JSON.stringify({ ...profile, ...been, settings: { quality: 'low', motion: 'reduced' } });
+      if (!fresh && !profile.totals) Object.assign(profile, { tutorialAsked: true, totals: { runs: 1 } });
+      if (!detail) profile.settings ??= { quality: 'low', motion: 'reduced' };
+      localStorage['vesperstone.profile'] = JSON.stringify(profile);
     } catch { /* storage is blocked or damaged on purpose */ }
-  }, !!options.fresh);
+  }, { fresh: !!options.fresh, detail: !!options.detail });
 }
 
 async function visit(view, options = {}) {
@@ -344,9 +344,10 @@ const WASD = ['w', 'd', 's', 'a'];
 async function descend(t, seed) {
   await t.click(/^Descend/);
   if ((await t.screen()) === 'offer') await t.click('Skip them');
-  await t.on('lantern');
-  if (seed) await t.page.fill('#seed', seed);
-  await t.click('Descend');
+  if ((await t.screen()) === 'lantern') {
+    if (seed) await t.page.fill('#seed', seed);
+    await t.click('Descend');
+  } else assert(!seed, 'the very first descent begins at once, and has no seed to choose');
   await t.on('play');
 }
 
@@ -432,7 +433,7 @@ const DESK = VIEWPORTS[2];
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
 
 test('lessons: offered once, playable to the end with the keyboard', 45, async () => {
-  const t = await visit(SMALL);
+  const t = await visit(SMALL, { fresh: true });
   await t.press('Enter');
   await t.on('offer');
   await t.press('Enter');
@@ -449,6 +450,14 @@ test('lessons: offered once, playable to the end with the keyboard', 45, async (
   await t.on('title');
   assert(await t.page.getByText('The lessons are done').isVisible(), 'a word on finishing');
   await t.press('Enter');
+  await t.on('play');
+  equal((await t.state()).floor.index, 1, 'the first descent begins at once');
+  await t.press('Escape');
+  await t.click('Abandon this descent');
+  await t.click('Abandon');
+  await t.on('summary');
+  await t.click('Title');
+  await t.click(/^Descend/);
   await t.on('lantern');
   await t.done();
 });
@@ -483,7 +492,7 @@ async function walkTo(act, t) {
  */
 for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }, VIEWPORTS[4]]) {
   test(`lessons at ${view.name}: a newcomer who only follows the words on the screen gets through, unhurt`, 35, async () => {
-    const t = await visit(view);
+    const t = await visit(view, { fresh: true });
     const { page } = t;
     await t.click(/^Descend/);
     await t.on('offer');
@@ -729,9 +738,6 @@ test('gamepad: menus and turns', 8, async () => {
     await set(true);
     await set(false);
   };
-  await push(0);
-  await t.on('offer');
-  await push(15);
   await push(0);
   await t.on('lantern');
   await push(1);
@@ -1745,13 +1751,13 @@ test('damaged saves are explained, set aside and survived', 25, async () => {
   assert(await t.page.getByRole('status').isVisible(), 'the player is told');
   await t.shot('damaged');
   equal(await t.page.evaluate(() => localStorage['vesperstone.profile.unreadable']), '\u0000garbage', 'the old text is kept');
-  await descend(t, 'e2e damaged');
+  await descend(t);
   await edit(t, 's.player.x = 900;');
   await reload(t);
   assert((await t.page.getByRole('button', { name: /^Continue/ }).count()) === 0, 'an impossible run is not offered');
   await t.done();
   const blocked = await visit(DESK, { init: () => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } }); } });
-  await descend(blocked, 'e2e blocked');
+  await descend(blocked);
   await blocked.expectAction({ type: 'shutter' }, () => blocked.press('f'));
   await blocked.done();
 });
@@ -2368,9 +2374,6 @@ test('release: one file plays from disk, and in a sandbox without storage', 14, 
       await frame.getByRole('button', { name: /^Descend/ }).click();
       await on('offer');
       await frame.getByRole('button', { name: 'Skip them' }).click();
-      await on('lantern');
-      await page.keyboard.press('Enter');
-      await frame.getByRole('button', { name: 'Descend' }).click();
       await on('play');
       const want = step(await state(), { type: 'shutter' }).state;
       await page.keyboard.press('f');
