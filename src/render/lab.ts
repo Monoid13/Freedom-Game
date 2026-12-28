@@ -132,7 +132,7 @@ if (page === 'atlas') {
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'width:100vw;height:100vh';
   document.body.append(canvas);
-  const r = createRenderer(canvas, { quality: q.get('low') ? 'low' : 'high', reducedMotion: !!q.get('still') });
+  const r = createRenderer(canvas, { flat: !!q.get('flat'), quality: q.get('low') ? 'low' : 'high', reducedMotion: !!q.get('still') });
   if (q.get('hc')) r.setOptions({ highContrast: true });
   const size = (): void => r.resize(innerWidth, innerHeight, devicePixelRatio, { top: num('it', 0), right: 0, bottom: num('ib', 0), left: 0 });
   size();

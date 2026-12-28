@@ -191,7 +191,7 @@ export function coverage(source: HTMLCanvasElement, cols: number, rows: number):
   return { some, all };
 }
 
-export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number }
+export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer; depth?: WebGLRenderbuffer; w: number; h: number }
 
 export interface TargetFormat { internal: number; format: number; type: number; hdr: boolean }
 
@@ -202,7 +202,7 @@ export function pickHdr(gl: GL): TargetFormat {
     : { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, hdr: false };
 }
 
-export function target(gl: GL, w: number, h: number, f: TargetFormat, filter: number = gl.LINEAR): Target {
+export function target(gl: GL, w: number, h: number, f: TargetFormat, filter: number = gl.LINEAR, withDepth = false): Target {
   const tex = texture(gl, filter);
   const tw = Math.max(1, Math.floor(w));
   const th = Math.max(1, Math.floor(h));
@@ -210,15 +210,23 @@ export function target(gl: GL, w: number, h: number, f: TargetFormat, filter: nu
   const fbo = gl.createFramebuffer()!;
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  const depth = withDepth ? gl.createRenderbuffer()! : undefined;
+  if (depth) {
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, tw, th);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+  }
   // Some targets are bound for reading before anything has been drawn into them.
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  return { tex, fbo, w: tw, h: th };
+  return { tex, fbo, depth, w: tw, h: th };
 }
 
 export function freeTarget(gl: GL, t: Target | null): void {
   if (!t) return;
+  if (t.depth) gl.deleteRenderbuffer(t.depth);
   gl.deleteTexture(t.tex);
   gl.deleteFramebuffer(t.fbo);
 }
