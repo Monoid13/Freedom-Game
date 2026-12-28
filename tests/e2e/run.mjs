@@ -743,33 +743,97 @@ for (const view of VIEWPORTS.slice(0, 3)) test(`a fatal move needs a second pres
   await t.done();
 });
 
-test('a keeper that falls in the dark: the shade is told after the death, even if the player acts', 8, async () => {
+test('stations: a step is offered only after a while, leads back to the way, and is marked as help', 20, async () => {
+  const t = await visit(SMALL);
+  const { page } = t;
+  const start = newStation(0).state;
+  const { id, par, solution } = STATIONS[0];
+  await t.click('Stations');
+  await t.on('stations');
+  await page.getByRole('button', { name: /^1\. / }).click();
+  await t.on('play');
+  const help = page.locator('.act.help');
+  assert(!(await help.isVisible()), 'nobody is helped who has not asked for time');
+  await t.press('h');
+  equal(await t.state(), start, 'nor by the key');
+  // The first right step, then a good deal of going astray.
+  const right = step(start, solution[0]).state;
+  await t.expectAction(solution[0], () => pressAction(t, solution[0], 0));
+  let strayed = 0;
+  for (; strayed < Math.max(15, 3 * par) + 2 && !(await help.isVisible()); strayed++) {
+    const s = await t.state();
+    const a = [{ type: 'shutter' }, { type: 'wait' }].find((x) => step(s, x).state.phase === 'play');
+    if (!a) { await t.press('z'); continue; }
+    await t.expectAction(a, () => t.press(a.type === 'wait' ? 'Space' : 'f'));
+  }
+  assert(await help.isVisible(), 'after a while it is offered');
+  await t.shot('station-help');
+  await help.click();
+  await t.settled();
+  equal(await t.state(), right, 'everything that led astray is taken back, and nothing else');
+  assert(/^Next: /.test(await page.locator('.fc-title').innerText()), 'the step is shown before it is done');
+  for (const a of solution.slice(1)) {
+    const want = step(await t.state(), a).state;
+    await help.click();
+    if (want.phase === 'won') break;
+    await page.waitForFunction((n) => window.__vesper.settled && window.__vesper.state.stats.turns === n, want.stats.turns);
+    equal(await t.state(), want, 'the second press does what was shown');
+    await help.click();
+  }
+  await t.on('solved');
+  assert(/with help/.test(await page.locator('.solved .lead').innerText()), 'it says so');
+  equal(await page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); return [Object.keys(p.stations), p.helped]; }), [[id], [id]], 'and keeps it so');
+  await t.done();
+});
+
+test('the inscriptions are true: what the keepers leave can be taken, and the last one can be sat with or burnt', 30, async () => {
   const t = await visit(SMALL);
   await t.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); p.settings.motion = 'full'; localStorage['vesperstone.profile'] = JSON.stringify(p); });
   await reload(t);
   await descend(t, 'e2e shade');
-  await edit(t, "s.phase = 'boon'; s.floor.index = 3; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }]; s.player.relics = [];");
-  await reload(t);
-  await resume(t, 'boon');
-  await t.press('Enter');
-  await t.page.waitForFunction(() => window.__vesper.state.floor.index === 4);
-  await t.on('play');
-  await edit(t, `const p = s.player, D = [[0,-1],[1,0],[0,1],[-1,0]];
-    const spot = D.map(([x, y]) => ({ x: p.x + x, y: p.y + y })).find((v) => s.floor.tiles[v.y * s.floor.width + v.x] === 'floor');
-    const boss = s.enemies.find((e) => e.kind === 'sexton'); boss.x = spot.x; boss.y = spot.y; boss.hp = 1; s.enemies = [boss]; p.shutterOpen = false;`);
-  await reload(t);
-  await resume(t);
-  const s = await t.state();
-  const boss = s.enemies[0];
-  const dir = [[0, -1], [1, 0], [0, 1], [-1, 0]].findIndex(([x, y]) => s.player.x + x === boss.x && s.player.y + y === boss.y);
-  equal(step(s, { type: 'move', dir }).state.shades, 1, 'the simulation gives a shade for this');
-  const shown = () => t.page.locator('.banner', { hasText: 'A shade follows you' }).isVisible();
-  await t.press(DIR_KEYS[dir]);
-  await t.page.waitForFunction(() => window.__vesper.state.shades === 1);
-  assert(!(await shown()), 'the death is not covered');
-  await t.settled();
-  await t.press('Space');
-  await t.page.locator('.banner', { hasText: 'A shade follows you' }).waitFor();
+  const banner = (text) => t.page.locator('.banner', { hasText: text });
+  const act = async (action, key) => { const want = step(await t.state(), action); assert(want.ok, 'the action is allowed'); await t.press(key); await t.page.waitForFunction((n) => window.__vesper.state?.stats.turns === n || !window.__vesper.state, want.state.stats.turns); return want.state; };
+  for (const [index, shades] of [[4, 1], [8, 2], [12, 3]]) {
+    await edit(t, `s.phase = 'boon'; s.floor.index = ${index - 1}; s.floor.boss = false; s.offers = [{ id: 'moonlit', type: 'omen', cost: 0 }]; s.player.relics = []; s.player.hp = s.player.maxHp;`);
+    await reload(t);
+    await resume(t, 'boon');
+    await t.press('Enter');
+    await t.page.waitForFunction((n) => window.__vesper.state.floor.index === n, index);
+    await t.on('play');
+    // The keeper stands beside the player at its last breath, and the lamp is shut, as the chalk on the stair says.
+    await edit(t, `const p = s.player, D = [[0,-1],[1,0],[0,1],[-1,0]];
+      const spot = D.map(([x, y]) => ({ x: p.x + x, y: p.y + y })).find((v) => s.floor.tiles[v.y * s.floor.width + v.x] === 'floor');
+      const boss = s.enemies.find((e) => ['sexton', 'saintB', 'drownedSun'].includes(e.kind)); boss.x = spot.x; boss.y = spot.y; boss.hp = 1; boss.windup = null; s.enemies = [boss]; s.floor.lights = []; s.floor.graves = []; p.shutterOpen = false;`);
+    await reload(t);
+    await resume(t);
+    const s = await t.state();
+    const boss = s.enemies[0];
+    const dir = [[0, -1], [1, 0], [0, 1], [-1, 0]].findIndex(([x, y]) => s.player.x + x === boss.x && s.player.y + y === boss.y);
+    const fallen = await act({ type: 'move', dir }, DIR_KEYS[dir]);
+    assert(fallen.floor.marks.some((m) => m.kind === 'shade' && m.x === boss.x && m.y === boss.y), `floor ${index}: something is left where the keeper fell`);
+    equal(await t.state(), fallen, 'as the simulation says');
+    if (index === 12) {
+      equal(fallen.phase, 'play', 'the descent is not over');
+      assert(!(await banner('The fires go out').isVisible()), 'the death is not covered');
+      await banner('The fires go out').waitFor();
+      await t.shot('last-shade');
+      // The other choice, tried first and taken back: light burns it, and that is the dawn.
+      const kept = await t.page.evaluate(() => localStorage['vesperstone.run']);
+      equal(step(step(fallen, { type: 'wait' }).state, { type: 'shutter' }).state.ending, 'dawn', 'light on it ends in dawn');
+      await t.page.evaluate((run) => { localStorage['vesperstone.run'] = run; }, kept);
+    }
+    await t.settled();
+    await act({ type: 'move', dir }, DIR_KEYS[dir]);
+    await t.settled();
+    const { log } = await t.page.evaluate(() => ({ log: document.querySelector('.log').textContent }));
+    if (index < 12) assert(/left something lying/.test(log), `the log told of it: ${log}`);
+    const taken = await act({ type: 'wait' }, 'Space');
+    equal(taken.shades, shades, `floor ${index}: it gets up`);
+    if (index < 12) await banner('A shade follows you').waitFor();
+    else equal(taken.ending, 'dusk', 'and that is the evening');
+  }
+  await t.on('summary');
+  assert(await t.page.getByRole('heading', { name: 'Evening' }).isVisible(), 'the other ending is told');
   await t.done();
 });
 
