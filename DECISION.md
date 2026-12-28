@@ -147,3 +147,9 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-28 | Worker B | Finding on scene.ts:529, "any sinking creature is drawn as buried": only the Sexton ever sinks (`src/core/engine.ts:151`) | Does not apply; a sink to a neighbouring grave was shown as a walk and is fixed instead | The picture already matches the only rule that uses it |
 | 2026-12-28 | Worker B | The review counted 11 and showed 10; reading the diff again found three more faults | Fixed and tested: sprites from empty mip levels, light sent to a dead Saint, a forecast missing after a reset | The missing one cannot be named, so the whole change was read again |
 | 2026-12-28 | Lead | A random-input run left the page once, and an offline test failed once in CI | Both were treated as faults, not as flaky tests | Both were real: 47 of 240 swipes left the game, and early offline play had no copy |
+
+## Fix — Worker A: the first lesson
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Worker A | Found by Worker C playing as a newcomer: the shortest way through lesson 1 took 39 actions, mostly turning in place to wear down an 8-heart Bellringer, which no text taught; following the text led to a blow with no way out | A husk instead of the Bellringer, and the brazier straight up the alcove with the stair beside it. The shortest way is now 9 actions, all of them steps, and it is the way the text describes | Earlier tests proved only that the lesson could be solved and not skipped. They now also bound the length of all four lessons (9, 15, 11 and 10 actions) and play the text of each one literally to its end |
