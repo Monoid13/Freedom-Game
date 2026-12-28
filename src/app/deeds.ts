@@ -3,7 +3,7 @@
  * hours. The second kind asks for a way of playing one would not think of, and pays with a letter to read.
  * Every deed says plainly how it is done and how far along the player is.
  */
-import { STATIONS } from '../core/index';
+import { LANTERNS, STATIONS, VIGILS } from '../core/index';
 import type { GameEvent, GameState, LanternId } from '../core/index';
 import { stationId } from './stations';
 import { LETTERS } from '../ui/story';
@@ -64,6 +64,22 @@ export function toTry(p: Profile, pick: number): Deed | null {
   const share = (d: Deed): number => { const [n, of] = d.progress(p); return n / of; };
   const near = open.filter((d) => share(d) > 0.5).sort((a, b) => share(b) - share(a))[0];
   return near ?? (open.length ? open[pick % Math.min(3, open.length)]! : null);
+}
+
+/** What is still ahead, in one line. After an ending another kind of goal each time; and there is always one. */
+export function nextGoal(p: Profile): string {
+  const deed = toTry(p, p.totals.runs)?.how;
+  if (p.vigilWon < 0) return deed ?? 'Reach floor 12.';
+  const lantern = LANTERN_IDS.find((id) => !p.winsByLantern[id]);
+  const station = STATIONS.findIndex((_, i) => !p.stations[stationId(i)]);
+  const open = [
+    isDone(DEEDS.find((d) => d.id === 'dusk')!, p) ? null : 'The other ending. The carvings in your codex say how.',
+    p.vigilWon < MAX_VIGIL ? `Vigil ${topVigil(p)}, ${VIGILS[topVigil(p)]!.name}.` : null,
+    lantern ? `An ending with the ${LANTERNS[lantern].name}.` : null,
+    station >= 0 ? `Station ${station + 1}, ${STATIONS[station]!.title}.` : null,
+    deed,
+  ].filter((x) => !!x);
+  return open.length ? open[p.totals.runs % open.length]! : 'Everything is done. Today\u2019s descent is new.';
 }
 
 /** What has happened on the present floor, as far as deeds care. */

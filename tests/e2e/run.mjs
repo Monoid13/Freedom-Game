@@ -145,13 +145,15 @@ async function prepare(context, options) {
     }
   });
   if (options.init) await context.addInitScript(options.init);
-  if (!options.detail) await context.addInitScript(() => {
+  // Whoever has never played (`fresh`) is offered the lessons and has no lantern to choose. Everyone else has been down once.
+  if (!options.detail) await context.addInitScript((fresh) => {
     try {
       const profile = JSON.parse(localStorage['vesperstone.profile'] ?? '{"version":2}');
       if (profile.settings) return;
-      localStorage['vesperstone.profile'] = JSON.stringify({ ...profile, settings: { quality: 'low', motion: 'reduced' } });
+      const been = fresh ? {} : { tutorialAsked: true, totals: { runs: 1, ...profile.totals } };
+      localStorage['vesperstone.profile'] = JSON.stringify({ ...profile, ...been, settings: { quality: 'low', motion: 'reduced' } });
     } catch { /* storage is blocked or damaged on purpose */ }
-  });
+  }, !!options.fresh);
 }
 
 async function visit(view, options = {}) {

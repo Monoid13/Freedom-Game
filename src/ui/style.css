@@ -145,7 +145,7 @@ textarea { font-size: 0.85rem; margin-top: 0.6rem; resize: none; }
 .status-line { display: flex; justify-content: center; gap: 1.4rem; margin: 0.5rem 0 1rem; color: var(--dim); }
 .status-line span { display: inline-flex; gap: 0.35rem; align-items: center; }
 .offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0.8rem; }
-.shrine .sheet-body > .row { position: sticky; bottom: -4px; z-index: 1; margin-top: 0.6rem; padding: 0.7rem 0 0.3rem; background: linear-gradient(transparent, var(--sheet) 0.6rem); }
+:is(.shrine, .boon) .sheet-body > .row { position: sticky; bottom: -4px; z-index: 1; margin-top: 0.6rem; padding: 0.7rem 0 0.3rem; background: linear-gradient(transparent, var(--sheet) 0.6rem); }
 .offers.n2 { max-width: 38rem; margin: 0 auto; }
 [data-layout='wide'] .offers.n5, [data-layout='short'] .offers.n5 { grid-template-columns: repeat(5, 1fr); }
 .offer-card { border-color: var(--line); }
@@ -455,6 +455,25 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 24px; background: v
 [data-layout='tall'] .choice .offer-card em { padding-top: 0.1rem; }
 [data-layout='tall'] .offers { gap: 0.5rem; grid-template-columns: minmax(0, 1fr); }
 [data-layout='tall'] .status-line { margin: 0.2rem 0 0.6rem; }
+/* a boon is a choice between cards, so all of them are seen at once: the kind stands beside the name, and the flavour waits in the codex */
+[data-layout='tall'] .choice.boon .sheet { padding: 0.7rem 0.8rem; }
+[data-layout='tall'] .choice.boon :is(.sheet > .rule, em) { display: none; }
+[data-layout='tall'] .choice.boon .lead { font-size: 1rem; }
+[data-layout='tall'] .choice.boon .status-line { margin: 0.1rem 0 0.4rem; }
+[data-layout='tall'] .choice.boon .offers { gap: 0.4rem; }
+[data-layout='tall'] .choice.boon .offer-card { grid-template-columns: 1.7rem auto minmax(0, 1fr); padding: 0.4rem 0.6rem; column-gap: 0.6rem; align-items: baseline; }
+[data-layout='tall'] .choice.boon .offer-card > .icon { grid-row: 1 / span 3; width: 1.7rem; height: 1.7rem; align-self: center; }
+[data-layout='tall'] .choice.boon .offer-card strong { grid-area: 1 / 2; font-size: 1.08rem; }
+[data-layout='tall'] .choice.boon .offer-card .kicker { grid-area: 1 / 3; justify-self: end; text-align: right; }
+[data-layout='tall'] .choice.boon .offer-card .text { grid-area: 2 / 2 / auto / -1; font-size: 0.92rem; line-height: 1.28; }
+[data-layout='tall'] .choice.boon .offer-card :is(.cost, .no) { grid-area: 3 / 2 / auto / -1; margin: 0; padding: 0; }
+[data-layout='tall'] .choice.boon .row { margin-top: 0.2rem; }
+[data-layout='short'] .choice.boon .offers.n6 { grid-template-columns: repeat(3, 1fr); gap: 0.35rem; }
+[data-layout='short'] .choice.boon .n6 .offer-card { padding: 0.3rem 0.4rem; gap: 0; font-size: 0.92rem; }
+[data-layout='short'] .choice.boon .n6 :is(.icon.big, em) { display: none; }
+[data-layout='short'] .choice.boon .n6 .offer-card:not(.cursed) .kicker { display: none; }
+[data-layout='short'] .choice.boon .n6 .text { line-height: 1.25; }
+[data-layout='short'] .choice.boon .row { margin-top: 0.2rem; }
 [data-layout='tall'] .choice .carving { margin-top: 0.9rem; padding-top: 0.6rem; }
 [data-layout='short'] .sheet { padding: 0.7rem 1.2rem; }
 [data-layout='short'] .sheet-head h1 { font-size: 1.35rem; }
