@@ -15,6 +15,8 @@ export interface Settings {
   master: number; music: number; sfx: number;
   motion: 'system' | 'reduced' | 'full';
   contrast: boolean;
+  /** Keep the board directly overhead, with square tiles. */
+  flat: boolean;
   /** auto starts high and steps down once if the device cannot keep up. */
   quality: 'auto' | 'high' | 'low';
   textScale: number;
@@ -90,7 +92,7 @@ export interface Profile {
 
 export const defaultSettings = (): Settings => ({
   master: 0.8, music: 0.6, sfx: 0.8, motion: 'system', contrast: false, quality: 'auto', textScale: 1,
-  previewFirst: false, confirmLast: true, pad: 'auto', hints: true, keys: {},
+  previewFirst: false, confirmLast: true, pad: 'auto', hints: true, keys: {}, flat: false,
 });
 
 export const defaultProfile = (): Profile => ({
@@ -116,6 +118,7 @@ function readSettings(v: unknown): Settings {
     pad: oneOf(v.pad, ['auto', 'show', 'hide'] as const, d.pad),
     hints: bool(v.hints, d.hints),
     keys: readKeys(v.keys),
+    flat: bool(v.flat, d.flat),
   };
 }
 
