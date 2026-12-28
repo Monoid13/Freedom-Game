@@ -3,7 +3,7 @@ import { creatureStates, legalActions, newRun, step, threatenedTiles, TUTORIAL, 
 import { makeTutorialFloor } from '../../src/core/tutorial';
 import { stream } from '../../src/core/rng';
 import { Compass, lookahead } from '../../tools/bots';
-import { explore } from '../../tools/solve';
+import { explore, type Graph } from '../../tools/solve';
 
 function lesson(index: number): GameState {
   const s = newRun({ seed: 't', lantern: 'hooded', tutorial: true }).state;
@@ -11,6 +11,9 @@ function lesson(index: number): GameState {
   const made = makeTutorialFloor(index, 1);
   return { ...s, floor: made.floor, enemies: made.enemies, nextId: made.nextId, player: { ...s.player, x: made.start.x, y: made.start.y } };
 }
+/** Every state of a lesson, searched once and used by several tests. */
+const whole = new Map<number, Graph>();
+const explored = (index: number): Graph => { const g = whole.get(index) ?? explore(lesson(index)); whole.set(index, g); return g; };
 const died = (r: StepResult, cause: string): boolean => r.events.some((e) => e.type === 'enemyDeath' && e.cause === cause);
 /** Was anything held during the creatures' half of this turn? */
 const holds = (s: GameState, r: StepResult): boolean => s.enemies.some((e) => creatureStates(s)[e.id]!.held && r.state.enemies.some((o) => o.id === e.id));
@@ -85,7 +88,7 @@ describe('tutorial', () => {
   test('has text for every floor', () => { expect(TUTORIAL).toHaveLength(5); });
   for (const index of [1, 2, 3, 4]) {
     test(`floor ${index} can be solved, never traps you, and cannot be passed without its lesson`, () => {
-      const start = lesson(index), all = explore(start);
+      const start = lesson(index), all = explored(index);
       expect(all.solutionLength).not.toBeNull();
       expect(all.stuck).toHaveLength(0);
       const denied = explore(start, without[index]);
@@ -94,7 +97,7 @@ describe('tutorial', () => {
   }
   for (const index of [1, 2, 3, 4]) {
     test(`floor ${index} is short, and doing what its text says passes it`, () => {
-      expect(explore(lesson(index)).solutionLength).toBeLessThanOrEqual(most[index]!);
+      expect(explored(index).solutionLength).toBeLessThanOrEqual(most[index]!);
       const pupil = new Pupil(index);
       literal[index]!(pupil);
       expect(pupil.done).toBe(true);
@@ -104,7 +107,7 @@ describe('tutorial', () => {
   test('in the first lesson a wrong step is forgiven or announced one turn ahead', () => {
     // From every state on the way, any first mistake: a blow never lands that was not shown before it.
     let s = lesson(1);
-    for (const a of explore(s).solution) {
+    for (const a of explored(1).solution) {
       for (const wrong of legalActions(s)) {
         for (let r = step(s, wrong), i = 0; i < 12; i++) {
           const before = r.state;
@@ -122,7 +125,7 @@ describe('tutorial', () => {
     let s = newRun({ seed: 't', lantern: 'hooded', tutorial: true }).state;
     for (const index of [1, 2, 3, 4]) {
       expect(s.floor.index).toBe(index);
-      for (const a of explore(s).solution) s = step(s, a).state;
+      for (const a of explored(index).solution) s = step(s, a).state;
     }
     expect(s.floor.index).toBe(5);
     const compass = new Compass(), r = stream('t', 'bot');
