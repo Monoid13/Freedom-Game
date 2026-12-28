@@ -4,7 +4,7 @@ import { ENEMIES, previewAction, step, TOOLS, toolTargets } from '../core/index'
 import type { Action, Dir, GameEvent, GameState, Vec } from '../core/index';
 import type { Hud } from '../ui/hud';
 import { BOSS_LINES, LAST_SHADE, SHADE, STRATA } from '../ui/story';
-import { logTurn, tally } from './deeds';
+import { logTurn, tally, withTurn } from './deeds';
 import { nextHint } from './hints';
 import type { Intent } from './input';
 import { actionFor, aroundYou, describe, ifYouWait, meaning, moveAim, toolAction, towards, WAIT, type Aim } from './point';
@@ -185,7 +185,7 @@ export class Play {
     this.armed = null;
     this.aim = null;
     const floorLog = logTurn(run.floorLog, events, state);
-    session.profile = tally(session.profile, before, events, state, floorLog);
+    session.profile = tally(session.profile, before, events, state, withTurn(run.floorLog, events, state));
     const newFloor = events.some((e) => e.type === 'floorEnter');
     const again = newFloor && state.floor.index === before.floor.index;
     const lines = narrate(before, events, state);

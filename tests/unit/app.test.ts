@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, tally, topVigil, toTry } from '../../src/app/deeds';
+import { DEEDS, deedFor, isDone, lockedIds, logTurn, newFloorLog, news, tally, topVigil, toTry, withTurn } from '../../src/app/deeds';
 import { cleanSeed, dailyLantern, hash, randomSeed, score, shareText, utcDay } from '../../src/app/daily';
 import { CURSED_HINT, HINTS, nextHint } from '../../src/app/hints';
 import { isOver, join, pack, unpack } from '../../src/app/carry';
@@ -15,13 +15,16 @@ import { actionFor, aroundYou, meaning } from '../../src/app/point';
 import { bellHurried, forecast, narrate, readEnemy, readTile, same, woundLine } from '../../src/app/telling';
 import { Session } from '../../src/app/session';
 import { interrupted, pathTiles, route, safeStep } from '../../src/app/walk';
-import { ENEMIES, legalActions, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type Action, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
+import { creatureStates, ENEMIES, FLOOR_RULES, legalActions, MEND_HEARTS, newRun, newStation, OMENS, previewAction, RELICS, STATIONS, step, TOOLS, type Action, type EnemyKind, type GameEvent, type GameState } from '../../src/core/index';
+import { floorRule } from '../../src/app/rule';
+import { offerText } from '../../src/ui/views';
 import { hasIcon } from '../../src/ui/icons';
 import '../../src/ui/icons-things';
 import { stationId, wayOut } from '../../src/app/stations';
 import { explore } from '../../tools/solve';
 import { playRun } from '../../tools/bots';
 import oldSaves from './fixtures/old-saves.json';
+import laterSaves from './fixtures/old-saves-2.json';
 import { E, scene, S, wait, W } from './core-scene';
 import { counsel, deathLine, INSCRIPTIONS, nextInscription, RULES } from '../../src/ui/story';
 
@@ -294,7 +297,8 @@ describe('telling', () => {
     expect(hurt).toBeGreaterThan(13);
     expect(checked).toBeGreaterThan(400);
   });
-  test.each(['p2', 'p3', 'p5', 'p6', 'p7', 'p8'])('pointing at any tile names what a click there really does, in run %s', (seed) => {
+  // These descents are short: each was chosen because everything that can be pointed at comes up in it.
+  test.each(['p2', 'p4', 'p6', 'p11', 'p14', 'p15', 'p19', 'p20', 'p21', 'p23'])('pointing at any tile names what a click there really does, in run %s', (seed) => {
     const kinds = new Set<string>();
     const { claim, faults } = claims();
     for (const s of states(seed, 120)) {
@@ -764,18 +768,30 @@ describe('progress carried as a text', () => {
   });
 });
 
-/** Written by the page of round 6, before the rules of round 3 of the simulation: see the names for where each was left. */
+/**
+ * Written by the page of round 6, before the rules of round 3 of the simulation, and by the page of round 7, before
+ * those of its round 4. The names say where each was left. Of the vigils of round 3 the first two are what they were.
+ */
+type OldSave = { rules?: number; state: GameState };
+const before: [string, OldSave, number][] = [
+  ...Object.entries(oldSaves).map(([name, old]): [string, OldSave, number] => [`first rules, ${name}`, old as unknown as OldSave, 0]),
+  ...Object.entries(laterSaves).map(([name, old]): [string, OldSave, number] => [`second rules, ${name}`, old as unknown as OldSave, old.state.vigil > 2 ? 0 : old.state.vigil]),
+];
 describe('a descent begun under the rules of before', () => {
-  for (const [name, old] of Object.entries(oldSaves)) test(`${name}: goes on, and the player is told`, () => {
+  test('the second rules are really in the second set', () => {
+    expect(Object.values(laterSaves).every((x) => x.rules === 2)).toBe(true);
+    expect(RUN_RULES).toBe(3);
+  });
+  for (const [name, old, kept] of before) test(`${name}: goes on, and the player is told`, () => {
     const store = memoryStore();
     store.set(RUN_KEY, JSON.stringify(old));
     const session = new Session(store);
     const { vigil } = old.state;
-    expect(session.notice).toBe(`The rules have changed since you left your descent. It goes on under the new ones${vigil ? `, but free of its vigil. An ending still counts for vigil ${vigil}` : ''}.`);
+    expect(session.notice).toBe(`The rules have changed since you left your descent. It goes on under the new ones${vigil !== kept ? `, but free of its vigil. An ending still counts for vigil ${vigil}` : ''}.`);
     const { state, trail } = session.run!;
-    const offers = old.state.phase === 'boon' ? old.state.offers.map((o) => ({ ...o, cost: 0 })) : old.state.offers;
+    const offers = old.state.phase === 'boon' && !old.rules ? old.state.offers.map((o) => ({ ...o, cost: 0 })) : old.state.offers;
     expect({ ...state, vigil }, 'nothing else is touched').toEqual({ ...old.state, offers });
-    expect(state.vigil).toBe(0);
+    expect(state.vigil).toBe(kept);
     expect(trail, 'its last turns cannot be played again').toBeNull();
     // Played on in many ways, every preview is the outcome and every state can be saved.
     for (const pace of [3, 5, 7, 11]) {
@@ -819,6 +835,72 @@ describe('a descent begun under the rules of before', () => {
     expect(session.run).toBeNull();
     expect(session.notice).toMatch(/could not be read and has been set aside/);
     expect(store.get(`${RUN_KEY}.unreadable`)).not.toBeNull();
+  });
+});
+
+describe('rules that came with round 4 of the simulation', () => {
+  test('ash mends beside the boon, for the price that is shown', () => {
+    const s = start('mend');
+    const hurt: GameState = { ...s, phase: 'boon', player: { ...s.player, hp: 2, ash: 45 }, offers: [{ id: 'pike', type: 'relic', cost: 0 }, { id: 'mend', type: 'heal', cost: 15 }] };
+    const words = offerText(hurt.offers[1]!, hurt);
+    expect(words.text).toContain(`${MEND_HEARTS} heart`);
+    const once = step(hurt, { type: 'choose', index: 1 }).state;
+    expect([once.phase, once.player.hp - 2, once.player.ash]).toEqual(['boon', MEND_HEARTS, 30]);
+    const again = once.offers.find((o) => o.id === 'mend')!;
+    expect(again.cost).toBeGreaterThan(15);
+    expect(offerText({ ...again, id: 'heal' }, once).text, 'the free one is another').not.toBe(words.text);
+    // The boon itself is still to be had, and a descent left in between is taken up as it was.
+    const store = memoryStore();
+    saveRun(store, { version: RUN_VERSION, rules: RUN_RULES, vow: null, kind: 'normal', day: null, state: once, floorLog: newFloorLog(once), inscriptions: [], met: [], deepest: null, log: [], trail: null });
+    expect(loadRun(store, () => {}).run!.state).toEqual(once);
+    expect(step(once, { type: 'choose', index: 0 }).state.player.relics).toContain('pike');
+  });
+  test('a floor that leaves no boon counts all the same', () => {
+    const s = { ...start(), vigil: 7 };
+    const floor3: GameState = { ...s, floor: { ...s.floor, index: 3 } };
+    const enter: GameEvent[] = [{ type: 'floorEnter', index: 4, stratum: 'cloister', boss: true }];
+    const down: GameState = { ...floor3, floor: { ...floor3.floor, index: 4 } };
+    const log = newFloorLog(floor3);
+    const feats = (events: GameEvent[], after: GameState, had = log): string[] => tally(defaultProfile(), floor3, events, after, withTurn(had, events, after)).feats;
+    expect(feats(enter, down)).toEqual(['untouched', 'softly']);
+    expect(feats([], { ...floor3, phase: 'path' })).toEqual(['untouched', 'softly']);
+    expect(feats(enter, down, { ...log, damage: 1, kills: 1 }), 'the log is that of the floor that was left').toEqual([]);
+    expect(feats([], floor3)).toEqual([]);
+  });
+  test('on the longest night it is said which steps set free what the board shows as held', () => {
+    let freed = 0;
+    let told = 0;
+    for (let n = 0; n < 12; n++) playRun('naive', 'hooded', `night${n}`, 8, { depth: 1, width: 1 }, (s) => {
+      if (s.phase !== 'play') return;
+      const now = creatureStates(s);
+      const wait = previewAction(s, { type: 'wait' });
+      const steps = ([0, 1, 2, 3] as const).map((dir) => forecast(s, { type: 'move', dir })).filter((f) => f.ok && f.preview.verb === 'move');
+      for (const f of steps) {
+        const ids = f.preview.freed.filter((id) => !wait.freed.includes(id) && !f.preview.kills.includes(id));
+        if (!ids.length || f.fatal) continue;
+        freed++;
+        expect(f.phrases.filter((p) => p.tone === 'free').flatMap((p) => p.ids)).toEqual(expect.arrayContaining(ids));
+      }
+      for (const e of s.enemies) {
+        const said = readEnemy(s, e).next.includes('Any step sets it free.');
+        if (said) { told++; expect(wait.freed.includes(e.id) || now[e.id]!.held).toBe(true); }
+        expect(said).toBe(!wait.freed.includes(e.id) && steps.length > 0 && steps.every((f) => f.preview.freed.includes(e.id)));
+      }
+    });
+    expect(freed).toBeGreaterThan(20);
+    expect(told).toBeGreaterThan(20);
+    expect(nextHint({ ...start(), vigil: 8 }, ['goal'])?.id).toBe('longnight');
+  });
+  test('the great pillar says where its beam points', () => {
+    const s = start();
+    const lamp: GameState = { ...s, floor: { ...s.floor, rule: 'lamp', lamp: { x: 3, y: 3 } } };
+    expect(floorRule(s)).toBeNull();
+    expect(floorRule(lamp)).toEqual({ id: 'lamp', ...FLOOR_RULES.lamp });
+    const said = new Set(Array.from({ length: 8 }, (_, turn) => readTile({ ...lamp, floor: { ...lamp.floor, turn } }, { x: 3, y: 3 }).text));
+    expect(said.size, 'it goes all the way round').toBe(4);
+    expect(validState(lamp)).toBe(true);
+    for (const floor of [{ rule: 'other' }, { rule: 'toString' }, { rule: 'lamp' }, { rule: 'lamp', lamp: { x: -1, y: 0 } }]) expect(validState({ ...s, floor: { ...s.floor, ...floor } }), JSON.stringify(floor)).toBe(false);
+    expect(validState({ ...s, mends: -1 })).toBe(false);
   });
 });
 

@@ -1,5 +1,5 @@
 /** Turns exact simulation results into plain words. Nothing here guesses: it only reads previews and events. */
-import { computeLight, creatureStates, ENEMIES, isInverted, previewAction, step, TOOLS } from '../core/index';
+import { computeLight, creatureStates, ENEMIES, isInverted, lampDir, previewAction, step, TOOLS } from '../core/index';
 import type { Action, Dir, Enemy, EnemyKind, GameEvent, GameState, Preview, Vec } from '../core/index';
 
 export type Tone = 'calm' | 'good' | 'held' | 'free' | 'bad';
@@ -169,10 +169,17 @@ export function readEnemy(state: GameState, e: Enemy): Reading {
     name: info.name,
     does: info.blurb,
     state: `${now.stone ? `Stone: your blade does nothing to it${info.shovable ? ', but you can shove it' : ''}` : 'Flesh: your blade can hurt it'}. ${now.held ? 'It cannot act' : 'It is free to act'}${e.windup ? ', and its attack is raised' : ''}.`,
-    next: free ? `If you wait: ${intent(state, e)}` : `If you wait: it stays as it is${e.windup ? ', attack still raised' : ''}.`,
+    next: free ? `If you wait: ${intent(state, e)}` : `If you wait: it stays as it is${e.windup ? ', attack still raised' : ''}.${stepFrees(state, e) ? ' Any step sets it free.' : ''}`,
     hp: `${e.hp} of ${e.maxHp}`,
     traits,
   };
+}
+
+/** On the longest night the board shows it as stone, and yet it acts as soon as the player steps. */
+function stepFrees(state: GameState, e: Enemy): boolean {
+  if (state.vigil < 8) return false;
+  const steps = ([0, 1, 2, 3] as Dir[]).map((dir) => previewOf(state, { type: 'move', dir })).filter((p) => p.ok && p.verb === 'move');
+  return steps.length > 0 && steps.every((p) => p.freed.includes(e.id));
 }
 
 function intent(state: GameState, e: Enemy): string {
@@ -208,7 +215,7 @@ export function readTile(state: GameState, v: Vec): { name: string; text: string
   if (pickup) {
     const words = {
       oil: ['Oil flask', 'Fuel for your lantern.'], heart: ['Votive heart', `Restores ${plural(pickup.amount, 'heart')}.`],
-      ash: ['Ash', `${pickup.amount} ash, to spend at shrines.`],
+      ash: ['Ash', `${pickup.amount} ash, to spend at shrines and after a floor.`],
       tool: [pickup.toolId ? TOOLS[pickup.toolId]?.name ?? 'Tool' : 'Tool', pickup.toolId ? TOOLS[pickup.toolId]?.text ?? '' : ''],
     }[pickup.kind];
     return { name: words[0]!, text: `${words[1]!} Step on it to take it.`, lit };
@@ -223,6 +230,7 @@ export function readTile(state: GameState, v: Vec): { name: string; text: string
     return state.floor.stairsOpen ? { name: 'Open stair', text: 'The way down. Walk onto it.', lit }
       : { name: 'Sealed stair', text: state.floor.boss ? 'Opens when the keeper of this floor is dead.' : 'Opens when every brazier on this floor burns.', lit };
   }
+  if (state.floor.lamp && same(state.floor.lamp, v)) return { name: 'The great pillar', text: `Its beam points ${DIRS[lampDir(state.floor)]} now. Whatever the beam falls on is held.`, lit };
   const t = TILE_TEXT[kind] ?? TILE_TEXT.floor!;
   if (t !== TILE_TEXT.floor) return { ...t, lit };
   if (kind === 'floor' && state.floor.marks.some((m) => (m.kind as string) === 'shade' && same(m, v))) {
