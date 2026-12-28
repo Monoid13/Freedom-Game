@@ -64,6 +64,10 @@ describe.each(scenes)('music for %s', (scene) => {
     }
   });
 
+  it('does not come round again within a minute and a half', () => {
+    for (const [scene, s] of Object.entries(SCORES)) expect((s.form.length * 8 * STEPS * 30) / s.bpm, scene).toBeGreaterThan(90);
+  });
+
   it('only gains layers as intensity rises', () => {
     for (const id of Object.keys(score.layers) as (keyof typeof score.layers)[]) {
       expect(layerLevel(score, id, 1)).toBeGreaterThan(0);
