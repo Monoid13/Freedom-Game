@@ -227,3 +227,4 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 |---|---|---|---|---|
 | 2026-12-28 | Lead | The random-input test lost the context before the first picture was finished; the curtain then asked the new context about a fence of the old one | On restore the curtain forgets its fence and asks for a new picture (unit test) | The canvas could have stayed hidden or shown nothing |
 | 2026-12-28 | Lead | The same test asked for the context back after 60 ms, whether or not the game had been told of the loss | It now waits for the game to be told and to ask for it | A browser refuses anything else, on a slow machine at random |
+| 2026-12-28 | Lead | "Nothing moves by itself" failed once in WebKit with 1.41 %: the first picture was taken while the light of the turn just played was still fading | The test lets a second of the scene's own time pass first; its limit is unchanged | What a turn sets in motion is not motion by itself |
