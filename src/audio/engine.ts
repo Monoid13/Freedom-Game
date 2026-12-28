@@ -1,4 +1,5 @@
 import type { GameEvent, GameState } from '../core/index';
+import { lampDir } from '../core/index';
 import { heatOf } from '../render/timeline';
 import { Piece } from './music';
 import { type Hit, SOUNDS, type SoundId, TRIM, collect, wetOf } from './sfx';
@@ -162,6 +163,8 @@ export function buildAudio(): GameAudio {
 
   /** Turns to the Gathering when events last came. */
   let gatherIn = -1;
+  /** Where the lamp of this floor pointed then. */
+  let lampAt = -1;
 
   const wake = (): void => {
     if (ctx && !held) beat();
@@ -172,12 +175,14 @@ export function buildAudio(): GameAudio {
     unlock() { held = false; if (setup()) wake(); },
     onEvents(events: GameEvent[], state: GameState) {
       const wasIn = gatherIn;
+      const lampWas = lampAt;
       ({ gatherIn } = state.floor);
+      lampAt = state.floor.lamp ? lampDir(state.floor) : -1;
       heat = heatOf(state.floor);
       if (ctx) piece?.setHeat(heat, ctx.currentTime);
       if (!ctx || !mixer || ctx.state !== 'running') return;
       const t = ctx.currentTime + 0.012;
-      for (const h of collect(events, state, wasIn)) {
+      for (const h of collect(events, state, wasIn, lampWas)) {
         // Building a sound costs a slow machine more than a picture does. What comes later is built later, so that the press is answered first.
         if (h.at < LEAD) sound(ctx, mixer, h, t);
         else setTimeout(sound, (h.at - LEAD) * 1000, ctx, mixer, h, t);

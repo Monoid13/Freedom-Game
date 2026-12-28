@@ -1,7 +1,7 @@
 /**
  * Listens to the music and the effects with numbers: how loud each piece is and how much that changes, how muddy it is,
  * whether a change of scene leaves a hole or a bump, and how far each important sound stands above the music around it.
- *   node tests/visual/ear.mjs [music|mix|joins]
+ *   node tests/visual/ear.mjs [music|mix|joins|apart]
  */
 import { launch, serve } from './browser.mjs';
 
@@ -74,7 +74,7 @@ if ('music'.includes(only)) {
 let failed = 0;
 if ('mix'.includes(only)) {
   /** Sounds that tell the player something they must act on. */
-  const critical = ['hurt', 'windup', 'wake', 'freeze', 'spawn', 'gather', 'toll', 'chant', 'swing', 'cut', 'crash', 'ignite', 'snuff', 'stairs', 'lowOil', 'lampOut', 'pickup', 'heal', 'chime', 'deny', 'wrath', 'turning', 'near', 'crack', 'ui_doom'];
+  const critical = ['hurt', 'windup', 'wake', 'freeze', 'spawn', 'gather', 'toll', 'chant', 'swing', 'cut', 'crash', 'ignite', 'snuff', 'stairs', 'lowOil', 'lampOut', 'pickup', 'heal', 'chime', 'deny', 'wrath', 'turning', 'near', 'crack', 'ui_doom', 'lamp', 'pyre', 'shine', 'mend'];
   const known = await page.evaluate(() => window.audio.sounds);
   console.log(`effects: ${known.join(' ')}`);
   console.log('margin of each important effect over the full music (its loudest tenth), in the effect\'s own strongest bands');
@@ -96,6 +96,35 @@ if ('mix'.includes(only)) {
     const low = Math.min(...Object.values(r).map(([m]) => m));
     if (low < 6) failed++;
     console.log(`  ${id.padEnd(9)} ${Object.entries(r).map(([sc, [m, hz]]) => `${sc} ${f(m)} dB at ${Math.round(hz)} Hz`).join('  ')}${low < 6 ? '  TOO LOW' : ''}`);
+  }
+}
+
+if ('apart'.includes(only)) {
+  /** The sounds of the late floors, which must be known without looking. */
+  const young = ['chest', 'glass', 'shine', 'lamp', 'candle', 'pyre', 'mend'];
+  const known = (await page.evaluate(() => window.audio.sounds)).filter((id) => !id.startsWith('ui_'));
+  console.log('how far each sound is from the one most like it, by pitch and by course (0 the same, 1 nothing in common)');
+  const prints = {};
+  for (const id of known) prints[id] = await page.evaluate(async (s) => {
+    // Ears hear steps of loudness, and the beginning of a sound better than its end.
+    const b = window.bands(await window.audio.pcm(2, (m) => m.play(s, 0.05)), 512);
+    const cuts = [0.03, 0.08, 0.13, 0.21, 0.35, 0.6, 1.1];
+    const v = cuts.slice(1).flatMap((to, i) => { const part = b.slice(Math.floor(cuts[i] * 44100 / 512), Math.ceil(to * 44100 / 512)); return Array.from(b[0], (_, k) => (part.reduce((sum, e) => sum + e[k], 0) / part.length) ** 0.3); });
+    // The voices of the tail that every sound has in this church tell nothing.
+    const mean = v.reduce((x, y) => x + y, 0) / v.length;
+    const c = v.map((x) => x - mean);
+    const len = Math.hypot(...c);
+    return c.map((x) => x / len);
+  }, id);
+  const far = (a, b) => 1 - prints[a].reduce((sum, x, i) => sum + x * prints[b][i], 0);
+  const next = Object.fromEntries(known.map((a) => [a, known.filter((b) => b !== a).map((b) => [b, far(a, b)]).sort((x, y) => x[1] - y[1])]));
+  const usual = known.filter((id) => !young.includes(id)).map((id) => next[id][0][1]).sort((a, b) => a - b);
+  const typical = usual[usual.length >> 1];
+  console.log(`  half of the other sounds are nearer than ${typical.toFixed(2)} to their neighbour; the nearest pair is ${usual[0].toFixed(2)}`);
+  for (const id of young) {
+    const [[a, d], ...rest] = next[id];
+    if (d < typical) failed++;
+    console.log(`  ${id.padEnd(9)} ${a} ${d.toFixed(2)}, then ${rest.slice(0, 3).map(([b, e]) => `${b} ${e.toFixed(2)}`).join(', ')}${d < typical ? '  TOO ALIKE' : ''}`);
   }
 }
 

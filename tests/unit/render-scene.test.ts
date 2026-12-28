@@ -194,6 +194,37 @@ describe('what only some rule sets know', () => {
     }
   });
 
+  it('gives the late floors voices of their own', () => {
+    const s = run();
+    const ids = (events: GameEvent[], lampWas?: number): string[] => collect(events, s, -1, lampWas).map((h) => h.id);
+    s.enemies = [foe(1, 'monstrance' as EnemyKind, 2, 2), foe(2, 'husk', 5, 5)];
+    expect(ids([{ type: 'enemyFrozen', id: 1 }])).toEqual(['shine']);
+    expect(ids([{ type: 'enemyFrozen', id: 2 }])).toEqual(['freeze']);
+
+    const at = { x: 4, y: 4 };
+    const lit: GameEvent = { type: 'lightAdded', at, radius: 1 };
+    expect(ids([lit])).toEqual(['flare']);
+    s.floor.lights = [{ id: 7, ...at, kind: 'candle', radius: 1, ttl: 8 }];
+    expect(ids([lit])).toEqual(['candle']);
+    expect(ids([death(3, 'husk', 4, 4), lit])).toEqual(['dissolve', 'pyre']);
+    expect(ids([death(3, 'husk', 1, 1), lit])).toEqual(['dissolve', 'candle']);
+
+    expect(ids([{ type: 'playerHeal', amount: 1, hp: 3 }])).toEqual(['heal']);
+    expect(ids([{ type: 'ash', delta: -4 }, { type: 'playerHeal', amount: 1, hp: 3 }])).toEqual(['mend']);
+  });
+
+  it('lets the turning lamp be heard only when it turns', () => {
+    const s = run();
+    const heard = (lampWas: number, events: GameEvent[] = []): boolean => collect(events, s, -1, lampWas).some((h) => h.id === 'lamp');
+    expect(heard(0)).toBe(false);
+    s.floor.lamp = { x: 5, y: 5 };
+    const now = lampDir(s.floor);
+    expect(heard(now)).toBe(false);
+    expect(heard(-1)).toBe(false);
+    expect(heard((now + 3) % 4)).toBe(true);
+    expect(heard((now + 3) % 4, [{ type: 'floorEnter', index: 5, stratum: 'cistern', boss: false }])).toBe(false);
+  });
+
   it('gives the reliquary and the mirror a step of their own', () => {
     const s = run();
     s.enemies = [foe(1, 'monstrance' as EnemyKind, 2, 2), foe(2, 'echo' as EnemyKind, 5, 5)];

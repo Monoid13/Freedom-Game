@@ -11,6 +11,8 @@ import { replay } from './real.mjs';
 const [file, seed, ...rates] = process.argv.slice(2);
 const acts = JSON.parse(readFileSync(file, 'utf8'));
 const FLOORS = [1, 4, 7, 8, 11, 12];
+/** What the page itself does. The rest of a task belongs to the clock of the test. */
+const COUNTED = new Set(['ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration']);
 /** Turns that are timed on every floor. */
 const TURNS = 24;
 
@@ -40,7 +42,7 @@ for (const rate of rates.length ? rates.map(Number) : [1, 4, 6]) {
     await cdp.send('Performance.setTimeDomain', { timeDomain: 'threadTicks' });
     await cdp.send('Performance.enable');
     await cdp.send('Emulation.setCPUThrottlingRate', { rate });
-    const spent = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000;
+    const spent = async () => (await cdp.send('Performance.getMetrics')).metrics.reduce((sum, m) => sum + (COUNTED.has(m.name) ? m.value * 1000 : 0), 0);
     const work = async (fn) => { const t = await spent(); await fn(); return await spent() - t; };
     const idle = mid(await Promise.all([await work(() => page.evaluate(() => 0)), await work(() => page.evaluate(() => 0)), await work(() => page.evaluate(() => 0))]));
     const deed = [];

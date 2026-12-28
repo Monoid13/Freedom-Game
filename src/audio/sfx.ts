@@ -1,4 +1,5 @@
 import type { EnemyKind, GameEvent, GameState } from '../core/index';
+import { lampDir } from '../core/index';
 import { BOSS, schedule, slideMs, tilesBetween, TWIN } from '../render/timeline';
 import { type Kit, bell, choir, crackle, drop, hiss, thump, tone } from './synth';
 import type { UiSound } from './types';
@@ -8,18 +9,18 @@ export type SoundId =
   | 'step' | 'splash' | 'turn' | 'open' | 'close' | 'slash' | 'cut' | 'grind' | 'bump' | 'crash' | 'fall' | 'dissolve'
   | 'crumble' | 'scuttle' | 'heavy' | 'flutter' | 'windup' | 'swing' | 'chant' | 'freeze' | 'wake' | 'spawn' | 'hurt' | 'heal' | 'oil' | 'lowOil'
   | 'lampOut' | 'ash' | 'ignite' | 'snuff' | 'stairs' | 'pickup' | 'treasure' | 'tool' | 'flare' | 'fade' | 'gather' | 'relic' | 'toll'
-  | 'chest' | 'near' | 'crack' | 'glass' | 'raise' | 'wrath' | 'tideHigh' | 'tideLow' | 'omen' | 'sextonRise' | 'saintsDescend' | 'sunRise' | 'sextonDeath' | 'saintDeath' | 'sunDeath' | 'mourn' | 'turning' | 'death' | 'victory' | 'chime' | 'enter' | 'deny'
+  | 'lamp' | 'candle' | 'pyre' | 'shine' | 'mend' | 'chest' | 'near' | 'crack' | 'glass' | 'raise' | 'wrath' | 'tideHigh' | 'tideLow' | 'omen' | 'sextonRise' | 'saintsDescend' | 'sunRise' | 'sextonDeath' | 'saintDeath' | 'sunDeath' | 'mourn' | 'turning' | 'death' | 'victory' | 'chime' | 'enter' | 'deny'
   | `ui_${UiSound}`;
 
 /** A sound to play: when (seconds from now), where (-1 left .. 1 right) and how many events it stands for. */
 export interface Hit { id: SoundId; at: number; pan: number; count: number }
 
 /** What gives way when too much happens at once. */
-const MINOR: ReadonlySet<SoundId> = new Set(['step', 'splash', 'turn', 'scuttle', 'chest', 'glass', 'flutter', 'oil', 'ash', 'freeze', 'fade']);
+const MINOR: ReadonlySet<SoundId> = new Set(['step', 'splash', 'turn', 'scuttle', 'chest', 'glass', 'flutter', 'oil', 'ash', 'freeze', 'fade', 'candle']);
 /** Never dropped: the player's life hangs on hearing these. */
 const VITAL: ReadonlySet<SoundId> = new Set(['hurt', 'death', 'victory', 'sextonRise', 'saintsDescend', 'sunRise', 'sextonDeath', 'saintDeath', 'sunDeath', 'lampOut', 'windup', 'gather', 'near', 'stairs']);
 const RINGING: ReadonlySet<SoundId> = new Set([
-  'toll', 'gather', 'near', 'stairs', 'sextonRise', 'saintsDescend', 'sunRise', 'sextonDeath', 'saintDeath', 'sunDeath', 'mourn', 'turning', 'death', 'victory', 'enter', 'chant', 'wrath', 'tideHigh', 'tideLow', 'fall', 'heal', 'lampOut',
+  'toll', 'gather', 'near', 'stairs', 'sextonRise', 'saintsDescend', 'sunRise', 'sextonDeath', 'saintDeath', 'sunDeath', 'mourn', 'turning', 'death', 'victory', 'enter', 'chant', 'wrath', 'tideHigh', 'tideLow', 'fall', 'heal', 'lampOut', 'pyre', 'shine',
 ]);
 export const MAX_HITS = 9;
 
@@ -35,10 +36,14 @@ const COUNTED = 3;
 
 /**
  * Turn a turn's events into a short list of sounds: same sound at about the same time becomes one.
- * `wasIn` is how far off the Gathering was before them; nothing is counted when it is not known.
+ * `wasIn` is how far off the Gathering was before them, `lampWas` where the beam of a lamp floor pointed.
+ * Below 0 they are not known, and nothing is told of them.
  */
-export function collect(events: readonly GameEvent[], state: GameState, wasIn = -1): Hit[] {
+export function collect(events: readonly GameEvent[], state: GameState, wasIn = -1, lampWas = -1): Hit[] {
   const w = Math.max(2, state.floor.width);
+  const { lamp } = state.floor;
+  /** Hearts bought with ash. */
+  const paid = events.some((e) => e.type === 'ash' && e.delta < 0);
   const hits: Hit[] = [];
   const kinds = new Map<number, string>(state.enemies.map((e) => [e.id, e.kind]));
   for (const e of events) if (e.type === 'enemyDeath' || e.type === 'enemySpawn') kinds.set(e.id, e.kind);
@@ -77,7 +82,7 @@ export function collect(events: readonly GameEvent[], state: GameState, wasIn = 
         add(k === 'cantor' || k === 'saintB' ? 'chant' : 'swing', at, ev.tiles[0]?.x);
         break;
       }
-      case 'enemyFrozen': add('freeze', at); break;
+      case 'enemyFrozen': add(kinds.get(ev.id) === 'monstrance' ? 'shine' : 'freeze', at); break;
       case 'enemyFreed': add('wake', at); break;
       case 'enemyHurt': if (ev.hp > 0) add('cut', at, ev.at.x); break;
       case 'enemyDeath': {
@@ -89,7 +94,7 @@ export function collect(events: readonly GameEvent[], state: GameState, wasIn = 
       case 'enemySpawn': add('spawn', at, ev.at.x); break;
       case 'enemySpecial': if (!SILENT.has(ev.name)) add(SPECIALS[ev.name] ?? 'omen', at, ev.at.x); break;
       case 'playerHurt': add('hurt', at); break;
-      case 'playerHeal': add('heal', at); break;
+      case 'playerHeal': add(paid ? 'mend' : 'heal', at); break;
       case 'oil':
         if (ev.delta > 1) add('oil', at);
         else if (ev.delta < 0 && state.player.oil > 0 && state.player.oil <= 5) add('lowOil', at);
@@ -100,7 +105,12 @@ export function collect(events: readonly GameEvent[], state: GameState, wasIn = 
       case 'stairsOpen': add('stairs', at, ev.at.x); break;
       case 'pickup': add(ev.kind === 'tool' || ev.kind === 'heart' ? 'treasure' : 'pickup', at, ev.at.x); break;
       case 'tool': add('tool', at, ev.target?.x); break;
-      case 'lightAdded': add('flare', at, ev.at.x); break;
+      case 'lightAdded': {
+        const here = (v: { x: number; y: number }): boolean => v.x === ev.at.x && v.y === ev.at.y;
+        const candle = state.floor.lights.some((l) => l.kind === 'candle' && here(l));
+        add(!candle ? 'flare' : events.some((e) => e.type === 'enemyDeath' && here(e.at)) ? 'pyre' : 'candle', at, ev.at.x);
+        break;
+      }
       case 'lightExpired': add('fade', at, ev.at.x); break;
       case 'gathering': add('gather', at); break;
       case 'relicTrigger': add('relic', at); break;
@@ -112,6 +122,7 @@ export function collect(events: readonly GameEvent[], state: GameState, wasIn = 
       case 'invalid': add('deny', at); break;
     }
   }
+  if (lamp && lampWas >= 0 && lampWas !== lampDir(state.floor) && !events.some((e) => e.type === 'floorEnter')) add('lamp', 40, lamp.x);
   const { gatherIn } = state.floor;
   // One stroke more each turn. After the blows, so that both can be told apart.
   if (state.phase === 'play' && gatherIn < wasIn && gatherIn <= COUNTED) hits.push({ id: 'near', at: 0.3, pan: 0, count: COUNTED + 1 - Math.max(1, gatherIn) });
@@ -126,7 +137,7 @@ export const wetOf = (id: SoundId): number => (id.startsWith('ui_') || MINOR.has
 /** Trim per sound in dB, set by measuring each one offline against a target peak (hurt -8, blade -16, feet -23 dBFS). */
 export const TRIM: Record<SoundId, number> = {
   step: 6, splash: 10, turn: 14, open: 14, close: 6, slash: 16, cut: 8, grind: 8, bump: 6, crash: 6, fall: 5, dissolve: 7, crumble:
-  6, scuttle: 19, heavy: 2, near: 11.5, crack: 8, chest: 5, glass: 13, flutter: 12, windup: 13, swing: 8, chant: 10.5, freeze: 15, wake: 21, spawn: 8.5, hurt: 5, heal: 6, oil: 2,
+  6, scuttle: 19, heavy: 2, near: 11.5, crack: 8, chest: 5, lamp: 7, candle: 5.5, pyre: -2, shine: 0, mend: 4, glass: 13, flutter: 12, windup: 13, swing: 8, chant: 10.5, freeze: 15, wake: 21, spawn: 8.5, hurt: 5, heal: 6, oil: 2,
   lowOil: 14, lampOut: 9, ash: 10, ignite: 6, snuff: 7, stairs: 7.5, pickup: 8, treasure: 6, tool: 12, flare: 10, fade: 13, gather: 10.5,
   relic: 10, toll: 3, raise: 6, wrath: 3, tideHigh: 4, tideLow: 3, omen: 5, sextonRise: 2, saintsDescend: 3, sunRise: 0, sextonDeath: 4, saintDeath: 4,
   sunDeath: 0, mourn: 3, turning: 7, death: 3, victory: 2, chime: 6, enter: 4,
@@ -202,6 +213,35 @@ export const SOUNDS: Record<SoundId, Play> = {
     crackle(k, o, t + 0.04, { count: 5 + Math.min(4, n), span: 0.14, freq: 1500, gain: 0.3 });
     tone(k, o, t + 0.06, hz(44), { type: 'sawtooth', to: hz(56), bend: 0.42, gain: 0.12, attack: 0.16, decay: 0.3, lowpass: 1500 });
     hiss(k, o, t + 0.1, { freq: 420, to: 1700, q: 2, gain: 0.14, attack: 0.26, decay: 0.08 });
+  },
+  /** A beam of light carried round on old iron: the pivot groans, the ratchet falls. */
+  lamp: (k, o, t) => {
+    tone(k, o, t, 164, { type: 'sawtooth', to: 131, bend: 0.2, gain: 0.1, attack: 0.05, decay: 0.24, lowpass: 720 });
+    [0, 0.075, 0.17].forEach((at, i) => {
+      tone(k, o, t + at, 1680 - i * 240, { type: 'square', gain: 0.075, decay: 0.05, lowpass: 3200 });
+      hiss(k, o, t + at, { freq: 3000, q: 3, gain: 0.08, attack: 0.001, decay: 0.025 });
+    });
+  },
+  /** A match, and a wick that takes. */
+  candle: (k, o, t) => { hiss(k, o, t, { type: 'highpass', freq: 4200, q: 0.5, gain: 0.12, attack: 0.002, decay: 0.07 }); hiss(k, o, t + 0.06, { freq: 760, to: 1500, q: 1.6, gain: 0.1, attack: 0.04, decay: 0.12 }); },
+  /** The wick takes, and whoever died here has a voice again for one breath. */
+  pyre: (k, o, t) => {
+    hiss(k, o, t, { type: 'highpass', freq: 4200, q: 0.5, gain: 0.08, attack: 0.002, decay: 0.07 });
+    choir(k, o, t + 0.04, 74, 0.16, 0.7);
+    choir(k, o, t + 0.16, 78, 0.1, 0.7);
+    // Its overtone, where no music is.
+    tone(k, o, t + 0.1, hz(93), { gain: 0.045, attack: 0.16, decay: 0.7 });
+  },
+  /** Rays springing open: glass overtones that swell where other stone only cracks. */
+  shine: (k, o, t, n) => {
+    crackle(k, o, t, { count: 3, span: 0.06, freq: 1600, gain: 0.14 });
+    for (const [m, g] of [[78, 0.1], [85, 0.075], [90, 0.055], [93, 0.035]] as const) for (const detune of [-9, 9]) tone(k, o, t + 0.01, hz(m), { gain: g * (n > 1 ? 1.15 : 1), attack: 0.11, decay: 0.6, detune });
+  },
+  /** Ash rubbed into a crack, twice, and the wound closes on a low chord. */
+  mend: (k, o, t) => {
+    for (const at of [0, 0.15]) hiss(k, o, t + at, { freq: 1500, to: 520, q: 0.9, gain: 0.24, attack: 0.045, decay: 0.09, rate: 0.7 });
+    thump(k, o, t + 0.3, 82, 0.26, 0.2);
+    for (const [m, g] of [[50, 0.13], [57, 0.1], [62, 0.09], [66, 0.06]] as const) tone(k, o, t + 0.3, hz(m), { type: 'triangle', gain: g, attack: 0.05, decay: 0.9 });
   },
   /** Claws on stone under a wooden box, and its rays shivering. */
   chest: (k, o, t) => {
