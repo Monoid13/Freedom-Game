@@ -5,6 +5,7 @@ import { bellHurried, cap, DIRS, plural, type Phrase, type Reading } from '../ap
 import { keyFor, type CommandId, type KeyChoice } from '../app/input';
 import { fill, h, setText } from './dom';
 import { hasIcon, icon } from './icons';
+import { floorRule } from '../app/rule';
 import { LESSON_KEYS } from './story';
 
 export type HudCommand =
@@ -92,20 +93,33 @@ export function createHud(command: (c: HudCommand) => void): Hud {
   const tutor = h('section', { class: 'tutor', hidden: true, 'aria-label': 'Lesson' });
 
   /** A text that is too long for its panel is set smaller, down to a size that can still be read. Beyond that it scrolls. */
+  const holds = (el: HTMLElement): boolean => el.scrollHeight <= el.clientHeight + 1;
   const fit = (): void => {
     for (const size of [1, 0.94, 0.88]) {
       tutor.style.setProperty('--fit', String(size));
-      if (tutor.scrollHeight <= tutor.clientHeight + 1) break;
+      if (holds(tutor)) break;
     }
     if (tutor.scrollHeight > tutor.clientHeight + 1) tutor.tabIndex = 0; else tutor.removeAttribute('tabindex');
   };
   new ResizeObserver(fit).observe(tutor);
+  /**
+   * Letters differ by a few pixels from browser to browser, so no forecast is short enough to rely on. One that is too
+   * long is set closer: first as one running text, then with less between the lines. Its letters are as small as they may be.
+   */
+  const pack = (el: HTMLElement): void => {
+    for (const step of ['', 'close', 'closer']) {
+      el.dataset.set = step;
+      if (holds(el)) break;
+    }
+  };
+  const refit = new ResizeObserver(([entry]) => pack(entry!.target as HTMLElement));
 
   // right: what will happen, and what you can do about it
   const fTitle = h('h3', { class: 'fc-title' });
   const fList = h('ul', { class: 'fc-list' });
   const fHint = h('p', { class: 'fc-hint' });
   const fc = h('section', { class: 'forecast', 'aria-label': 'What will happen' }, fTitle, fList, fHint);
+  refit.observe(fc);
   const cardEl = h('section', { class: 'card', hidden: true, 'aria-label': 'Details' });
   const logEl = h('ol', { class: 'log', 'aria-label': 'Turn log' });
   const live = h('div', { class: 'sr', 'aria-live': 'polite', role: 'log' });
@@ -231,13 +245,15 @@ export function createHud(command: (c: HudCommand) => void): Hud {
 
       const bosses = s.enemies.filter((e) => ['sexton', 'saintA', 'saintB', 'drownedSun'].includes(e.kind));
       const high = bosses.length > 0 && isInverted(s);
-      const bKey = bosses.map((b) => `${b.kind}${b.hp}/${b.maxHp}`).join() + high;
+      const rule = floorRule(s);
+      const bKey = bosses.map((b) => `${b.kind}${b.hp}/${b.maxHp}`).join() + high + (rule?.id ?? '');
       if (boss.dataset.key !== bKey) {
         boss.dataset.key = bKey;
-        boss.hidden = !bosses.length;
+        boss.hidden = !bosses.length && !rule;
         fill(boss, bosses.map((b) => h('div', { class: 'boss-row', role: 'img', 'aria-label': `${ENEMIES[b.kind].name}: ${b.hp} of ${b.maxHp} health` },
           h('span', {}, ENEMIES[b.kind].name), h('span', { class: 'pips' }, Array.from({ length: b.maxHp }, (_, i) => h('i', { class: i < b.hp ? 'on' : '' }))))),
-          bosses.some((b) => b.kind === 'drownedSun') ? h('p', { class: high ? 'tide high' : 'tide' }, high ? 'High tide: light frees, darkness holds.' : 'Low tide: light holds, darkness frees.') : null);
+          bosses.some((b) => b.kind === 'drownedSun') ? h('p', { class: high ? 'tide high' : 'tide' }, high ? 'High tide: light frees, darkness holds.' : 'Low tide: light holds, darkness frees.') : null,
+          rule ? h('p', { class: rule.id === 'tide' ? 'tide high' : 'tide' }, rule.text) : null);
       }
 
       const rKey = p.relics.join();
@@ -306,6 +322,8 @@ export function createHud(command: (c: HudCommand) => void): Hud {
       }
       setText(fHint, hint ?? '');
       fHint.hidden = !hint;
+      const now = `${f?.title}|${key}|${hint}`;
+      if (fc.dataset.said !== now) { fc.dataset.said = now; pack(fc); }
     },
     card(card, floating, low = false) {
       cardEl.hidden = !card;

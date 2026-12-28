@@ -26,6 +26,10 @@ export interface Run {
   floorLog: FloorLog;
   /** Inscriptions already shown in this run. */
   inscriptions: string[];
+  /** Creatures met for the first time ever. */
+  met: string[];
+  /** The deepest floor before this descent. Null when that was not written down. */
+  deepest: number | null;
   /** Recent turn log, so a resumed run remembers what just happened. */
   log: string[];
   /** The last turns, for looking back after the end. */
@@ -106,6 +110,8 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
           state,
           floorLog: readFloorLog(raw.floorLog),
           inscriptions: strings(raw.inscriptions),
+          met: strings(raw.met),
+          deepest: isInt(raw.deepest) ? raw.deepest : null,
           log: Array.isArray(raw.log) ? raw.log.filter((l): l is string => typeof l === 'string').slice(-40) : [],
           trail: rules < RUN_RULES ? null : readTrail(raw.trail, raw.state),
         },
