@@ -23,7 +23,7 @@ import { explore } from '../../tools/solve';
 import { playRun } from '../../tools/bots';
 import oldSaves from './fixtures/old-saves.json';
 import { E, scene, S, wait, W } from './core-scene';
-import { deathLine, INSCRIPTIONS, nextInscription, RULES } from '../../src/ui/story';
+import { counsel, deathLine, INSCRIPTIONS, nextInscription, RULES } from '../../src/ui/story';
 
 const start = (seed = 'test'): GameState => newRun({ seed, lantern: 'hooded' }).state;
 const record = (over: Partial<RunRecord> = {}): RunRecord => ({
@@ -528,6 +528,24 @@ describe('content', () => {
   });
   test('every killer has a line, and the unknown one too', () => {
     for (const k of [...(Object.keys(ENEMIES) as EnemyKind[]), 'pit', null]) for (let i = 0; i < 3; i++) expect(deathLine(k, i)).toBeTruthy();
+  });
+  test('a first descent finds how a shade is taken before the first keeper, and whom to bring before the second; three descents read nearly everything', () => {
+    const read: string[] = [];
+    for (let run = 0; run < 3; run++) {
+      const shown: string[] = [];
+      for (let f = 1; f <= 11; f++) {
+        const i = nextInscription(f <= 4 ? 'cloister' : f <= 8 ? 'cistern' : 'undersun', f, shown, read, run * 31 + f * 13)!;
+        // Nothing comes a second time while there is something new to read there.
+        if (read.includes(i.id)) expect(INSCRIPTIONS.filter((x) => x.stratum === i.stratum && f >= (x.from ?? 0) && !read.includes(x.id))).toEqual([]);
+        shown.push(i.id);
+        read.push(i.id);
+      }
+      if (!run) { expect(shown.slice(1, 3)).toEqual(['s0', 'c0']); expect(shown[5]).toBe('s7'); expect(shown[10]).toBe('u5'); }
+    }
+    expect(new Set(read).size).toBe(INSCRIPTIONS.length);
+  });
+  test('whoever can kill has something to be done about it', () => {
+    for (const k of ['husk', 'lurcher', 'moth', 'cantor', 'brute', 'eclipse', 'wraith', 'monstrance', 'echo', 'sexton', 'saintA', 'saintB', 'drownedSun', 'other', null]) expect(counsel(k)!.split(' ').length, String(k)).toBeLessThanOrEqual(24);
   });
   test('the chain is always found on floor 11, and nothing repeats within a run', () => {
     const shown: string[] = [];

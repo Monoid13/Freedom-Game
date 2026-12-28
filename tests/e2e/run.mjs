@@ -23,7 +23,7 @@ import { build, createServer as createDevServer } from 'vite';
 import { filesOf, onePage, zip } from '../../scripts/release.mjs';
 import { playRun } from '../../tools/bots.ts';
 import { explore } from '../../tools/solve.ts';
-import { legalActions, newStation, previewAction, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
+import { FLOOR_RULES, legalActions, newStation, previewAction, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
 
 const require = createRequire(import.meta.url);
 /** `playwright` or `playwright-core`, from the project or installed globally. */
@@ -419,7 +419,7 @@ const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|statio
  * What the other engines run: every way of playing, and the layouts at two sizes. Left out: what drives the browser through
  * Chromium's protocol (raw touches, the accessibility tree) or depends on its frame clock and its worker for offline play.
  */
-const ELSEWHERE = /^(lessons: offered|lessons at (360|1280)|lessons at 390x844: a newcomer|robust: (two|a disk)|keyboard|mouse|touch|gamepad|stations|keys|a fatal|a keeper|tools|hints at 360|forecast|choices and endings at (360|1366)|menus at (360|1366)|later floors and bosses at (360|1366)|a whole|settings|damaged|the operating|browser zoom of 200% on a 1366|release)/;
+const ELSEWHERE = /^(lessons: offered|lessons at (360|1280)|lessons at 390x844: a newcomer|robust: (two|a disk)|the end at 390|progress is taken|a descent begun|keyboard|mouse|touch|gamepad|stations|keys|a fatal|a keeper|tools|hints at 360|forecast|choices and endings at (360|1366)|menus at (360|1366)|later floors and bosses at (360|1366)|a whole|settings|damaged|the operating|browser zoom of 200% on a 1366|release)/;
 const DESK = VIEWPORTS[2];
 /** For rules rather than looks: small, because every pixel is drawn in software here. */
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
@@ -1842,6 +1842,21 @@ test('progress is taken out as a text on one device and joined with what is on a
   equal(await b.state(), far, 'the other one goes on here');
   equal(await b.page.evaluate(() => JSON.parse(localStorage['vesperstone.profile']).history.map((r) => [r.seed, r.left])), [['e2e-at-home', true]], 'and the one that was here is in the ledger');
   await b.done();
+});
+
+for (const view of [VIEWPORTS[2], VIEWPORTS[4], VIEWPORTS[3], VIEWPORTS[0]]) test(`floors with a light of their own at ${view.name}: the rule is told on arrival and stays readable`, 12, async () => {
+  const t = await visit(view);
+  await descend(t, 'e2e rule');
+  for (const [id, { name, text }] of Object.entries(FLOOR_RULES)) {
+    await edit(t, `s.phase = 'play'; s.floor.rule = '${id}'; s.floor.index = 6; s.floor.stratum = 'cistern'; s.floor.omen = 'moths'; ${id === 'lamp' ? "s.floor.lamp = { x: 5, y: 4 };" : 'delete s.floor.lamp;'}`);
+    await reload(t);
+    await resume(t);
+    const line = t.page.locator('.tide', { hasText: text });
+    await line.waitFor();
+    assert(await line.evaluate((e) => { const r = e.getBoundingClientRect(); return r.width > 40 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && e.scrollWidth <= e.clientWidth + 1; }), `${name}: the rule can be read`);
+    await t.shot(`rule-${id}`);
+  }
+  await t.done();
 });
 
 test('a descent begun under the rules of before is taken up, and what has changed is said', 20, async () => {
