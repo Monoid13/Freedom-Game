@@ -128,7 +128,8 @@ export class Play {
   private act(action: Action): void {
     if (!this.session.run || !this.host.playing() || this.pendingPhase) return;
     this.hud.hideBanner();
-    if (this.stage.busy) {
+    // What already waits goes first, even if the board has come to rest (or lost its picture) since the last frame.
+    if (this.stage.busy || this.queued) {
       const waiting = this.queued;
       const now = { action, at: this.host.pressedAt() };
       this.queued = now;
