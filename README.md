@@ -8,7 +8,7 @@ A turn-based tactical roguelite for the browser. Whatever your lantern falls on 
 
 ## Playing
 
-![Floor 11: eight creatures and one lantern](docs/play.jpg)
+![Eighteen turns of play](docs/play.webp)
 
 - Light every brazier to open the stair. Every fourth floor has a keeper instead.
 - You face the way you walk, and your light shines the way you face. Turning in place and working the shutter each take a turn.
