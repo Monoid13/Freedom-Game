@@ -26,12 +26,12 @@ export function wayTo(state, wanted, limit = 16) {
   return null;
 }
 
-/** Opens the game and plays `acts` from the start of the run with this seed. */
-export async function replay(browser, url, { seed, acts, view, scale = 1, touch = false, settings = {} }) {
+/** Opens the game and plays `acts` from the start of the run with this seed. `timed`: the page keeps the true clock in `__now`, and in `__frames` how long each picture took. */
+export async function replay(browser, url, { seed, acts, view, scale = 1, touch = false, settings = {}, timed = false }) {
   const context = await browser.newContext({ viewport: view, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch });
   // The bot plays with everything unlocked, and so must the player.
   await context.addInitScript((own) => {
-    localStorage['vesperstone.profile'] = JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { deepest: 12, pitKills: 8 }, settings: { quality: 'high', motion: 'full', ...own } });
+    localStorage['vesperstone.profile'] = JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { runs: 1, deepest: 12, pitKills: 8 }, settings: { quality: 'high', motion: 'full', ...own } });
   }, settings);
   // Drawn without a graphics card, a picture takes half a second. Only those that are looked at are drawn.
   await context.addInitScript(() => {
@@ -41,9 +41,15 @@ export async function replay(browser, url, { seed, acts, view, scale = 1, touch 
       gl[name] = function (...a) { if (window.__show) real.apply(this, a); };
     }
   });
+  // The true clock, kept from before ours takes its place.
+  if (timed) await context.addInitScript(() => { window.__now = performance.now.bind(performance); window.__frames = []; });
   const page = await context.newPage();
   page.on('pageerror', (e) => { throw e; });
   await page.clock.install({ time: Date.now() });
+  if (timed) await page.addInitScript(() => {
+    const real = window.requestAnimationFrame;
+    window.requestAnimationFrame = (fn) => real.call(window, (at) => { const t = window.__now(); fn(at); void document.body.offsetWidth; window.__frames.push(window.__now() - t); });
+  });
   await page.goto(url);
   const until = async (what) => {
     for (let i = 0; i < 400; i++) { if (await page.evaluate(what)) return; await page.clock.runFor(50); }
@@ -70,9 +76,19 @@ export async function replay(browser, url, { seed, acts, view, scale = 1, touch 
       await page.evaluate(() => { window.__show = false; });
       return shot;
     },
+    /** Every picture of the next `ms`, one for each frame of 60 a second. */
+    async film(ms, more = {}) {
+      await page.evaluate(() => { window.__show = true; });
+      const shots = [];
+      for (let t = 0; t < ms; t += 1000 / 60) { await page.clock.runFor(Math.round(t + 1000 / 60) - Math.round(t)); shots.push(await page.screenshot({ timeout: 90_000, ...more })); }
+      await page.evaluate(() => { window.__show = false; });
+      return shots;
+    },
     close: () => context.close(),
   };
   await until("window.__vesper?.screen === 'title' && window.__vesper.ready");
+  // From here on time stands still unless it is told to go on, however long a photograph takes.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
   if (seed === undefined) return run;
   await button(/^Descend/).click();
   await until("window.__vesper.screen === 'lantern'");

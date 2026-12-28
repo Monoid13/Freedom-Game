@@ -84,7 +84,7 @@ try {
   const context = await browser.newContext({ viewport: VIEW });
   // The bot plays with everything unlocked, and so must the player.
   await context.addInitScript(() => {
-    localStorage['vesperstone.profile'] = JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { deepest: 12, pitKills: 8 }, settings: { quality: 'high', motion: 'full' } });
+    localStorage['vesperstone.profile'] = JSON.stringify({ version: 2, tutorialAsked: true, feats: ['pair', 'untouched'], totals: { runs: 1, deepest: 12, pitKills: 8 }, settings: { quality: 'high', motion: 'full' } });
   });
   const page = await context.newPage();
   page.on('pageerror', (e) => { throw e; });
