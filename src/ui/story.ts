@@ -124,7 +124,7 @@ export const RULES: readonly [string, string][] = [
 /** How to do what each lesson asks, for keys and mouse, and for touch. Index = lesson - 1. */
 export const LESSON_KEYS: readonly { keys: (key: (id: CommandId) => string) => string; touch: string }[] = [
   { keys: (k) => `Arrow keys to step, or ${(['north', 'west', 'south', 'east'] as const).map(k).join(' ')}, or click a tile. ${k('wait')} waits.`, touch: 'Tap a tile beside you, swipe, or use the arrows.' },
-  { keys: (k) => `Shift and a direction, or a right click, turns in place. ${k('shutter')} works the shutter.`, touch: 'Turn, then a direction, turns in place. The lantern button works the shutter.' },
+  { keys: (k) => `Shift and a direction, or a right click, turns in place. ${k('shutter')} works the shutter.`, touch: 'Turn, then a direction, turns in place. Shutter closes or opens the lantern.' },
   { keys: () => '', touch: '' },
   { keys: () => '', touch: '' },
   { keys: (k) => `Point at anything, or press ${k('look')}, to read what it will do.`, touch: 'Hold a finger on anything to read what it will do.' },
