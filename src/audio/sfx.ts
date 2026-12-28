@@ -8,14 +8,14 @@ export type SoundId =
   | 'step' | 'splash' | 'turn' | 'open' | 'close' | 'slash' | 'cut' | 'grind' | 'bump' | 'crash' | 'fall' | 'dissolve'
   | 'crumble' | 'scuttle' | 'heavy' | 'flutter' | 'windup' | 'swing' | 'chant' | 'freeze' | 'wake' | 'spawn' | 'hurt' | 'heal' | 'oil' | 'lowOil'
   | 'lampOut' | 'ash' | 'ignite' | 'snuff' | 'stairs' | 'pickup' | 'treasure' | 'tool' | 'flare' | 'fade' | 'gather' | 'relic' | 'toll'
-  | 'raise' | 'wrath' | 'tideHigh' | 'tideLow' | 'omen' | 'sextonRise' | 'saintsDescend' | 'sunRise' | 'sextonDeath' | 'saintDeath' | 'sunDeath' | 'mourn' | 'turning' | 'death' | 'victory' | 'chime' | 'enter' | 'deny'
+  | 'chest' | 'glass' | 'raise' | 'wrath' | 'tideHigh' | 'tideLow' | 'omen' | 'sextonRise' | 'saintsDescend' | 'sunRise' | 'sextonDeath' | 'saintDeath' | 'sunDeath' | 'mourn' | 'turning' | 'death' | 'victory' | 'chime' | 'enter' | 'deny'
   | `ui_${UiSound}`;
 
 /** A sound to play: when (seconds from now), where (-1 left .. 1 right) and how many events it stands for. */
 export interface Hit { id: SoundId; at: number; pan: number; count: number }
 
 /** What gives way when too much happens at once. */
-const MINOR: ReadonlySet<SoundId> = new Set(['step', 'splash', 'turn', 'scuttle', 'flutter', 'oil', 'ash', 'freeze', 'fade']);
+const MINOR: ReadonlySet<SoundId> = new Set(['step', 'splash', 'turn', 'scuttle', 'chest', 'glass', 'flutter', 'oil', 'ash', 'freeze', 'fade']);
 /** Never dropped: the player's life hangs on hearing these. */
 const VITAL: ReadonlySet<SoundId> = new Set(['hurt', 'death', 'victory', 'sextonRise', 'saintsDescend', 'sunRise', 'sextonDeath', 'saintDeath', 'sunDeath', 'lampOut', 'windup', 'gather', 'stairs']);
 const RINGING: ReadonlySet<SoundId> = new Set([
@@ -23,7 +23,7 @@ const RINGING: ReadonlySet<SoundId> = new Set([
 ]);
 export const MAX_HITS = 9;
 
-const SPECIALS: Record<string, SoundId> = { toll: 'toll', raise: 'raise', sink: 'raise', wrath: 'wrath', highTide: 'tideHigh', lowTide: 'tideLow', tideTurning: 'turning', crumble: 'crumble' };
+const SPECIALS: Record<string, SoundId> = { toll: 'toll', raise: 'raise', sink: 'raise', wrath: 'wrath', highTide: 'tideHigh', lowTide: 'tideLow', tideTurning: 'turning', crumble: 'crumble', woken: 'wake', shadeLeft: 'omen', shade: 'omen', shadeBurnt: 'dissolve' };
 /** Told by the event that follows them. */
 const SILENT: ReadonlySet<string> = new Set(['gutter']);
 /** How each boss arrives and ends. The saints come and go as one. */
@@ -34,7 +34,7 @@ const ENDING: Partial<Record<EnemyKind, SoundId>> = { sexton: 'sextonDeath', sai
 export function collect(events: readonly GameEvent[], state: GameState): Hit[] {
   const w = Math.max(2, state.floor.width);
   const hits: Hit[] = [];
-  const kinds = new Map(state.enemies.map((e) => [e.id, e.kind]));
+  const kinds = new Map<number, string>(state.enemies.map((e) => [e.id, e.kind]));
   for (const e of events) if (e.type === 'enemyDeath' || e.type === 'enemySpawn') kinds.set(e.id, e.kind);
   const add = (id: SoundId | null, ms: number, x?: number): void => {
     if (!id) return;
@@ -62,7 +62,7 @@ export function collect(events: readonly GameEvent[], state: GameState): Hit[] {
       }
       case 'enemyMove': {
         const k = kinds.get(ev.id);
-        add(k === 'moth' ? 'flutter' : k === 'brute' || k === 'sexton' ? 'heavy' : k === 'wraith' || k === 'eclipse' || k === 'drownedSun' ? null : 'scuttle', at, ev.to.x);
+        add(k === 'moth' ? 'flutter' : k === 'brute' || k === 'sexton' ? 'heavy' : k === 'monstrance' ? 'chest' : k === 'echo' ? 'glass' : k === 'wraith' || k === 'eclipse' || k === 'drownedSun' ? null : 'scuttle', at, ev.to.x);
         break;
       }
       case 'enemyWindup': add('windup', at, ev.tiles[0]?.x); break;
@@ -117,7 +117,7 @@ export const wetOf = (id: SoundId): number => (id.startsWith('ui_') || MINOR.has
 /** Trim per sound in dB, set by measuring each one offline against a target peak (hurt -8, blade -16, feet -23 dBFS). */
 export const TRIM: Record<SoundId, number> = {
   step: 6, splash: 10, turn: 14, open: 14, close: 6, slash: 16, cut: 8, grind: 8, bump: 6, crash: 6, fall: 5, dissolve: 7, crumble:
-  6, scuttle: 19, heavy: 2, flutter: 12, windup: 13, swing: 8, chant: 10.5, freeze: 15, wake: 21, spawn: 8.5, hurt: 5, heal: 6, oil: 2,
+  6, scuttle: 19, heavy: 2, chest: 5, glass: 13, flutter: 12, windup: 13, swing: 8, chant: 10.5, freeze: 15, wake: 21, spawn: 8.5, hurt: 5, heal: 6, oil: 2,
   lowOil: 14, lampOut: 9, ash: 10, ignite: 6, snuff: 7, stairs: 7.5, pickup: 8, treasure: 6, tool: 12, flare: 10, fade: 13, gather: 10.5,
   relic: 10, toll: 3, raise: 6, wrath: 3, tideHigh: 4, tideLow: 3, omen: 5, sextonRise: 2, saintsDescend: 3, sunRise: 0, sextonDeath: 4, saintDeath: 4,
   sunDeath: 0, mourn: 3, turning: 7, death: 3, victory: 2, chime: 6, enter: 4,
@@ -178,6 +178,13 @@ export const SOUNDS: Record<SoundId, Play> = {
   },
   crumble: (k, o, t) => { thump(k, o, t, 50, 0.4, 0.3); crackle(k, o, t, { count: 16, span: 0.46, freq: 1200, gain: 0.44, decay: 0.05 }); },
   scuttle: (k, o, t, n) => { for (let i = 0; i < Math.min(4, 1 + n); i++) hiss(k, o, t + i * 0.034, { freq: 1050 + i * 170, q: 3, gain: 0.07, attack: 0.002, decay: 0.035 }); },
+  /** Claws on stone under a wooden box, and its rays shivering. */
+  chest: (k, o, t) => {
+    for (const at of [0, 0.07]) { tone(k, o, t + at, 190 - at * 500, { type: 'triangle', gain: 0.1, decay: 0.06 }); hiss(k, o, t + at, { freq: 1500, q: 2.4, gain: 0.07, decay: 0.03 }); }
+    tone(k, o, t + 0.08, hz(93), { gain: 0.012, decay: 0.16 });
+  },
+  /** A fingertip on a pane. */
+  glass: (k, o, t) => { tone(k, o, t, hz(86), { gain: 0.05, decay: 0.12 }); tone(k, o, t + 0.045, hz(93), { gain: 0.03, decay: 0.16 }); hiss(k, o, t, { freq: 3200, q: 2, gain: 0.03, decay: 0.03 }); },
   heavy: (k, o, t) => { thump(k, o, t + 0.08, 46, 0.36, 0.26); crackle(k, o, t + 0.09, { count: 3, span: 0.08, freq: 700, gain: 0.12 }); },
   flutter: (k, o, t) => { for (let i = 0; i < 5; i++) hiss(k, o, t + i * 0.03, { freq: 1900, q: 1.1, gain: 0.05, attack: 0.008, decay: 0.022 }); },
   windup: (k, o, t, n) => {

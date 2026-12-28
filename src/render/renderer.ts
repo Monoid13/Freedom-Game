@@ -182,6 +182,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     if (f.tiles.includes('pillar')) yield pillarKey(f.stratum);
     for (const t of ['glass', 'shrine'] as const) if (f.tiles.includes(t)) yield t;
     if (f.marks.some((m) => m.kind === 'grave')) yield 'grave';
+    // Any keeper may leave one, and the last blow is no moment to paint it.
+    if (f.boss) yield 'shade';
     for (const p of f.pickups) yield p.kind;
     for (const l of f.lights) if (l.kind !== 'moon') yield l.kind === 'sun' ? 'sunDisc' : l.kind;
     for (const e of s.enemies) for (const pose of ['idle', 'windup'] as const) for (const st of [false, true]) yield creatureKey(e.kind, pose, st);
@@ -339,6 +341,10 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       const f = l.kind === 'moon' ? 1 : 1 + calm * (l.kind === 'flare' ? 0.12 : 0.05) * Math.sin(t * 17 + l.id);
       const dying = l.ttl !== null && l.ttl <= 2 ? 0.7 : 1;
       addLight(l.x + 0.5, l.y + 0.5, l.kind === 'moon' ? 2.4 : 0.6, l.radius + 1.2, c, (l.kind === 'moon' ? 1.5 : 2.3) * f * dying, 0);
+    }
+    // A shining reliquary: light falls on it, and it passes that on.
+    for (const a of scene.actors.values()) {
+      if (a.stone > 0.02 && (a.kind as string) === 'monstrance') addLight(a.x + 0.5, a.y + 0.5, 0.9, 3.2, p.brazier, 2 * a.stone * (1 + calm * 0.05 * Math.sin(t * 6.1 + a.seed)), 0);
     }
     bodyN = 0;
     for (const a of scene.actors.values()) {
@@ -592,6 +598,11 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     sp.rg = RIM_FLESH[1] * rim + pal.rim[1] * 0.13 * dark;
     sp.rb = RIM_FLESH[2] * rim + pal.rim[2] * 0.13 * dark;
     if (a.stone > 0.5) { const q = (contrast ? 0.3 : 0.1) * a.stone; sp.rr += q; sp.rg += q; sp.rb += q; }
+    if (a.data.loose) {
+      // Light has no hold on it: it burns along its edges.
+      const q = 0.75 + 0.25 * Math.sin(time * 4.3 + a.seed);
+      sp.rr += 1.1 * q; sp.rg += 0.42 * q; sp.rb += 0.06 * q;
+    }
     if (hit > 0 && !scene.reducedMotion) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = 0.55 * clamp01((hit - 0.72) / 0.2); }
     if (!mirror) {
       const r = isBoss(a.kind) ? 0.62 : a.kind === 'brute' ? 0.5 : 0.36;
@@ -607,6 +618,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const fr = framesOf(a.kind);
     const w = a.wind ? 2 : 0;
     putSprite(g, fr[w]!, fr[w + 1]!);
+    if (!mirror && (a.kind as string) === 'monstrance' && a.stone > 0.02) fx(FX.pool, sp.x, y - 0.8, 0.7, 0.7, HOT, 0.45 * a.stone, 0, y);
   }
   const BLACK: RGB = [0, 0, 0];
   const STONE: RGB = [0.34, 0.33, 0.31];
@@ -836,6 +848,17 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         sp.rr = sp.rg = sp.rb = 0;
         sp.glow = 0.8 + 0.5 * Math.sin(time * 1.5 + m.id);
         putSprite(g, prop('grave'), prop('grave'));
+      } else if ((m.kind as string) === 'shade') {
+        // It gives no light to anything else, but can be found from across a dark room.
+        const q = 0.5 + 0.5 * Math.sin(time * 1.7 + m.id);
+        under(FX.gloom, x, y, 0.95, 0.85, VIOLET, 0.75);
+        freshSprite(x, y);
+        sp.flat = FLAT;
+        sp.rr = sp.rg = sp.rb = 0;
+        sp.glow = 0.95 + 0.45 * q;
+        sp.scale = 1.04 + 0.03 * q;
+        putSprite(g, prop('shade'), prop('shade'));
+        under(FX.pool, x, y, 0.95, 0.8, VIOLET, 0.28 + 0.14 * q);
       } else {
         for (let i = 0; i < 14; i++) {
           const a = hash2(m.id, i) * 6.283;
@@ -913,7 +936,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         else if (hold && !a.held) fx(FX.eyeShut, x, top + bob, g1 * 1.2, g1 * 1.2, ICE, 1);
         else if (free) fx(FX.eyeOpen, x, top, g1 * 0.8, g1 * 0.8, REDUI, 0.6);
         else if (hold) fx(FX.eyeShut, x, top, g1 * 0.8, g1 * 0.8, ICE, 0.5);
-      } else if (a.wind && !a.held && live) fx(FX.warn, x, top, g1 * (1 + 0.08 * Math.sin(time * 8)), g1 * (1 + 0.08 * Math.sin(time * 8)), REDUI, 1);
+      } else if (a.data.loose && !a.wind && live) fx(FX.eyeOpen, x, top, g1 * 0.85, g1 * 0.85, LOOSE, 0.9);
+      else if (a.wind && !a.held && live) fx(FX.warn, x, top, g1 * (1 + 0.08 * Math.sin(time * 8)), g1 * (1 + 0.08 * Math.sin(time * 8)), REDUI, 1);
     }
     if (pv && pv.damage > 0) {
       const b = o?.hover && pv.verb === 'move' ? o.hover : s.player;
@@ -929,6 +953,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   const PIP_STONE: RGB = [0.72, 0.72, 0.7];
   const GOLDUI: RGB = [1, 0.8, 0.35];
   const REDUI: RGB = [1, 0.33, 0.2];
+  const LOOSE: RGB = [1, 0.62, 0.22];
   const ICE: RGB = [0.7, 0.84, 1];
 
   /* ---------- frame ---------- */

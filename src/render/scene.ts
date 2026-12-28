@@ -810,6 +810,22 @@ export class Scene {
         this.ring(p.toX + 0.5, p.toY + 0.5, 1.2, 900, [0.7, 0.5, 1.5]);
         return;
       }
+      case 'shadeLeft':
+        // It settles where the keeper stood, once the keeper is gone.
+        this.ring(x, y, 1.6, 1100, [0.7, 0.5, 1.5]);
+        this.fx.emit(x, y, { count: 24, life: 1.6, size: 0.08, speed: 0.5, lift: 0.5, color: [0.7, 0.5, 1.5], jitter: 0.45 });
+        break;
+      case 'shadeBurnt':
+        this.ring(x, y, 1.3, 700, [1.5, 0.9, 0.4]);
+        this.fx.emit(x, y + 0.2, { count: 30, life: 1.2, size: 0.07, speed: 0.4, lift: 1.8, color: [1.6, 0.8, 0.3], jitter: 0.4 });
+        this.fx.emit(x, y, { count: 14, life: 1.5, size: 0.18, speed: 0.3, lift: 0.9, color: [0.24, 0.18, 0.34], alpha: 0.6, jitter: 0.3, grow: 0.25 });
+        break;
+      case 'woken':
+        // The stone cracks from within.
+        this.chips(x, y, 16, 0, 6.283, 1.6);
+        this.ring(x, y - 0.2, 0.75, 420, [1.4, 0.62, 0.18]);
+        this.fx.emit(x, y - 0.2, { count: 10, life: 0.8, size: 0.05, speed: 0.6, lift: 1.4, color: EMBER, jitter: 0.3 });
+        break;
       case 'crumble': this.chips(x, y, 22, 0, 6.283, 1.6); return;
       case 'tideTurning':
         for (let i = 0; i < 3; i++) this.ring(x, y - 0.6, 1.4 + i, 500 + i * 240, isInverted(this.state!) ? [1.4, 0.8, 0.3] : [0.4, 1.2, 1.1]);

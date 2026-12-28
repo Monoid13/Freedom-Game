@@ -130,3 +130,27 @@ describe('scene', () => {
     expect(new Set(['cloister', 'cistern', 'undersun'].map(seedOf)).size).toBe(3);
   });
 });
+
+describe('what only some rule sets know', () => {
+  it('tells of shades and of stone that wakes', () => {
+    const s = run();
+    s.enemies = [foe(1, 'husk', 4, 4)];
+    for (const [name, sound] of [['shadeLeft', 'omen'], ['shade', 'omen'], ['shadeBurnt', 'dissolve'], ['woken', 'wake']] as const) {
+      const scene = new Scene(50);
+      scene.reset(s);
+      const emit = vi.spyOn(scene.fx, 'emit');
+      const ev: GameEvent = { type: 'enemySpecial', id: 1, name, at: { x: 4, y: 4 } };
+      scene.apply(s, [ev]);
+      for (let i = 0; i < 30; i++) scene.update(16);
+      expect(emit.mock.calls.some(([x, y]) => Math.hypot(x - 4.5, y - 4.5) < 1), name).toBe(true);
+      expect(collect([ev], s).map((h) => h.id), name).toEqual([sound]);
+    }
+  });
+
+  it('gives the reliquary and the mirror a step of their own', () => {
+    const s = run();
+    s.enemies = [foe(1, 'monstrance' as EnemyKind, 2, 2), foe(2, 'echo' as EnemyKind, 5, 5)];
+    const moves: GameEvent[] = s.enemies.map((e) => ({ type: 'enemyMove', id: e.id, from: { x: e.x, y: e.y }, to: { x: e.x + 1, y: e.y } }));
+    expect(collect(moves, s).map((h) => h.id).sort()).toEqual(['chest', 'glass']);
+  });
+});
