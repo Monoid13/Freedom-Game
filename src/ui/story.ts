@@ -41,6 +41,21 @@ export function nextInscription(stratum: Stratum, floor: number, shown: readonly
   return pool.length ? pool[pick % pool.length]! : null;
 }
 
+/**
+ * From the lamplighter before this one, to whoever comes after. Never sent. Each is found by doing one unusual thing,
+ * in any order, so each stands alone.
+ */
+export const LETTERS = {
+  quarrel: 'You will hear that they hunt us together. They do not. I have seen a singer cut down a husk that stood in its way, and not miss a note. They are no more a pack than people waiting on the same bridge.',
+  softly: 'I went down three floors today and hurt nobody. I walked with my face to them, all the way, saying good afternoon. It takes longer. I had not known how loud the knife was until I left it in its sheath.',
+  clean: 'The mason\u2019s boy asked me if it hurts them to be pushed. I said stone feels nothing. Then I went home and could not eat. I have never once asked one that was awake.',
+  shut: 'My lamp broke on the second landing and I did the rest with my eyes closed. It is not so dark down there. One learns who is standing where by who has stopped breathing. I think some of them were being quiet for my sake.',
+  empty: 'They will offer you things on the stair. Rings, hooks, a saint\u2019s left hand. I took nothing once, to see. It was very quiet. Then, I swear to you, something held the door.',
+  rounds: 'Old Pell made his novices do the twenty-four rooms before he gave them a wick. I hated him for it. I was forty before I noticed that every way I had ever got out of anything was one of his rooms.',
+  shelf: 'Four lamps on the shelf and I have carried them all. The hooded one is for people who know what they are looking for. The narrow one is for the proud. The round one is for the frightened, and it is the best of them. The double one was made for someone with nobody to walk behind them.',
+  late: 'I counted wrong. I thought there were seven evenings\u2019 worth of oil left in the world and there were eight. So I went down once more with everything against me, and it was the same stair. Whoever you are: it was always the same stair. I am leaving you the good boots.',
+} as const;
+
 /** Shown when a keeper falls in darkness. */
 export const SHADE = { title: 'A shade follows you', text: 'It fell in the dark, and there was nothing to hold it there.' } as const;
 
@@ -93,15 +108,17 @@ export const ENDINGS = {
 
 /** The whole rulebook, for looking things up. */
 export const RULES: readonly [string, string][] = [
-  ['Light', 'A creature in light is stone. It cannot act, and your blade cannot hurt it, but you can shove it. A creature in darkness is flesh. It moves, strikes, and can be killed.'],
-  ['Your lantern', 'It shines the way you face, and you face the way you move. Turning in place and working the shutter each take a turn. Open, it burns 1 oil a turn. Shut, it burns none.'],
+  ['Light', 'A creature in light is stone: held, safe from your blade, easy to shove. In darkness it is flesh: free, and mortal.'],
+  ['Your lantern', 'It shines the way you face, and you face the way you move. Turning in place takes a turn, and so does the shutter.'],
+  ['Oil', 'An open lantern burns 1 oil a turn, a closed one none. Without oil it is dark. Kills, flasks and each new floor give more.'],
   ['Shadows', 'Walls, pillars and most stone creatures stop light. Whatever stands behind them is free.'],
-  ['A turn', 'You act. The light falls anew. Every creature it does not hold then acts, all by that same light.'],
-  ['Attacks', 'A creature marks the tiles it will strike, and strikes them a turn later. Light holds a raised attack; it does not cancel it. Shoving the creature away does.'],
-  ['Shoving', 'Shoved stone slides until something stops it. A pit: it is gone, and pays double ash. Another creature: both are hurt, stone or not. A wall: it only stops.'],
-  ['Braziers', 'Light them all to open the stair. Nothing in their light can be killed by your blade. Stone that stands ten turns in it falls to dust and pays nothing. A fire that shines on a boss goes out.'],
-  ['The Gathering', 'The bell counts down. When it runs out something new crawls from the dark, and it comes sooner each time. While your lantern is dark the bell counts twice as fast, unless you carry the Votive.'],
-  ['Ash and oil', 'Kills give both. Shrines take ash. Oil also comes with each descent and from flasks. After a boon you may buy another with ash.'],
+  ['A turn', 'You act. The light falls anew. Then every creature it does not hold acts, all by that same light.'],
+  ['Attacks', 'A creature marks tiles, and strikes them a turn later. Light only delays a raised attack. Shoving the creature away ends it.'],
+  ['Shoving', 'Shoved stone slides until something stops it. Against another creature, both are hurt. In a pit it is gone, and pays double ash.'],
+  ['Braziers', 'Light them all to open the stair. After ten turns in their light stone falls to dust, for no ash. A keeper puts out fires.'],
+  ['The Gathering', 'At zero something new crawls out of the dark, and sooner each time. While your lantern is dark the bell counts two a turn.'],
+  ['Keepers', 'On floors 4, 8 and 12 only the keeper\u2019s death opens the stair.'],
+  ['Ash', 'Kills leave ash. Shrines take it for hearts, oil and relics. After a floor, one more boon can be bought with it.'],
 ];
 
 /** How to do what each lesson asks, for keys and mouse, and for touch. Index = lesson - 1. */

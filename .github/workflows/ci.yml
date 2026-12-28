@@ -50,4 +50,4 @@ jobs:
       - if: matrix.engine == 'firefox'
         run: sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0
       # Firefox offers WebGL2 only where there is a display.
-      - run: ${{ matrix.engine == 'firefox' && 'HEADED=1 xvfb-run -a ' || '' }}npm run e2e -- --browser ${{ matrix.engine }} --smoke
+      - run: ${{ matrix.engine == 'firefox' && 'HEADED=1 xvfb-run -a ' || '' }}npm run e2e -- --browser ${{ matrix.engine }}

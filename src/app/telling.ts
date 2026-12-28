@@ -107,15 +107,15 @@ export function forecast(state: GameState, action: Action): Forecast {
   // After the last heart nothing else matters.
   if (fatal) return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal };
   const alive = (id: number): boolean => !preview.kills.includes(id);
-  say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be freed', 'will be freed');
-  say('held', preview.frozen.filter((id) => alive(id) && !now.frozen.includes(id)), 'will be frozen', 'will be frozen');
+  say('free', preview.freed.filter((id) => alive(id) && !now.freed.includes(id)), 'will be free', 'will be free');
+  say('held', preview.frozen.filter((id) => alive(id) && !now.frozen.includes(id)), 'will be held', 'will be held');
   if (preview.threatened.some((t) => same(t, landing(state, action, preview)))) {
-    phrases.push({ tone: 'bad', ids: [], text: 'Then a blow is raised at you, to fall a turn later.' });
+    phrases.push({ tone: 'bad', ids: [], text: 'Then an attack is raised at you, to fall a turn later.' });
   }
   const still = preview.freed.filter((id) => alive(id) && now.freed.includes(id));
   // What stays as it was gives way when there is much that changes: it is shown whenever nothing is pointed at.
   if (phrases.length < CROWDED || action.type === 'wait') say('free', still, 'is free to act', 'are free to act');
-  if (!phrases.length) say('held', preview.frozen.filter(alive), 'stays frozen', 'stay frozen');
+  if (!phrases.length) say('held', preview.frozen.filter(alive), 'stays held', 'stay held');
   if (!phrases.length) phrases.push({ tone: 'calm', ids: [], text: 'Nothing stirs.' });
   return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal: false };
 }
@@ -187,7 +187,7 @@ export function readTile(state: GameState, v: Vec): { name: string; text: string
   if (kind === 'brazier') {
     const b = state.floor.braziers.find((x) => same(x, v));
     return b?.lit
-      ? { name: 'Lit brazier', text: 'Turns everything near it to stone, so nothing beside it can be killed by your blade. It burns until something puts it out.', lit }
+      ? { name: 'Lit brazier', text: 'Its light turns creatures to stone, and after ten turns to dust.', lit }
       : { name: 'Cold brazier', text: 'Walk into it to light it. When every brazier burns, the stair opens.', lit };
   }
   if (kind === 'stairs') {
@@ -231,7 +231,7 @@ export function narrate(before: GameState, events: readonly GameEvent[], after: 
       case 'brazier': out.push(ev.lit ? 'The brazier catches.' : 'A brazier goes out.'); break;
       case 'stairsOpen': out.push('Stone grinds. The stair is open.'); break;
       case 'enemySpawn': out.push(`${cap(newcomer(ev.kind))} crawls out of the dark.`); break;
-      case 'pickup': out.push({ oil: 'You refill the lamp.', heart: 'You take the votive heart.', ash: 'You gather the ash.', tool: 'You take the tool.' }[ev.kind]); break;
+      case 'pickup': out.push({ oil: 'You refill the lantern.', heart: 'You take the votive heart.', ash: 'You gather the ash.', tool: 'You take the tool.' }[ev.kind]); break;
       case 'lightExpired': out.push('A light burns out.'); break;
       case 'enemySpecial': if (ev.name === 'shade') out.push('Something gets up in the dark where the keeper fell, and follows you.'); break;
       case 'shutter': out.push(ev.open ? 'You open the shutter.' : 'You close the shutter.'); break;

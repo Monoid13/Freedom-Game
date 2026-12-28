@@ -8,13 +8,13 @@ const meets = (kind: EnemyKind) => (s: GameState): boolean => s.enemies.some((e)
 
 /** Most pressing first: only one is shown at a time. */
 export const HINTS: readonly Hint[] = [
-  { id: 'sexton', icon: 'sexton', when: meets('sexton'), text: 'The Sexton never strikes until he is hurt. Only a dark grave gives up a husk. Shove one into him while it is stone, or turn away and let him come.' },
+  { id: 'sexton', icon: 'sexton', when: meets('sexton'), text: 'The Sexton raises husks from dark graves, and does not strike until he is hurt. Shove a stone husk into him.' },
   { id: 'saints', icon: 'saintA', when: meets('saintA'), text: 'Your light holds only the nearer Saint. Watch where the other one stands, and strike the one that is dark.' },
   { id: 'sun', icon: 'drownedSun', when: meets('drownedSun'), text: 'At high tide the rule turns over: light frees, darkness holds. The tide is written beside its health.' },
-  { id: 'gathering', icon: 'bell', when: (s) => s.floor.gatherIn <= 12 && s.floor.gatherings === 0, text: 'The bell is nearly at zero. Then something new crawls out of the dark, and again sooner each time. Finish this floor and go down.' },
+  { id: 'gathering', icon: 'bell', when: (s) => s.floor.gatherIn <= 12 && s.floor.gatherings === 0, text: 'The bell is nearly at zero. Then something new crawls out of the dark, and sooner each time. Finish this floor and go down.' },
   { id: 'bite', icon: 'heart', when: (s) => s.floor.gatherings >= GATHER_BITE - 4, text: 'You have been here very long. Soon the Gathering will cost you a heart each time it comes. Go down.' },
-  { id: 'oil', icon: 'oil', when: (s) => s.player.oil <= 15, text: 'An open lantern burns 1 oil a turn. Shut it when there is nothing to hold. Kills, flasks and the next floor give more.' },
-  { id: 'moth', icon: 'moth', when: meets('moth'), text: 'A Lamp Moth is the other way round: light sets it flying, darkness makes it rest. Shut the lantern, then strike it.' },
+  { id: 'oil', icon: 'oil', when: (s) => s.player.oil <= 15, text: 'An open lantern burns 1 oil a turn. Close it when there is nothing to hold. Kills, flasks and the next floor give more.' },
+  { id: 'moth', icon: 'moth', when: meets('moth'), text: 'A Lamp Moth is the other way round: light frees it, darkness holds it. Close the shutter, then strike it.' },
   { id: 'cantor', icon: 'cantor', when: meets('cantor'), text: 'A Cantor sings down a whole row or column. Leave the line, or put a creature or a pillar between you.' },
   { id: 'lurcher', icon: 'lurcher', when: meets('lurcher'), text: 'A Lurcher moves two tiles a turn and walks around your light. Do not count on it being far away.' },
   { id: 'brute', icon: 'brute', when: meets('brute'), text: 'A Bellringer cannot be shoved, and it hits hard. Step aside when it swings, then strike it in the dark.' },
@@ -23,8 +23,8 @@ export const HINTS: readonly Hint[] = [
   { id: 'wraith', icon: 'wraith', when: meets('wraith'), text: 'A Wraith walks through walls. Only light stops it, so do not trust your back to stone.' },
   { id: 'shrine', icon: 'ash', when: (s) => s.floor.tiles.includes('shrine') && s.player.ash >= 4, text: 'There is a shrine on this floor. Walk into it to trade ash for hearts, oil or a relic.' },
   { id: 'stair', icon: 'stair', when: (s) => s.floor.stairsOpen && s.floor.index === 1, text: 'Every brazier burns, so the stair is open. Walk onto it to go down. Whatever is left up here can stay.' },
-  { id: 'crumble', icon: 'brazier', when: (s) => s.enemies.some((e) => (e.data.bask ?? 0) >= CRUMBLE / 2), text: `Stone that stands ${CRUMBLE} turns in firelight falls to dust and pays nothing. To earn from a creature, end it before that.` },
-  { id: 'pit', icon: 'procession', when: (s) => s.floor.tiles.includes('pit'), text: 'Stone that you shove slides until something stops it. Send it into a pit and it is gone, for double ash.' },
+  { id: 'crumble', icon: 'brazier', when: (s) => s.enemies.some((e) => (e.data.bask ?? 0) >= CRUMBLE / 2), text: `Stone that stands ${CRUMBLE} turns in firelight falls to dust and pays nothing. Deal with it before that.` },
+  { id: 'pit', icon: 'procession', when: (s) => s.floor.tiles.includes('pit'), text: 'Shoved stone slides until something stops it. Send a creature into a pit and it is gone, for double ash.' },
 ];
 
 export const nextHint = (s: GameState, given: readonly string[]): Hint | null =>

@@ -148,8 +148,36 @@ Final sample at vigil 0: naive 0/200; learner (a 2-ply bot with one careless mov
 | 2026-12-28 | Worker B | The review counted 11 and showed 10; reading the diff again found three more faults | Fixed and tested: sprites from empty mip levels, light sent to a dead Saint, a forecast missing after a reset | The missing one cannot be named, so the whole change was read again |
 | 2026-12-28 | Lead | A random-input run left the page once, and an offline test failed once in CI | Both were treated as faults, not as flaky tests | Both were real: 47 of 240 swipes left the game, and early offline play had no copy |
 
+## Round 4 — Worker B: first paint, the feel of a blow, and what newer rules will need
+
+| Date | Agent | Data | Decision | Reasoning |
+| --- | --- | --- | --- | --- |
+| 2026-12-28 | Worker B | Title at 1366x768, software GL, best of 9 runs taken in turns on a busy machine: 1272 ms before, 834 ms after; the first drawing 854 and 323 ms. One frame took 490 ms, now about 105 ms at half size | Arcades drawn only where they cover something, a small effect shader of their own, and a scale chosen after five frames | Full-screen layers cost most where there is no graphics card |
+| 2026-12-28 | Worker B | First floor, same runs: 1035 ms before, 1048 ms after; more than half is the driver compiling | No gain claimed. The way forward is to start the board's shaders while the menu is up | Drawing less does not help when the compiler is the wait |
+| 2026-12-28 | Worker B | The budget check failed. Under load the page stood still for up to 56 ms, asking the driver for its shaders in the frame that uploaded the floor and drew it | A fence is watched instead, then the programs are collected 4 ms a frame; the longest such wait seen since is 19 ms | A question to the driver waits for everything it was told before |
+| 2026-12-28 | Worker B | Strips at 60 frames a second: strike, blow taken and pit fall read weakest | Longer reach, knock-back away from the blow, shorter flash, a fall that tips over the rim; all within the 340 ms turn | The weight of a blow is in the body that takes it |
+| 2026-12-28 | Worker B | A keeper's shade was drawn as salt, and woken stone looked like any other stone | The shade lies aslant in violet and shows in the dark; woken creatures burn along their edges under an open eye | Both change what the player should do next |
+| 2026-12-28 | Worker B | Two creatures, their steps and three rooms were drawn before their rules exist; tried on a scratch copy with the newer rules and the two kinds added by hand | Shipped now, unused until the rules know them | The rules can land without waiting for pictures |
+| 2026-12-28 | Worker B | Film of 18 turns by a bot with real keys: 90 frames, 640x384, 1863 kB | `docs/play.webp`, made again with `node tests/visual/loop.mjs` | A moving picture explains the light faster than words |
+## Round 4 — Worker C: looking back, help in the Stations, the other ending, reasons to return, one glossary
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-27 | Worker C | Forecasts are exact, but after a death there was no way to check that against memory | The last 12 turns are kept with the descent and can be stepped through on the board, each with the forecast that was given; "Try again" keeps the focus | A death is accepted when it can be seen to have been foretold |
+| 2026-12-27 | Worker C | The solver proves a shortest way for every station | After three times par (at least 15 actions) or four minutes a step is offered: it takes back what led astray, shows the step, and does it on a second press. The station is marked "with help" until solved alone. Hidden until the core carries the solutions | Being stuck should end neither the evening nor the honesty of the record |
+| 2026-12-27 | Worker C | Stations change places this round; records were kept by place | Records are kept by a lasting id; profile version 3 moves old ones | An update must not hand one room's record to another |
+| 2026-12-27 | Worker C | Read as a list, the 10 deeds were done by simply getting deeper; after the first ending only the vigils and the other ending were left | Eight deeds that ask for another way to play, each paid with a letter to read; vigils shown for each lantern; four weeks of dailies; one thing to try named after a descent | Something new at 5 and 20 hours, without grind and without power |
+| 2026-12-27 | Worker C | One thing had several names (frozen, held, stone; blow, wind-up, raised attack; run, descent; win, ending); 10 rule texts were over 25 words | One glossary; a unit test holds rules, hints and deeds to it and to 25 words. Voices on the walls are exempt | Rules are read in a hurry |
+| 2026-12-27 | Worker C | A device drawing a frame in 190 ms was judged after 13 of them | Eight frames in a row over 90 ms are verdict enough | Nobody should wait for the obvious |
 ## Fix — Worker A: the first lesson
 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-28 | Worker A | Found by Worker C playing as a newcomer: the shortest way through lesson 1 took 39 actions, mostly turning in place to wear down an 8-heart Bellringer, which no text taught; following the text led to a blow with no way out | A husk instead of the Bellringer, and the brazier straight up the alcove with the stair beside it. The shortest way is now 9 actions, all of them steps, and it is the way the text describes | Earlier tests proved only that the lesson could be solved and not skipped. They now also bound the length of all four lessons (9, 15, 11 and 10 actions) and play the text of each one literally to its end |
+
+## Lead: Firefox in CI
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Lead | The complete selection in Firefox froze for 30 s in one to three tests, each time others. Measured on one virtual display: a window alone draws 59 frames a second, and 0 while another window covers it | Shares that run side by side each get their own display. No retry and no longer limit | The game was never frozen; the rig hid its windows behind each other |
+| 2026-12-28 | Lead | The quick selection missed two layout faults that the complete one found in Firefox | CI runs the complete selection in Firefox and WebKit on every push | It costs three minutes and finds what players would |
