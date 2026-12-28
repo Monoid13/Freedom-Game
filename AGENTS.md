@@ -14,9 +14,9 @@ The lead updates this section whenever responsibilities change.
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
 | Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Integration, playable preview builds, round planning |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 3: creatures instead of the clock as the danger, expert pressure, new rooms, better Stations |
-| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-audio` | Pull request 3 review findings, then round 4: first paint, combat feel, new creatures |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-interface` | Round 3 fixes (swipe, offline, shrine, focus), then round 4: other browsers, replays, Station help, text edit |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-simulation` | Round 3: creatures instead of the clock as the danger, expert pressure, dusk as a choice, Station ids and solutions, new rooms |
+| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-audio` | Round 5: the pause at start-up, first floor sooner, reduced motion, creatures readable at a glance, sound cues |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-app` | Round 5: play as a newcomer, accessibility, robustness, faster browser tests |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.
