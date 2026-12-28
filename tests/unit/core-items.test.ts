@@ -277,6 +277,7 @@ describe('omens and vigils', () => {
     const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
     expect([struck(2), struck(3)]).toEqual([1, 2]);
     expect(run(4).player.maxHp).toBe(run(3).player.maxHp - 1);
+    expect(run(4).player.hp).toBe(run(4).player.maxHp - 1);
     const mends = (vigil: number): boolean => shrineOffers(run(vigil)).some((o) => o.type === 'heal');
     expect([mends(3), mends(4)]).toEqual([true, false]);
     const kinds = (vigil: number, kind: string, index = 3): number => floor(null, vigil, index).enemies.filter((e) => e.kind === kind).length;
@@ -293,12 +294,25 @@ describe('omens and vigils', () => {
       return play(s, wait).s.enemies.length - s.enemies.length;
     };
     expect([called(6), called(7)]).toEqual([1, 2]);
+    const pair = run(7);
+    pair.floor.gatherIn = 1;
+    expect(play(pair, wait).s.enemies.filter((e) => e.data.called).map((e) => e.kind)).toEqual(['husk', 'lurcher']);
     const crept = (vigil: number, a: Action): number => play(scene('#########\n#@...r..#\n#########', { vigil }), a).s.enemies[0]!.x;
     expect([crept(7, move(E)), crept(8, move(E)), crept(8, wait)]).toEqual([5, 4, 5]);
+  });
+  test('on the Long Night, a guttering lantern cannot light a monstrance', () => {
+    const s = scene('########\n#@..Qh.#\n########', { vigil: 8 });
+    expect(previewAction(s, wait).frozen).toEqual(s.enemies.map((e) => e.id));
+    expect(previewAction(s, move(E)).frozen).toEqual([]);
+    expect(who(play(s, move(E)).s, 'monstrance')!.x).toBe(3);
+    s.floor.lights.push({ id: s.nextId++, kind: 'moon', x: 4, y: 1, radius: 0, ttl: null });
+    expect(previewAction(s, move(E)).frozen).toEqual(s.enemies.map((e) => e.id));
+    expect(who(play(s, move(E)).s, 'monstrance')!.x).toBe(4);
   });
   test('at least half of what lives on a floor can be held by light, at every depth and vigil', () => {
     for (let k = 0; k < 6; k++) for (let index = 1; index < 12; index++) if (index % 4) for (const vigil of [0, 2, 8]) {
       const { enemies } = makeFloor({ seed: `half${k}`, index, omen: null, vigil, lantern: 'hooded', relics: [], locked: [], nextId: 1 });
+      if (vigil >= 5) expect(enemies.some((e) => e.kind === 'wraith' && e.data.loose === 2)).toBe(true);
       expect(2 * enemies.filter((e) => e.data.loose).length).toBeLessThanOrEqual(enemies.length);
     }
   });
@@ -311,6 +325,7 @@ describe('omens and vigils', () => {
     const one = play(at, { type: 'choose', index: mend(at) }).s;
     expect(one).toMatchObject({ phase: 'boon', mends: 1, player: { hp: 1 + MEND_HEARTS, ash: 60 - MEND_PRICE } });
     expect(one.offers[mend(one)]!.cost).toBe(MEND_PRICE + MEND_RISE);
+    expect(step(one, { type: 'choose', index: mend(one) }).ok).toBe(false);
     expect(play(one, { type: 'choose', index: 0 }).s.phase).toBe('path');
     expect(mend(play({ ...s, player: { ...s.player, hp: s.player.maxHp } }, move(E)).s)).toBe(-1);
     expect(mend(play({ ...s, vigil: 4 }, move(E)).s)).toBe(-1);

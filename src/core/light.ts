@@ -105,15 +105,15 @@ export function lanternReach(s: GameState): number {
 export const lampDir = (f: Floor): Dir => (Math.floor(f.turn / LAMP_TURNS) & 3) as Dir;
 
 /** Light as bits per tile. Zero means dark. `echo` adds lantern light held over from before the action. */
-export function lightBits(s: GameState, echo?: Uint8Array | null): Uint8Array {
+export function lightBits(s: GameState, echo?: Uint8Array | null, gutter = false): Uint8Array {
   const f = s.floor, p = s.player, out = new Uint8Array(f.tiles.length);
   fillOccluders(f, s.enemies);
-  if (p.shutterOpen && p.oil <= 0) {
+  if (!gutter && p.shutterOpen && p.oil <= 0) {
     // The wick still glows: an empty lantern lights the one tile you face, so the dark is never a dead end.
     out[p.y * f.width + p.x]! |= LANTERN;
     const ember = (p.y + DY[p.dir]) * f.width + p.x + DX[p.dir];
     if (f.tiles[ember] !== 'wall' && f.tiles[ember] !== 'pillar') out[ember]! |= LANTERN;
-  } else if (p.shutterOpen) {
+  } else if (!gutter && p.shutterOpen) {
     const reach = lanternReach(s), has = (id: string): boolean => p.relics.includes(id);
     const veil = has('thin_veil') ? WALL | PILLAR : 7, gap = has('far_lens');
     out[p.y * f.width + p.x]! |= LANTERN;
@@ -126,7 +126,7 @@ export function lightBits(s: GameState, echo?: Uint8Array | null): Uint8Array {
       if (p.lantern === 'janus' || (p.flags.mirror ?? 0) > 0) cone(out, f, p.x, p.y, ((p.dir + 2) & 3) as Dir, false, reach, narrow, veil);
     }
   }
-  if (echo) for (let i = 0; i < out.length; i++) out[i]! |= echo[i]! & LANTERN;
+  if (!gutter && echo) for (let i = 0; i < out.length; i++) out[i]! |= echo[i]! & LANTERN;
   const hearth = reachSq(BRAZIER_RADIUS + (p.relics.includes('cracked_halo') ? 1 : 0));
   for (const b of f.braziers) if (b.lit) circle(out, f, b.x, b.y, hearth, HEARTH, 7);
   for (const l of f.lights) circle(out, f, l.x, l.y, reachSq(l.radius), l.kind === 'flare' ? FLARE : GLOW, 7);
