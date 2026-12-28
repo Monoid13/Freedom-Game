@@ -12,7 +12,7 @@ export const RUN_VERSION = 1;
  * Which rules the state was last played by. Older ones go on under the present rules, and the player is told so. This is
  * not the version: a tab that still runs the page of before can read the file, and must not set it aside.
  */
-export const RUN_RULES = 4;
+export const RUN_RULES = 5;
 
 export interface Run {
   version: number;
@@ -89,7 +89,7 @@ export const saveRun = (store: Store, run: Run): void => store.set(RUN_KEY, JSON
 export const clearRun = (store: Store): void => store.remove(RUN_KEY);
 
 /** `probe` lets the caller reject states the simulation itself cannot work with. */
-export function loadRun(store: Store, probe: (state: GameState) => void): { run: Run | null; damaged: boolean; older?: boolean } {
+export function loadRun(store: Store, probe: (state: GameState) => void): { run: Run | null; damaged: boolean; change?: 'rules' | 'mending' } {
   const text = store.get(RUN_KEY);
   if (text === null) return { run: null, damaged: false };
   const raw = parse(text);
@@ -97,17 +97,18 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
     if (isDict(raw) && raw.version === RUN_VERSION && validState(raw.state)) {
       probe(raw.state);
       const rules = isInt(raw.rules) ? raw.rules : 1;
-      // The vigils up to these are what they were. What stands in place of the others asks for other things, and nobody
-      // agreed to that halfway down. Between the third rules and the fourth nothing else has changed.
-      const lifted = raw.state.vigil > (rules < 2 ? 0 : rules < 3 ? 2 : rules < 4 ? 5 : Infinity);
+      // Lift a vigil whose rules would change halfway down. The new wound at vigil 4 only applies at the start.
+      const lifted = raw.state.vigil > (rules < 2 ? 0 : rules < 3 ? 2 : rules < 5 ? 4 : Infinity);
       const changed = rules < 3 || lifted;
+      // Existing offers keep the price already shown. Check each replay against the saved state under the new prices.
+      const dearer = rules < 5 && raw.state.vigil < 4;
       let { state } = raw;
       if (lifted) state = { ...state, vigil: 0 };
       // Nor is there a second boon to buy: what was still on offer then is a gift, and must not be shown with a price.
       if (rules < 2) state = { ...state, offers: state.phase === 'boon' ? state.offers.map((o) => ({ ...o, cost: 0 })) : state.offers };
       return {
         damaged: false,
-        older: changed,
+        change: changed ? 'rules' : dearer ? 'mending' : undefined,
         run: {
           version: RUN_VERSION,
           rules: RUN_RULES,

@@ -36,13 +36,14 @@ export class Session {
     this.run = saved.run;
     if (loaded.damaged) this.notice = 'Your saved progress could not be read. It has been set aside and a new record begun.';
     else if (saved.damaged) this.notice = 'The descent you left could not be read and has been set aside. Everything else is intact.';
-    else if (saved.run && saved.older) {
+    else if (saved.change === 'mending') this.notice = 'Mending after the first heart now costs more ash. Any price already on offer still stands.';
+    else if (saved.run && saved.change) {
       const { vow } = saved.run;
       this.notice = `The rules have changed since you left your descent. It goes on under the new ones${vow ? `, but free of its vigil. An ending still counts for vigil ${vow}` : ''}.`;
     } else if (!store.durable) this.notice = 'This page may not save anything here. You can play, but nothing is kept when it closes.';
     if (this.run) this.lastLantern = this.run.state.player.lantern;
     // Said once.
-    if (saved.older) this.persist();
+    if (saved.change) this.persist();
   }
 
   get durable(): boolean { return this.store.durable; }

@@ -792,28 +792,66 @@ describe('progress carried as a text', () => {
 
 /**
  * Written by the page of round 6, before the rules of round 3 of the simulation, and by the page of round 7, before
- * those of its round 4. The names say where each was left. Of the vigils of round 3 the first two are what they were,
- * and of those of round 4 the first five.
+ * those of its round 4. The names say where each was left. The second set keeps vigils through 2, the third through 4.
  */
 type OldSave = { rules?: number; state: GameState };
 const before: [string, OldSave, number][] = [
   ...Object.entries(oldSaves).map(([name, old]): [string, OldSave, number] => [`first rules, ${name}`, old as unknown as OldSave, 0]),
   ...Object.entries(laterSaves).map(([name, old]): [string, OldSave, number] => [`second rules, ${name}`, old as unknown as OldSave, old.state.vigil > 2 ? 0 : old.state.vigil]),
-  ...Object.entries(thirdSaves).filter(([, old]) => old.state.vigil > 5).map(([name, old]): [string, OldSave, number] => [`third rules, ${name}`, old as unknown as OldSave, 0]),
+  ...Object.entries(thirdSaves).filter(([, old]) => old.state.vigil > 4).map(([name, old]): [string, OldSave, number] => [`third rules, ${name}`, old as unknown as OldSave, 0]),
 ];
 describe('a descent begun under the rules of before', () => {
   test('the second rules are really in the second set', () => {
     expect(Object.values(laterSaves).every((x) => x.rules === 2)).toBe(true);
     expect(Object.values(thirdSaves).every((x) => x.rules === 3)).toBe(true);
-    expect(RUN_RULES).toBe(4);
+    expect(RUN_RULES).toBe(5);
   });
-  for (const [name, old] of Object.entries(thirdSaves).filter(([, x]) => x.state.vigil < 6)) test(`third rules, ${name}: nothing has changed, so nothing is said, and its last turns can still be looked at`, () => {
+  for (const [name, old] of Object.entries(thirdSaves).filter(([, x]) => x.state.vigil < 4)) test(`third rules, ${name}: only later mends change, and the last turns can still be looked at`, () => {
     const store = memoryStore();
     store.set(RUN_KEY, JSON.stringify(old));
     const session = new Session(store);
-    expect(session.notice).not.toMatch(/rules/);
+    expect(session.notice).toMatch(/Mending after the first heart/);
     expect(session.run!.state).toEqual(old.state);
-    expect(session.run!.trail === null).toBe(old.trail === null);
+    expect(session.run!.trail).toEqual(old.trail);
+    expect(new Session(store).notice).not.toMatch(/Mending/);
+  });
+  test('fourth rules: keep hearts and the original vigil in the ledger, lift only a vigil that changes during play', () => {
+    for (let vigil = 0; vigil <= 8; vigil++) {
+      const store = memoryStore();
+      const here = new Session(store);
+      here.begin('normal', 'hooded', vigil, 'before', null);
+      const { state } = here.run!;
+      const old = { ...state, player: { ...state.player, hp: state.player.maxHp } };
+      saveRun(store, { ...here.run!, rules: 4, state: old, trail: { state: old, actions: [] } });
+      const session = new Session(store);
+      const kept = vigil <= 4;
+      expect(session.run!.state).toEqual({ ...old, vigil: kept ? vigil : 0 });
+      expect(session.run!.trail).toEqual(kept ? { state: old, actions: [] } : null);
+      if (vigil < 4) expect(session.notice).toMatch(/Mending/);
+      else if (kept) expect(session.notice).not.toMatch(/Mending|rules/);
+      else expect(session.notice).toContain(`An ending still counts for vigil ${vigil}`);
+      const again = new Session(store);
+      expect(again.notice).not.toMatch(/Mending|rules/);
+      expect(again.finish(true).record.vigil).toBe(vigil);
+    }
+  });
+  test('the second mend still costs the 35 ash on the card, and an obsolete replay is discarded', () => {
+    const store = memoryStore();
+    const old = thirdSaves['mended once, the boon still open'];
+    store.set(RUN_KEY, JSON.stringify({ ...old, rules: 4 }));
+    const { state } = new Session(store).run!;
+    const action = { type: 'choose', index: state.offers.findIndex((o) => o.id === 'mend') } as const;
+    const after = step(state, action);
+    expect(after.ok).toBe(true);
+    expect(after.state.player.ash).toBe(state.player.ash - 35);
+    expect(after.state.player.hp).toBe(state.player.hp + MEND_HEARTS);
+    // A replay ending with the former third price cannot lead to the same state any more.
+    const offers = after.state.offers.map((o) => o.id === 'mend' ? { ...o, cost: 50 } : o);
+    const end = { ...after.state, offers };
+    store.set(RUN_KEY, JSON.stringify({ ...old, rules: 4, state: end, trail: { state, actions: [action] } }));
+    const resumed = new Session(store);
+    expect(resumed.run!.state).toEqual(end);
+    expect(resumed.run!.trail).toBeNull();
   });
   for (const [name, old, kept] of before) test(`${name}: goes on, and the player is told`, () => {
     const store = memoryStore();
