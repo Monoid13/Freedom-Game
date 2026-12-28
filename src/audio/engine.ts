@@ -146,6 +146,9 @@ export function buildAudio(): GameAudio {
     return true;
   }
 
+  /** Turns to the Gathering when events last came. */
+  let gatherIn = -1;
+
   const wake = (): void => {
     if (ctx && !held && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().then(tick, () => undefined);
   };
@@ -153,9 +156,11 @@ export function buildAudio(): GameAudio {
   return {
     unlock() { held = false; if (setup()) wake(); },
     onEvents(events: GameEvent[], state: GameState) {
+      const wasIn = gatherIn;
+      ({ gatherIn } = state.floor);
       if (!ctx || !mixer || ctx.state !== 'running') return;
       const t = ctx.currentTime + 0.012;
-      for (const h of collect(events, state)) mixer.play(h.id, t + h.at, h.pan, h.count);
+      for (const h of collect(events, state, wasIn)) mixer.play(h.id, t + h.at, h.pan, h.count);
     },
     ui(kind) {
       if (!ctx || !mixer || ctx.state !== 'running') return;
