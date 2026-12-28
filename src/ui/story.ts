@@ -146,7 +146,8 @@ export const RULES: readonly [string, string][] = [
   ['Braziers', 'Light them all to open the stair. Their light holds a creature for ten turns, then wakes it. A keeper puts out fires.'],
   ['The Gathering', 'At zero something new crawls out of the dark, sooner each time. A closed shutter doubles the count. Late bells wake everything for a turn.'],
   ['Keepers', 'On floors 4, 8 and 12 only the keeper\u2019s death opens the stair. There the bell calls nobody, but wakes the keeper for one turn.'],
-  ['Ash', 'Kills leave ash. Shrines take it for hearts, oil and relics. After each floor you take one boon, or 2 ash instead.'],
+  ['Ash', 'Kills leave ash. Shrines take it. After a floor you take a boon or 2 ash, and ash can mend you, dearer each time.'],
+  ['Strange floors', 'A few floors have a rule of their own: a turning beam, light turned over, dead that burn on. It stays written on the screen.'],
 ];
 
 /** How to do what each lesson asks, for keys and mouse, and for touch. Index = lesson - 1. */
