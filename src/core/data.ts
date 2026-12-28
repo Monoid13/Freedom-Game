@@ -113,5 +113,5 @@ export const TUTORIAL: TutorialInfo[] = [
   { title: 'Darkness ends them', text: 'Your blade cannot cut stone. Turn away or close the shutter; when it comes to you in the dark, step into it.', goal: 'Kill the husk, light the brazier, then go back to the stair.' },
   { title: 'Stone can be moved', text: 'Moonlight never lets this one go, so no blade will ever hurt it. Walk into stone to shove it: it slides until something stops it.', goal: 'Shove the husk into the pit.' },
   { title: 'Bodies cast shadows', text: 'Stone blocks light. Whatever stands in its shadow is flesh again.', goal: 'Shove the first husk between the moonlight and the second, then strike the second in its shadow.' },
-  { title: 'Read the raised attack', text: 'A creature marks the tiles it will strike one turn before it strikes them. Be elsewhere. Lit braziers are safe ground.', goal: 'Light every brazier and take the stair.' },
+  { title: 'Read the raised attack', text: 'A creature marks the tiles it will strike one turn before it strikes them. Be elsewhere. Lit braziers are safe ground.', goal: 'Light both braziers and take the stair.' },
 ];
