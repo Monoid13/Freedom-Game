@@ -188,9 +188,10 @@ async function visit(view, options = {}) {
       const p = await page.evaluate((q) => window.__vesper.tile(q.x, q.y), v);
       return { x: p.x, y: p.y, size: p.size };
     },
-    async shot(name) {
+    /** `behind`: only what lies above the scene has changed, so the picture of it that was drawn last still stands. */
+    async shot(name, behind = false) {
       await page.waitForFunction(() => window.__vesper.ready);
-      if (!options.drawn) await drawOnce(page);
+      if (!options.drawn && !behind) await drawOnce(page);
       await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => !(a.effect?.target?.closest?.('.banner'))).map((a) => a.finished.catch(() => 0))));
       await page.screenshot({ path: join(shots, `${view.name}-${name}.png`) });
       await t.fits(name);
@@ -234,7 +235,7 @@ async function visit(view, options = {}) {
      * Contrast of every text (4.5, or 3 when large) and icon (3) against the pixels that are really behind it: the page
      * is photographed with its letters and icons gone, and the worst tenth of the ground under each one must still do.
      */
-    async readable(name) {
+    async readable(name, behind = false) {
       await page.waitForFunction(() => window.__vesper.ready);
       await page.evaluate(() => Promise.all(document.getAnimations().filter((x) => !x.effect?.target?.closest?.('.banner')).map((x) => x.finished.catch(() => 0))));
       const items = await page.evaluate(() => {
@@ -271,7 +272,7 @@ async function visit(view, options = {}) {
         return out;
       });
       const style = await page.addStyleTag({ content: '*, *::placeholder { color: transparent !important; transition: none !important; animation: none !important; } svg.icon, .banner { visibility: hidden !important; }' });
-      if (!options.drawn) await drawOnce(page);
+      if (!options.drawn && !behind) await drawOnce(page);
       const picture = (await page.screenshot({ scale: 'css' })).toString('base64');
       await style.evaluate((e) => e.remove());
       const bad = await page.evaluate(async ([b64, list]) => {
@@ -1201,17 +1202,17 @@ for (const view of VIEWPORTS) {
       await t.on(screen);
       for (const tab of await page.getByRole('tab').all()) {
         await (view.touch ? tab.tap() : tab.click());
-        await t.shot(`${screen}-${(await tab.innerText()).toLowerCase()}`);
+        await t.shot(`${screen}-${(await tab.innerText()).toLowerCase()}`, true);
       }
       await closed();
     }
     await t.click('Settings');
-    await t.shot('settings');
+    await t.shot('settings', true);
     await t.click('Change keys');
-    await t.shot('keys');
+    await t.shot('keys', true);
     await t.press('Escape');
     await t.click('Carry progress');
-    await t.shot('carry');
+    await t.shot('carry', true);
     await t.press('Escape');
     await closed();
     await t.click('Stations');
@@ -1232,7 +1233,7 @@ for (const view of VIEWPORTS) {
     await t.press('Escape');
     await t.on('title');
     await t.click('Credits');
-    await t.shot('credits');
+    await t.shot('credits', true);
     await t.click('Back');
     await t.on('title');
     await t.done();
@@ -1406,29 +1407,29 @@ for (const view of [DESK, VIEWPORTS[0], VIEWPORTS[1]]) {
     const t = await visit(view, { init: veteran });
     const { page } = t;
     const faults = [];
-    const look = async (name) => { for (const check of ['spoken', 'readable']) await t[check](name).catch((e) => faults.push(e.message)); };
+    const look = async (name, behind) => { for (const check of ['spoken', 'readable']) await t[check](name, behind).catch((e) => faults.push(e.message)); };
     const leave = async (to) => { await t.press('Escape'); await t.on(to); };
     await look('title');
     for (const [name, screen] of [['Codex', 'codex'], ['Ledger', 'records']]) {
       await t.click(name);
       await t.on(screen);
-      for (const tab of await page.getByRole('tab').all()) { await (view.touch ? tab.tap() : tab.click()); await look(`${screen} ${await tab.innerText()}`); }
+      for (const tab of await page.getByRole('tab').all()) { await (view.touch ? tab.tap() : tab.click()); await look(`${screen} ${await tab.innerText()}`, true); }
       await leave('title');
     }
     await t.click('Settings');
-    await look('settings');
+    await look('settings', true);
     await t.click('Change keys');
-    await look('keys');
+    await look('keys', true);
     await leave('settings');
     await t.click('Carry progress');
-    await look('carry');
+    await look('carry', true);
     await leave('settings');
     await leave('title');
     await t.click('Credits');
-    await look('credits');
+    await look('credits', true);
     await leave('title');
     await t.click('Stations');
-    await look('stations');
+    await look('stations', true);
     await page.getByRole('button', { name: /^10\. / }).click();
     await t.on('play');
     await look('station');
