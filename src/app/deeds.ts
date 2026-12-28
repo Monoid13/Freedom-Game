@@ -72,7 +72,10 @@ export const newFloorLog = (s: GameState): FloorLog => ({ damage: 0, kills: 0, b
 
 /** The log after one more turn. A new floor begins a new one. */
 export function logTurn(log: FloorLog, events: readonly GameEvent[], after: GameState): FloorLog {
-  if (events.some((e) => e.type === 'floorEnter')) return newFloorLog(after);
+  return events.some((e) => e.type === 'floorEnter') ? newFloorLog(after) : withTurn(log, events, after);
+}
+/** The log of the floor on which this turn was played, even when it led to the next. */
+export function withTurn(log: FloorLog, events: readonly GameEvent[], after: GameState): FloorLog {
   const next = { ...log, opened: log.opened || after.player.shutterOpen };
   for (const e of events) {
     if (e.type === 'playerHurt') next.damage += e.amount;
@@ -81,7 +84,7 @@ export function logTurn(log: FloorLog, events: readonly GameEvent[], after: Game
   return next;
 }
 
-/** Fold one turn into the lifetime totals. `log` includes this turn. */
+/** Fold one turn into the lifetime totals. `log` is that of the floor it was played on, with this turn. */
 export function tally(p: Profile, before: GameState, events: readonly GameEvent[], after: GameState, log: FloorLog): Profile {
   if (before.tutorial || before.station !== null) return p;
   let next = p;
@@ -102,7 +105,7 @@ export function tally(p: Profile, before: GameState, events: readonly GameEvent[
   if (deaths >= 2) addFeat('pair');
   if (events.some((e) => e.type === 'enemyDeath' && e.cause === 'other'
     && events.some((x) => x.type === 'enemyStrike' && x.id !== e.id && x.tiles.some((t) => t.x === e.at.x && t.y === e.at.y)))) addFeat('quarrel');
-  const left = before.phase === 'play' && before.floor.index >= 3 && (after.phase === 'boon' || after.phase === 'won');
+  const left = before.phase === 'play' && before.floor.index >= 3 && (after.phase === 'boon' || after.phase === 'path' || after.phase === 'won' || after.floor.index > before.floor.index);
   if (left) {
     if (log.damage === 0) addFeat('untouched');
     if (log.kills === 0) addFeat('softly');

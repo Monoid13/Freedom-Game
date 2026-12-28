@@ -21,6 +21,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      # A change of the rules may change how hard a station is, or its shortest way.
+      - run: npm run stations
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15

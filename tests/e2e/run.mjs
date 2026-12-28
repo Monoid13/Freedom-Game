@@ -23,7 +23,7 @@ import { build, createServer as createDevServer } from 'vite';
 import { filesOf, onePage, zip } from '../../scripts/release.mjs';
 import { playRun } from '../../tools/bots.ts';
 import { explore } from '../../tools/solve.ts';
-import { legalActions, newStation, previewAction, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
+import { FLOOR_RULES, legalActions, MEND_HEARTS, newStation, previewAction, RELICS, STATIONS, step, threatenedTiles, toolTargets, TUTORIAL } from '../../src/core/index.ts';
 
 const require = createRequire(import.meta.url);
 /** `playwright` or `playwright-core`, from the project or installed globally. */
@@ -424,7 +424,7 @@ const SMOKE = /^(keyboard: presses|mouse: a far|touch at 360|gamepad|keys|statio
  * What the other engines run: every way of playing, and the layouts at two sizes. Left out: what drives the browser through
  * Chromium's protocol (raw touches, the accessibility tree) or depends on its frame clock and its worker for offline play.
  */
-const ELSEWHERE = /^(lessons: offered|lessons at (360|1280)|lessons at 390x844: a newcomer|robust: (two|a disk)|the end at 390|progress is taken|a descent begun|keyboard|mouse|touch|gamepad|stations|keys|a fatal|a keeper|tools|hints at 360|forecast|choices and endings at (360|1366)|menus at (360|1366)|later floors and bosses at (360|1366)|a whole|settings|damaged|the operating|browser zoom of 200% on a 1366|release)/;
+const ELSEWHERE = /^(lessons: offered|lessons at (360|1280)|lessons at 390x844: a newcomer|robust: (two|a disk)|the end at 390|progress is taken|a descent begun|keyboard|mouse|touch|gamepad|stations|keys|a fatal|a keeper|tools|hints at 360|forecast|choices and endings at (360|1366)|menus at (360|1366)|later floors and bosses at (360|1366)|floors with a light of their own at (360|1366)|a whole|settings|damaged|the operating|browser zoom of 200% on a 1366|release)/;
 const DESK = VIEWPORTS[2];
 /** For rules rather than looks: small, because every pixel is drawn in software here. */
 const SMALL = { name: 'small', width: 640, height: 480, touch: false };
@@ -1121,8 +1121,8 @@ test('forecast: the longest that real descents produce fits on every small scree
     };
     // The careless bot sees more of the first floors' long warnings than the one that searches.
     for (let i = 0; i < 12; i++) playRun('naive', 'hooded', `early${i}`, 0, { depth: 1, width: 1 }, (_before, _action, s) => { if (s.phase === 'play' && s.floor.index <= 3) keep(ifYouWait(s), aroundYou(s, true)); });
-    for (const [i, lantern] of ['hooded', 'votive', 'janus', 'bullseye', 'hooded', 'votive'].entries()) {
-      playRun('lookahead', lantern, `words${i}`, i % 2 ? 0 : 4, { depth: 2, width: 4 }, (_before, _action, s) => {
+    for (const [i, lantern] of ['hooded', 'votive', 'janus', 'bullseye', 'hooded', 'votive', 'hooded'].entries()) {
+      playRun('lookahead', lantern, `words${i}`, [4, 0, 4, 0, 4, 0, 8][i], { depth: 2, width: 4 }, (_before, _action, s) => {
         if (s.phase !== 'play') return;
         keep(ifYouWait(s), aroundYou(s, s.floor.index <= 3));
         for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { const m = meaning(s, { x: s.player.x + x, y: s.player.y + y }, false); keep(m.say, m.hint); }
@@ -1253,15 +1253,23 @@ for (const view of VIEWPORTS) {
     await t.on('play');
 
     const items = `s.player.relics = ['mirror_shard', 'far_lens', 'glass_heart', 'tallow_hands', 'pike', 'second_wick']; s.player.tools = [{ id: 'flare', charges: 2, maxCharges: 2 }, { id: 'hook', charges: 0, maxCharges: 2 }, { id: 'mirror', charges: 1, maxCharges: 2 }];`;
-    await edit(t, `${items} s.phase = 'boon'; s.player.ash = 20; s.floor.stairsOpen = true; s.offers = [{ id: 'reapers_arc', type: 'relic', cost: 0 }, { id: 'blind_saint', type: 'relic', cost: 0 }, { id: 'flare', type: 'tool', cost: 0 }];`);
+    await edit(t, `${items} s.phase = 'boon'; s.player.ash = 20; s.player.hp = 2; s.floor.stairsOpen = true; s.offers = [{ id: 'reapers_arc', type: 'relic', cost: 0 }, { id: 'blind_saint', type: 'relic', cost: 0 }, { id: 'flare', type: 'tool', cost: 0 }];`);
     await reload(t);
     await resume(t, 'boon');
     await t.shot('boon');
+    // Ash mends beside the boon: once for the price that is shown, and then it is too dear.
+    await edit(t, "s.player.relics = s.player.relics.filter((id) => id !== 'glass_heart'); s.offers.push({ id: 'mend', type: 'heal', cost: 15 });");
+    await reload(t);
+    await resume(t, 'boon');
+    const mend = page.locator('.offer-card', { hasText: 'Mend' });
+    assert((await mend.innerText()).includes('15 ash'), 'the price is shown');
+    await t.shot('boon-mend');
+    await t.expectAction({ type: 'choose', index: 3 }, () => (view.touch ? mend.tap() : mend.click()));
+    await t.on('boon');
+    equal((await t.state()).player.hp, 2 + MEND_HEARTS, 'mended');
+    assert(/too dear/.test(await mend.innerText()) && await mend.getAttribute('aria-disabled') === 'true', 'the next is too dear');
+    await t.shot('boon-mended');
     await t.expectAction({ type: 'choose', index: 1 }, () => (view.touch ? page.locator('.offer-card').nth(1).tap() : page.locator('.offer-card').nth(1).click()));
-    if (await t.screen() === 'boon') { // enough ash for another
-      await t.shot('boon-again');
-      await t.click('Go on');
-    }
     await t.on('path');
     await t.shot('path');
     await t.expectAction({ type: 'choose', index: 0 }, () => t.press('Enter'));
@@ -1865,12 +1873,53 @@ test('progress is taken out as a text on one device and joined with what is on a
   await b.done();
 });
 
+/** The stair above the first floor with this rule that a descent of the game itself leads to. */
+function aboveRule(s, rule) {
+  for (let n = 0; n < 400; n++) {
+    for (let index = 4; index < 11; index++) {
+      const at = { ...s, seed: `strange${n}`, phase: 'path', floor: { ...s.floor, index, boss: false }, offers: [{ id: 'moths', type: 'omen', cost: 0 }] };
+      if (step(at, { type: 'choose', index: 0 }).state.floor.rule === rule) return at;
+    }
+  }
+  throw new Error(`no descent leads to a floor of ${rule}`);
+}
+for (const view of [VIEWPORTS[2], VIEWPORTS[4], VIEWPORTS[1], VIEWPORTS[0]]) test(`floors with a light of their own at ${view.name}: the rule is told on arrival and stays readable`, 20, async () => {
+  const t = await visit(view);
+  await descend(t, 'e2e rule');
+  const s = await t.state();
+  for (const [id, { name, text }] of Object.entries(FLOOR_RULES)) {
+    await edit(t, `Object.assign(s, ${JSON.stringify(aboveRule(s, id))});`);
+    await reload(t);
+    await resume(t, 'path');
+    await t.expectAction({ type: 'choose', index: 0 }, () => t.press('Enter'));
+    await t.on('play');
+    const banner = t.page.locator('.banner', { hasText: name });
+    await banner.waitFor();
+    assert((await banner.innerText()).includes(text), `${name}: the rule is told on arrival`);
+    const line = t.page.locator('.tide', { hasText: text });
+    await line.waitFor();
+    const seen = () => line.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)[0];
+      const rest = [...document.querySelectorAll('.pad, .verbs, .forecast')].filter((x) => x.checkVisibility()).map((x) => x.getBoundingClientRect());
+      return { inside: r.width > 40 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && e.scrollWidth <= e.clientWidth + 1, over: rest.some((x) => x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top), top: !!top };
+    });
+    const { inside, over, top } = await seen();
+    assert(inside && !over && top, `${name}: the rule can be read: ${JSON.stringify({ inside, over, top })}`);
+    await t.shot(`rule-${id}`);
+  }
+  await t.done();
+});
+
 test('a descent begun under the rules of before is taken up, and what has changed is said', 20, async () => {
-  const saves = JSON.parse(readFileSync(new URL('../unit/fixtures/old-saves.json', import.meta.url), 'utf8'));
+  const read = (name) => JSON.parse(readFileSync(new URL(`../unit/fixtures/${name}.json`, import.meta.url), 'utf8'));
+  const saves = { ...read('old-saves-2'), ...read('old-saves') };
   const t = await visit(VIEWPORTS[4]);
   for (const [name, said, screen] of [
     ['the Sexton, hurt', /The rules have changed since you left your descent\. It goes on under the new ones\.$/, 'play'],
     ['vigil 5, floor 5', /free of its vigil\. An ending still counts for vigil 5\.$/, 'play'],
+    ['vigil 2, floor 3', /under the new ones\.$/, 'play'],
+    ['vigil 4, the Sexton', /free of its vigil\. An ending still counts for vigil 4\.$/, 'play'],
     ['a second boon on offer', /under the new ones\.$/, 'boon'],
   ]) {
     await t.page.evaluate((text) => { localStorage['vesperstone.run'] = text; }, JSON.stringify(saves[name]));

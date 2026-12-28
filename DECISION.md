@@ -285,6 +285,17 @@ Measured with `npm run balance`, seed `final`, on the committed rules: 300 learn
 | 2026-12-28 | Worker C | A second boon still on offer showed its price, and the new rules never took it | It is now shown as a gift | The screen must not lie, and the player should not lose by the change |
 | 2026-12-28 | Worker C | Stations were never written to the disk | Nothing to carry over; a file that claims to be one is set aside, and that is said | Checked, not assumed |
 
+## Round 7 — Worker B: the late floors in real play, and pictures for a release
+
+| Date | Agent | Data | Decision | Reasoning |
+| --- | --- | --- | --- | --- |
+| 2026-12-28 | Worker B | Turns from 25 descents of the bot, played in the game itself at 1366x768 and 390x844: floors 9 to 11, all three keepers, high contrast, and simulated protanopia and deuteranopia. Awake creatures stay dark and edged beside pale stone in all of them. An awake creature about to strike showed only the sign of the blow | Both signs side by side; the open eye is larger | Light does not stop that blow, and the player has to know it |
+| 2026-12-28 | Worker B | A shade lying in light looked like one lying in the dark, and nothing on the board told a shade that was taken from one that was burnt | In light it smoulders and throws sparks; a shade that was taken follows the lamplighter as one shadow too many, on every later floor | The first turn after a keeper falls is the only warning that light will burn it |
+| 2026-12-28 | Worker B | A blow that misses and carries its creature into the tile looked like a step | Dust, chips and a short ring along the way it skids | It tells that stepping aside was right, and that the creature is now nearer |
+| 2026-12-28 | Worker B | On floors 9 to 11 nothing but numbers told how often the bell had come | Each toll up to the seventh, from which on tolls wake stone, reddens what lies round the board, quickens the music by up to 18%, brings its low bell round every bar instead of every fourth, and keeps its drum going | The visual check `heat` finds 0.00 of 255 changed on the inner board and 3.7 round it. Every important effect still stands at least 7.2 dB above this music |
+| 2026-12-28 | Worker B | Worker A's round 4 at 359d815, seen in play: the echo, the monstrance, the Drowned Choir, the Turning Lamp and the Field of Candles | The beam asks `lampDir`; the second rule and the string casts are gone. On the Long Night the flame ducks at every step | One rule in one place |
+| 2026-12-28 | Worker B | `press.mjs` plays eight descents, finds the turns that best show stone and flesh, a shove, a shadow and a keeper, and photographs them, a title and an ending | Six pictures of 1600x900 and seven icons in `docs/press`, 916 KB; all of `docs` is 2.9 MB | After a change of rules one command makes them anew |
+
 ## Round 7 — Worker C: the end of a descent, the story in order, progress that can be carried
 
 | Date | Agent | Data | Decision | Reasoning |
@@ -298,6 +309,17 @@ Measured with `npm run balance`, seed `final`, on the committed rules: 300 learn
 | 2026-12-28 | Worker C | Drafts of two creatures and three kinds of floor (20dc01a), tried in a merge that was not kept | Hints, icons, lines of death and counsel are here; the rule of such a floor is told on arrival and stays on the screen, at four sizes. Words such as "held only by the light" now ask which way round the rule stands | Prepared, not switched on |
 | 2026-12-28 | Worker C | The longest forecast was a few pixels too tall in one browser for the third time | A forecast that does not fit is set closer: first as one running text, then with less between its lines. Its letters stay at 12 px or more. The test speaks through the game's own code, and asks for room for a tenth more words than there have ever been | Letters differ between browsers, so no wording is short enough to rely on. Smaller letters would have gone below 12 px at 844x390 |
 | 2026-12-28 | Worker C | A test that waited for a picture waited for ever when none was drawn (found by Worker B) | It fails after 10 s and says so | A test must end |
+
+## Round 8 — Worker C: the rules of round 4 on the screen
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-28 | Worker C | Ash mends beside the boon, for a price that rises | One more card on the boon screen, with its price, and "too dear" when it is; the first line says that it comes before the boon. No new screen | Agreed with Worker A. Nobody has one more press on every floor |
+| 2026-12-28 | Worker C | On The Long Night the board shows as stone what acts as soon as the player steps | The forecast of a step names all that it sets free, looking at a creature says "Any step sets it free.", and it is said once when such a vigil begins. A test compares both with the real outcome in twelve descents | The preview was right already, but nothing led the eye to it |
+| 2026-12-28 | Worker C | A lit moth that cannot be pushed now changes places with the player; the game reports a push that is blocked and a step, so the forecast would have said "It will not budge." | "Change places with the lamp moth", before and after. Where an attack will fall is asked of the outcome, not of the kind of action | What is said must be what happens |
+| 2026-12-28 | Worker C | From vigil 6 some floors leave no boon, and the way leads straight on | A floor counts for deeds however it is left, by the log of the floor that was left | "Untouched" and three others could not be earned there any more |
+| 2026-12-28 | Worker C | Nine descents written by the page of round 7 are kept as test data, among them vigils 2, 4 and 8, a boon, a shrine and the Drowned Sun | RUN_RULES is 3. Such descents go on; vigils from the third on are lifted and still count, the first two stay | The third to eighth vigil ask for other things now, and nobody agreed to that halfway down |
+| 2026-12-28 | Worker C | Runs p3, p5, p7 and p8 end after ten turns under the new rules, before anything can be shoved | p2 and p6 stay, eight others in which everything comes up replace the four | As many positions as before are asked about, and the list of words is the same |
 
 ## Round 4 — Worker A: lift the learner, new creatures, new rooms, vigils of the light
 
