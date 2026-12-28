@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { newStation, STATIONS, step } from '../../src/core/index.ts';
 import { STATION_DATA } from '../../src/core/stations.ts';
 import { measure } from '../../tools/measure.ts';
+import { sameWeight } from '../../tools/stations.ts';
 import { STATION_IDEAS } from '../../tools/ideas.ts';
 
 const at = (id: string): number => STATIONS.findIndex((s) => s.id === id);
@@ -19,8 +20,10 @@ describe('the Stations', () => {
     const weights = STATION_DATA.map((s) => s.weight);
     expect(weights).toEqual([...weights].sort((a, b) => a - b));
   });
-  test.each([0, 1, 5])('station %i, being quick to measure, is measured again', (i) => {
-    expect(Math.abs(measure(newStation(i).state).difficulty - STATION_DATA[i]!.weight)).toBeLessThan(0.06);
+  test.each([0, 1, 2, 3, 4, 5])('station %i, being quick to measure, is measured again', (i) => {
+    const found = measure(newStation(i).state), kept = STATION_DATA[i]!;
+    expect(found.par).toBe(kept.par);
+    expect(sameWeight(found.difficulty, kept.weight), `${kept.id}: ${found.difficulty} is kept as ${kept.weight}`).toBe(true);
   });
   test('nothing gathers, no oil burns, and no earlier state is touched', () => {
     let s = newStation(at('the-long-slide')).state;
