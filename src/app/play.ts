@@ -20,6 +20,7 @@ const LAST_LOOK = { won: 2100, dead: 700 } as const;
 /** How long a hint stays: so many actions, and never less than the time to read it. Where it stands in for the forecast it leaves sooner. */
 const HINT_ACTIONS = { wide: 6, small: 2 } as const;
 const HINT_MS = 5000;
+const UNSAVED = { id: 'unsaved', icon: 'close', text: 'The browser no longer lets the game save, perhaps because its storage is full. Closing the page loses what you do now.' } as const;
 /** A keeper's death, as the renderer plays it. */
 const DEATH_MS = 2400;
 
@@ -55,6 +56,9 @@ export class Play {
   /** Actions left before the hint on screen goes away by itself. */
   private hintLeft = 0;
   private hintUntil = 0;
+  private hinting: string | null = null;
+  /** The player was told that nothing is kept any more. */
+  private unsaved = false;
   /** When to say that a shade follows: after the keeper's death has been seen. Acting meanwhile does not lose it. */
   private helpOffered = false;
   private shadeAt: number | null = null;
@@ -95,7 +99,7 @@ export class Play {
     // Where a hint stands in for the forecast, danger and the reason for a wound matter more.
     if (this.stage.small && (this.wound || ifYouWait(this.state).preview.damage > 0)) {
       // Not read yet: it comes again when there is time for it.
-      if (this.hintLeft && performance.now() < this.hintUntil) this.session.save({ hinted: this.session.profile.hinted.slice(0, -1) });
+      if (this.hintLeft && performance.now() < this.hintUntil) this.session.save({ hinted: this.session.profile.hinted.filter((id) => id !== this.hinting) });
       this.dropHint();
       return;
     }
@@ -104,6 +108,10 @@ export class Play {
     const h = nextHint(this.state, profile.hinted);
     if (!h) return;
     this.session.save({ hinted: [...profile.hinted, h.id] });
+    this.tell(h);
+  }
+  private tell(h: { id: string; icon: string; text: string }): void {
+    this.hinting = h.id;
     this.hintLeft = 1 + HINT_ACTIONS[this.stage.small ? 'small' : 'wide'];
     this.hintUntil = performance.now() + HINT_MS;
     this.hud.hint(h);
@@ -198,7 +206,11 @@ export class Play {
     if (state.phase !== before.phase) this.changePhase(before);
     else if (['boon', 'path', 'shrine'].includes(state.phase)) this.host.chooseAgain();
     this.refresh();
-    if (session.run && state.phase === 'play') this.hint(newFloor); else this.dropHint();
+    if (session.durable) this.unsaved = false;
+    if (session.run && state.phase === 'play') {
+      this.hint(newFloor);
+      if (!session.durable && !this.unsaved && !session.aside) { this.unsaved = true; this.tell(UNSAVED); }
+    } else this.dropHint();
     if (state.player.tools.length !== before.player.tools.length || state.player.relics.length !== before.player.relics.length || newFloor) this.stage.layout();
     if (newFloor || state.phase !== 'play') this.shadeAt = null;
     if (again) { hud.banner('The lesson begins again', this.wound ?? '', 'You fell'); this.wound = null; }

@@ -109,11 +109,8 @@ const VIEWPORTS = [
 let browser;
 let url;
 
-async function visit(view, options = {}) {
-  const context = await browser.newContext({
-    viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr ?? 1, hasTouch: view.touch, ...(engine === 'firefox' ? {} : { isMobile: view.touch }), reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
-  });
-  const problems = [];
+/** What every page of a context gets before its own scripts run. */
+async function prepare(context, options) {
   // Drawing in software is slow, so tests about rules run with little detail. Screens are photographed in full.
   // Computing pixels without a graphics card takes nearly all of the time, and most steps are not about the picture:
   // the game runs in full, but its draw calls only reach the driver while a picture is taken, or when a test asks for it.
@@ -133,6 +130,14 @@ async function visit(view, options = {}) {
       localStorage['vesperstone.profile'] = JSON.stringify({ ...profile, settings: { quality: 'low', motion: 'reduced' } });
     } catch { /* storage is blocked or damaged on purpose */ }
   });
+}
+
+async function visit(view, options = {}) {
+  const context = options.context ?? await browser.newContext({
+    viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr ?? 1, hasTouch: view.touch, ...(engine === 'firefox' ? {} : { isMobile: view.touch }), reducedMotion: options.reducedMotion ?? 'no-preference', permissions: options.permissions ?? [],
+  });
+  const problems = [];
+  if (!options.context) await prepare(context, options);
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   page.on('pageerror', (e) => problems.push(`page error: ${e.stack}`));
@@ -311,8 +316,10 @@ async function visit(view, options = {}) {
     },
     async done() {
       equal(problems, [], 'the browser console must stay clean');
-      await context.close();
+      await (options.context ? page : context).close();
     },
+    /** The same game in another tab of the same browser. */
+    also: () => visit(view, { ...options, context }),
   };
   await page.goto(url);
   await t.on('title');
@@ -1428,6 +1435,151 @@ test('damaged saves are explained, set aside and survived', 25, async () => {
   await descend(blocked, 'e2e blocked');
   await blocked.expectAction({ type: 'shutter' }, () => blocked.press('f'));
   await blocked.done();
+});
+
+/** How much there is to see on the board or behind the title: the spread of brightness over the middle of the page. */
+async function picture(t) {
+  await t.page.waitForFunction(() => window.__vesper.ready);
+  await t.page.evaluate(async () => {
+    window.__draw = true;
+    for (let drawn = 0; drawn < 2;) { window.__drawn = false; await new Promise((r) => requestAnimationFrame(r)); if (window.__drawn) drawn++; }
+  });
+  const shot = (await t.page.screenshot({ scale: 'css' })).toString('base64');
+  return t.page.evaluate(async (b64) => {
+    window.__draw = false;
+    const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+    const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+    c.drawImage(img, 0, 0);
+    const { data } = c.getImageData(img.width * 0.3, img.height * 0.3, img.width * 0.4, img.height * 0.4);
+    const light = [];
+    for (let i = 0; i < data.length; i += 4) light.push(data[i] + data[i + 1] + data[i + 2]);
+    const mean = light.reduce((a, b) => a + b, 0) / light.length;
+    return Math.sqrt(light.reduce((a, b) => a + (b - mean) ** 2, 0) / light.length);
+  }, shot);
+}
+
+test('robust: the picture is lost and comes back, on the title, in the middle of a turn and at the end', 20, async () => {
+  const t = await visit(SMALL, { init: () => {
+    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, settings: { quality: 'low', motion: 'full' } });
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...a) { const gl = real.call(this, kind, ...a); if (kind === 'webgl2' && gl) window.__gl = gl; return gl; };
+  } });
+  const lose = () => t.page.evaluate(() => { window.__lost = window.__gl.getExtension('WEBGL_lose_context'); window.__lost.loseContext(); });
+  const restore = () => t.page.evaluate(() => new Promise((done) => { window.__gl.canvas.addEventListener('webglcontextrestored', () => setTimeout(done), { once: true }); window.__lost.restoreContext(); }));
+  const again = async (where, before) => {
+    const after = await picture(t);
+    assert(after > before / 2, `${where}: the picture came back: ${after.toFixed(1)}, before ${before.toFixed(1)}`);
+  };
+  let before = await picture(t);
+  await lose();
+  await restore();
+  await again('title', before);
+  await descend(t, 'e2e lost');
+  before = await picture(t);
+  let s = await t.state();
+  // Turns are played while there is no picture at all.
+  await t.press('f');
+  await lose();
+  for (const key of ['Space', 'f', 'Space']) await t.press(key);
+  for (const a of [{ type: 'shutter' }, { type: 'wait' }, { type: 'shutter' }, { type: 'wait' }]) s = step(s, a).state;
+  await t.page.waitForFunction((n) => window.__vesper.settled && window.__vesper.state.stats.turns >= n, s.stats.turns);
+  equal(await t.state(), s, 'turns without a picture count');
+  await restore();
+  await again('board', before);
+  await t.expectAction({ type: 'wait' }, () => t.press('Space'));
+  await edit(t, "s.phase = 'won'; s.enemies = []; s.floor.index = 12; s.ending = 'dawn';");
+  await reload(t);
+  await resume(t, 'summary');
+  before = await picture(t);
+  await lose();
+  await restore();
+  await again('ending', before);
+  await t.click('Title');
+  await t.on('title');
+  await t.done();
+});
+
+test('robust: a page hidden in the middle of an animation goes on where it was', 10, async () => {
+  const t = await visit(SMALL, { init: () => {
+    localStorage['vesperstone.profile'] ??= JSON.stringify({ version: 2, tutorialAsked: true, settings: { quality: 'low', motion: 'full' } });
+    // A hidden page gets no frames, as in a real browser.
+    let hidden = false;
+    const waiting = [];
+    const real = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (f) => (hidden ? waiting.push(f) : real((now) => (hidden ? waiting.push(f) : f(now))));
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+    window.__hide = (v) => { hidden = v; document.dispatchEvent(new Event('visibilitychange')); if (!v) waiting.splice(0).forEach((f) => real(f)); };
+  } });
+  await descend(t, 'e2e hidden');
+  let s = await t.state();
+  await t.page.evaluate(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true })); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true })); window.__hide(true); });
+  s = step(s, { type: 'shutter' }).state;
+  assert(!(await t.page.evaluate(() => window.__vesper.settled)), 'hidden while something moved and a key waited');
+  equal(await t.page.evaluate(() => JSON.parse(localStorage['vesperstone.run']).state), s, 'what was done is on the disk already');
+  await t.page.waitForTimeout(1500); // the clock goes on without the page
+  await t.page.evaluate(() => window.__hide(false));
+  s = step(s, { type: 'wait' }).state;
+  await t.page.waitForFunction((n) => window.__vesper.settled && window.__vesper.state.stats.turns >= n, s.stats.turns);
+  equal(await t.state(), s, 'the key that waited counts once');
+  await t.expectAction({ type: 'shutter' }, () => t.press('f'));
+  await t.done();
+});
+
+test('robust: two tabs on one descent, which belongs to the tab that played last', 15, async () => {
+  const a = await visit(SMALL);
+  await descend(a, 'e2e tabs');
+  await a.expectAction({ type: 'shutter' }, () => a.press('f'));
+  const b = await a.also();
+  await resume(b);
+  equal(await a.screen(), 'play', 'looking at it elsewhere disturbs nobody');
+  const s = await b.expectAction({ type: 'wait' }, () => b.press('Space'));
+  await a.on('title');
+  assert(await a.page.getByText('went on in another tab').isVisible(), 'the first tab says why it stepped back');
+  await resume(a);
+  equal(await a.state(), s, 'and takes the descent up as it stands');
+  await a.expectAction({ type: 'shutter' }, () => a.press('f'));
+  await b.on('title');
+  // What one tab wins the other does not lose, and an ended descent stays ended.
+  await b.click('Settings');
+  await b.page.locator('#set-contrast').click();
+  await b.press('Escape');
+  await a.click('Menu');
+  await a.click('Abandon this descent');
+  await a.click('Abandon');
+  await a.on('summary');
+  await b.page.waitForFunction(() => ![...document.querySelectorAll('.title button')].some((e) => /^Continue/.test(e.textContent)));
+  await b.click('Settings');
+  await b.page.locator('#set-contrast').click();
+  await b.page.locator('#set-contrast').click();
+  const kept = await a.page.evaluate(() => { const p = JSON.parse(localStorage['vesperstone.profile']); return [p.history.length, p.settings.contrast, localStorage['vesperstone.run'] ?? null, document.documentElement.classList.contains('contrast')]; });
+  equal(kept, [1, true, null, true], 'one entry in the ledger, the setting kept in both, no descent left');
+  await b.done();
+  await a.done();
+});
+
+test('robust: a disk that fills up is told once, and what was on it is still read', 12, async () => {
+  const t = await visit(SMALL, { init: () => {
+    const real = Storage.prototype.setItem;
+    window.__full = sessionStorage.full === 'yes';
+    Storage.prototype.setItem = function (k, v) { if (window.__full && this === localStorage) throw new DOMException('full', 'QuotaExceededError'); real.call(this, k, v); };
+  } });
+  await descend(t, 'e2e full');
+  const kept = await t.expectAction({ type: 'shutter' }, () => t.press('f'));
+  await t.page.evaluate(() => { sessionStorage.full = 'yes'; window.__full = true; });
+  await t.expectAction({ type: 'wait' }, () => t.press('Space'));
+  assert(/no longer lets the game save/.test(await t.page.locator('.tip').innerText()), 'the player is told');
+  await t.expectAction({ type: 'shutter' }, () => t.press('f'));
+  await t.press('Escape');
+  await t.click('Save and leave');
+  await resume(t);
+  equal((await t.state()).stats.turns, kept.stats.turns + 2, 'this page still knows it all');
+  await reload(t);
+  assert(await t.page.getByText('may not save anything here').isVisible(), 'told at the start as well');
+  await resume(t);
+  equal(await t.state(), kept, 'the last turn that was saved');
+  await t.expectAction({ type: 'wait' }, () => t.press('Space'));
+  await t.done();
 });
 
 test('keyboard focus: never lost, never trapped', 10, async () => {
