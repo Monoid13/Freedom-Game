@@ -36,10 +36,10 @@ interface Gpu {
 }
 
 /**
- * One batch per layer, each drawn with a single call. Figures never interleave with effects: ground shadows go under
+ * One batch per layer, each drawn once per pass. Figures never interleave with effects: ground shadows go under
  * every figure, flames and sparks over them, and marks over the finished picture.
  */
-interface Layers { flat: QuadBatch; under: QuadBatch; figures: QuadBatch; over: QuadBatch; marks: QuadBatch; mirrored: QuadBatch; mirroredFx: QuadBatch }
+interface Layers { flat: QuadBatch; under: QuadBatch; figures: QuadBatch; over: QuadBatch; marks: QuadBatch; mirroredFx: QuadBatch }
 
 type ItemType = 'actor' | 'ghost' | 'player' | 'brazier' | 'prop' | 'pickup' | 'light';
 interface Item { y: number; type: ItemType; ref: unknown; key: string; x: number; seed: number }
@@ -117,7 +117,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const effects = (n: number): QuadBatch => new QuadBatch(gl, FX_STRIDE, FX_LAYOUT, n);
     const layers: Layers = {
       flat: sprites(40), under: effects(700), figures: sprites(160), over: effects(1000), marks: effects(700),
-      mirrored: sprites(160), mirroredFx: effects(160),
+      mirroredFx: effects(160),
     };
     const tri = gl.createVertexArray()!;
     const triBuf = gl.createBuffer()!;
@@ -363,10 +363,6 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
 
   /* ---------- draw helpers ---------- */
 
-  /** True while the list is being laid out upside down for the water. */
-  let mirror = false;
-  /** Seen from everywhere, so that the draw helpers stay short. */
-  let figureLayer!: QuadBatch;
   let fxLayer!: QuadBatch;
 
   function put(b: QuadBatch, mode: number, x: number, y: number, hw: number, hh: number, c: RGB, a: number, p0: number, p1: number, rot: number): void {
@@ -399,7 +395,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     return sp;
   }
   function putSprite(g: Gpu, a: Frame, b: Frame): void {
-    const batch = sp.flat === FLAT ? g.layers.flat : figureLayer;
+    const batch = sp.flat === FLAT ? g.layers.flat : g.layers.figures;
     const o = batch.next();
     if (o < 0) return;
     const d = batch.data;
@@ -469,11 +465,17 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     }
   }
 
+  /** Only flames and the sun disc cast their glow into the water. */
+  function shine(mode: number, x: number, y: number, hw: number, hh: number, c: RGB, a: number, seed = 0, ground = 0): void {
+    fx(mode, x, y, hw, hh, c, a, seed, ground);
+    if (reflects(gpu!)) put(gpu!.layers.mirroredFx, mode, x, y, hw, hh, c, a, seed, ground, 0);
+  }
+
   function flame(x: number, y: number, size: number, c: RGB, power: number, seed: number, ground: number): void {
     if (power < 0.03) return;
     const h = size * (0.55 + 0.45 * power);
-    fx(FX.pool, x, y - h * 0.4, size * 2.6, size * 2.6, c, 0.3 * power, 0, ground);
-    fx(FX.flame, x, y - h * 0.72, size * 0.62, h, c, Math.min(1, power * 1.5), seed, ground);
+    shine(FX.pool, x, y - h * 0.4, size * 2.6, size * 2.6, c, 0.3 * power, 0, ground);
+    shine(FX.flame, x, y - h * 0.72, size * 0.62, h, c, Math.min(1, power * 1.5), seed, ground);
   }
 
   /** Bends the sprite record to an entrance: the Sexton and the Sun come up through the floor, the saints come down. */
@@ -625,21 +627,19 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       sp.rr += 1.1 * q; sp.rg += 0.42 * q; sp.rb += 0.06 * q;
     }
     if (hit > 0 && !scene.reducedMotion) { sp.tr = 0.95; sp.tg = 0.55; sp.tb = 0.32; sp.ta = 0.55 * clamp01((hit - 0.72) / 0.2); }
-    if (!mirror) {
-      const r = isBoss(a.kind) ? 0.62 : a.kind === 'brute' ? 0.5 : 0.36;
-      under(FX.shadow, sp.x, y + 0.01, r * (1 - sp.lift * 0.5), r * 0.42, BLACK, 0.62 * born);
-      if (a.stone > 0.02 && !floats) under(FX.plinth, sp.x, y, r * 1.02 * a.stone, r * 0.4 * a.stone, STONE, lerp(0.35, 0.8, a.lit), a.seed);
-      if (a.kind === 'eclipse') {
-        const gr = Math.sqrt(ECLIPSE_REACH_SQ) + 0.72;
-        under(FX.gloom, a.x + 0.5, a.y + 0.5, gr, gr, VIOLET, 0.9);
-      }
+    const r = isBoss(a.kind) ? 0.62 : a.kind === 'brute' ? 0.5 : 0.36;
+    under(FX.shadow, sp.x, y + 0.01, r * (1 - sp.lift * 0.5), r * 0.42, BLACK, 0.62 * born);
+    if (a.stone > 0.02 && !floats) under(FX.plinth, sp.x, y, r * 1.02 * a.stone, r * 0.4 * a.stone, STONE, lerp(0.35, 0.8, a.lit), a.seed);
+    if (a.kind === 'eclipse') {
+      const gr = Math.sqrt(ECLIPSE_REACH_SQ) + 0.72;
+      under(FX.gloom, a.x + 0.5, a.y + 0.5, gr, gr, VIOLET, 0.9);
     }
     if (a.kind === 'brute' || isBoss(a.kind)) sp.flat = YIELDS_BIG;
     if (isBoss(a.kind)) entrance(a);
     const fr = framesOf(a.kind);
     const w = a.wind ? 2 : 0;
     putSprite(g, fr[w]!, fr[w + 1]!);
-    if (!mirror && a.kind === 'monstrance' && a.lit > 0.02) fx(FX.pool, sp.x, y - 0.8, 0.7, 0.7, HOT, 0.45 * a.lit, 0, y);
+    if (a.kind === 'monstrance' && a.lit > 0.02) fx(FX.pool, sp.x, y - 0.8, 0.7, 0.7, HOT, 0.45 * a.lit, 0, y);
   }
   const BLACK: RGB = [0, 0, 0];
   const STONE: RGB = [0.34, 0.33, 0.31];
@@ -658,7 +658,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     const dead = p.deadAt > 0 || scene.state!.phase === 'dead' ? clamp01((now - p.deadAt) / 1300) : 0;
     const y = p.y + FOOT + 0.01;
     // Each shade that was taken goes along as one shadow too many.
-    if (!mirror) for (let i = 0; i < s.shades; i++) {
+    for (let i = 0; i < s.shades; i++) {
       const side = i ? -p.flip : p.flip;
       freshSprite(p.x + 0.5 - side * 0.44, p.y + 0.84 + 0.02 * Math.sin(time * 1.3 + i * 2));
       sp.flat = FLAT;
@@ -685,10 +685,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     // With the shutter closed only the room's own light is left, and the cloak must not take its colour.
     if (hurt <= 0.55 && shut > 0) { sp.tr = 0.2; sp.tg = 0.062; sp.tb = 0.022; sp.ta = 0.32 * shut * keep; }
     sp.glow = p.flame;
-    if (!mirror) {
-      under(FX.shadow, sp.x, y + 0.01, 0.34, 0.15, BLACK, 0.6);
-      under(FX.ring, p.x + 0.5, p.y + 0.72, 0.45, 0.24, GOLD, (0.45 + 0.12 * Math.sin(time * 2.4)) * keep, 0.09, 0);
-    }
+    under(FX.shadow, sp.x, y + 0.01, 0.34, 0.15, BLACK, 0.6);
+    under(FX.ring, p.x + 0.5, p.y + 0.72, 0.45, 0.24, GOLD, (0.45 + 0.12 * Math.sin(time * 2.4)) * keep, 0.09, 0);
     const id = s.player.lantern;
     const f = prop(bearerKey(id, p.view, p.flame > 0.4));
     putSprite(g, f, f);
@@ -763,7 +761,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         const lit = at !== undefined;
         freshSprite(it.x, it.y);
         sp.flat = YIELDS;
-        if (!mirror) under(FX.shadow, it.x, it.y, 0.4, 0.16, BLACK, 0.6);
+        under(FX.shadow, it.x, it.y, 0.4, 0.16, BLACK, 0.6);
         sp.rr += pal.rim[0] * 0.09; sp.rg += pal.rim[1] * 0.09; sp.rb += pal.rim[2] * 0.09;
         const f = prop(lit ? 'brazierLit' : 'brazier');
         putSprite(g, f, f);
@@ -774,7 +772,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
           flame(it.x - 0.13, it.y - 0.46, 0.17 * k, pal.brazier, k, it.seed + 0.3, it.y);
           flame(it.x + 0.14, it.y - 0.46, 0.16 * k, pal.brazier, k, it.seed + 1.7, it.y);
           flame(it.x, it.y - 0.45, 0.27 * k, pal.brazier, k, it.seed + 2.9, it.y);
-        } else if (!mirror) {
+        } else {
           // An unlit bowl shows its want: a slow outline where the fire should be.
           const q = 0.5 + 0.5 * Math.sin(time * 1.8 + it.seed);
           fx(FX.want, it.x, it.y - 0.7, 0.19, 0.24, GOLD, (0.4 + 0.3 * q) * (1 - 0.7 * scene.crowd(it.x - 0.5, Math.floor(it.y) - 1)), 0, it.y);
@@ -783,14 +781,14 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       }
       case 'prop': {
         if (!flat && it.key === pillarKey(s.floor.stratum)) {
-          if (!mirror) under(FX.shadow, it.x, it.y, 0.46, 0.13, BLACK, 0.38);
+          under(FX.shadow, it.x, it.y, 0.46, 0.13, BLACK, 0.38);
           if (scene.lamp && it.x === scene.lamp.x + 0.5 && Math.floor(it.y) === scene.lamp.y) flame(it.x, it.y - 1.55, 0.3, pal.brazier, 1, it.seed, it.y);
           break;
         }
         freshSprite(it.x, it.y);
         if (it.key === 'glass') sp.glow = 0.6;
         sp.flat = YIELDS;
-        if (!mirror) under(FX.shadow, it.x, it.y - 0.02, 0.5, 0.17, BLACK, 0.6);
+        under(FX.shadow, it.x, it.y - 0.02, 0.5, 0.17, BLACK, 0.6);
         const f = prop(it.key);
         putSprite(g, f, f);
         if (scene.lamp && it.x === scene.lamp.x + 0.5 && Math.floor(it.y) === scene.lamp.y) flame(it.x, it.y - 1.05, 0.3, pal.brazier, 1, it.seed, it.y);
@@ -800,10 +798,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         const bob = Math.sin(time * 2.2 + it.seed * 1.7);
         const heavy = it.key === 'tool' || it.key === 'ash';
         const c: RGB = it.key === 'heart' ? HEARTC : it.key === 'oil' ? GOLD : it.key === 'ash' ? ASHC : TOOLC;
-        if (!mirror) {
-          under(FX.shadow, it.x, it.y, 0.2, 0.08, BLACK, 0.55);
-          under(FX.pool, it.x, it.y - 0.2, 0.55, 0.55, c, 0.13 + 0.04 * bob);
-        }
+        under(FX.shadow, it.x, it.y, 0.2, 0.08, BLACK, 0.55);
+        under(FX.pool, it.x, it.y - 0.2, 0.55, 0.55, c, 0.13 + 0.04 * bob);
         freshSprite(it.x, it.y);
         sp.lift = heavy ? 0 : 0.07 + 0.035 * bob;
         sp.rr = c[0] * 0.22; sp.rg = c[1] * 0.22; sp.rb = c[2] * 0.22;
@@ -813,15 +809,13 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       case 'light': {
         const l = it.ref as GameState['floor']['lights'][number];
         if (l.kind === 'moon') {
-          if (!mirror) {
-            const r = l.radius + 0.35;
-            under(FX.pool, it.x, l.y + 0.5, r, r * 0.8, MOON, 0.12);
-            fx(FX.streak, it.x + 0.35, l.y - 0.7, 1.5, r * 0.55, MOON, 0.09, 0, 0, 1.95);
-          }
+          const r = l.radius + 0.35;
+          under(FX.pool, it.x, l.y + 0.5, r, r * 0.8, MOON, 0.12);
+          fx(FX.streak, it.x + 0.35, l.y - 0.7, 1.5, r * 0.55, MOON, 0.09, 0, 0, 1.95);
         } else if (l.kind === 'sun') {
           freshSprite(it.x, it.y);
           putSprite(g, prop('sunDisc'), prop('sunDisc'));
-          fx(FX.pool, it.x, it.y - 0.05, 0.9, 0.6, pal.brazier, 0.35);
+          shine(FX.pool, it.x, it.y - 0.05, 0.9, 0.6, pal.brazier, 0.35);
         } else {
           freshSprite(it.x, it.y);
           const f = prop(l.kind);
@@ -1068,14 +1062,6 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
   /** Fill every layer for this frame. Nothing here talks to the GPU. */
   function layOut(g: Gpu, s: GameState): void {
     const l = g.layers;
-    if (reflects(g)) {
-      mirror = true;
-      figureLayer = l.mirrored;
-      fxLayer = l.mirroredFx;
-      for (let i = 0; i < itemN; i++) drawItem(g, items[i]!, s);
-      mirror = false;
-    }
-    figureLayer = l.figures;
     fxLayer = l.over;
     drawFloor(g, s);
     for (let i = 0; i < itemN; i++) drawItem(g, items[i]!, s);
@@ -1138,6 +1124,8 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     // 2. Reflections, only where there is water to show them.
+    // The shader turns the same standing figures upside down. Floor sprites never reflect.
+    g.layers.figures.upload();
     const wet = reflects(g);
     if (wet) {
       bindTarget(g.reflect);
@@ -1146,7 +1134,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       gl.enable(gl.BLEND);
       gl.useProgram(spr.id);
       gl.uniform1f(spr.u('uMirror'), 1);
-      g.layers.mirrored.flush();
+      g.layers.figures.draw();
       gl.uniform1f(spr.u('uMirror'), 0);
       gl.useProgram(g.fx.id);
       gl.uniform1f(g.fx.u('uMirror'), 1);
@@ -1192,7 +1180,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
     gl.useProgram(g.fx.id);
     g.layers.under.flush();
     gl.useProgram(spr.id);
-    g.layers.figures.flush();
+    g.layers.figures.draw();
     gl.useProgram(g.fx.id);
     g.layers.over.flush();
     gl.disable(gl.BLEND);
