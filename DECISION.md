@@ -402,3 +402,24 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-29 | Worker C | Chromium followed all five lessons by keyboard at 1366×768 without injury. The settings test reloaded the flat view and switched to 3D without changing the run. Earlier version 3 exports have no camera preference. | Keep Board view under Sight, default to 3D and read existing profiles and exports with the missing preference filled in. | Someone who prefers square cells can keep them. A change of view costs no action and needs no new save. |
+
+## Round 7 — Worker A and Lead, paired vigils
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | On the old rules, `fin4` gave the same 15, 9, 9 and 14 wins in 75 per lantern as round 4, or 47/300 (15.7%). Prefix `b` gave 40/240 (16.7%). | Keep both samples and record the first suffix. The 23% in round 5 remains unverified. | The recorded count changed and the seed is missing. Neither the vigil 0 rules nor the learner changed between the two revisions. Sample variation is plausible, but the original 240 runs cannot be identified from a percentage. |
+| 2026-12-29 | Worker A | First pass with 30 ash then 25 more per mend gave 42/300 on `fin4`, but 47/240 on `b`. At 40 then 20 more the results were 39/300 and 43/240. Paper Shroud alone had added 1.7 floors in round 5. | Keep the first mend at 30. Offer free healing on 20% of eligible floors instead of 30%. Raise the Shroud threshold from 10 to 12. | Raising only the price can leave more ash for other protection. Healing should compete with other uses of ash. |
+| 2026-12-29 | Worker A | At `a08e722`, lookahead wins out of 96 on `ascent` from vigil 0 through 8 were 87, 91, 85, 76, 63, 47, 37, 36, 23. The first bell penalty sometimes helped. The second arrival rarely separated 6 and 7. | Move the starting wound to vigil 1, retain the capacity loss at 4, wake a wraith within the existing budget at 5 and wake the second bell arrival at 7. At 8 gutter the flame before a monstrance can relay it. | Make the opening and the second arrival matter while keeping the same total starting penalty at vigil 4. A guttering lamp should not light another creature indirectly. |
+
+## Round 8 — Worker A, relics and tools
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker A | Round 5 found no measurable gain from Snuffing Cap, Blessed Salt or Grave Candle alone. Tests cover an open shutter in darkness, one charged strike and light left by waiting. | Let darkness strengthen Blackened Knife, salt prepare Held Breath and a spent Grave Candle recover oil with Tallow Hands. Skip useless healing offers for Glass Heart. | Each tool now rewards a distinct choice of position or timing. Waiting cannot produce unlimited oil. |
+
+## Round 11 — Worker C, saved descents and choices
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker C | A saved second mend can still say 35 ash. Applying the new starting wound again would cost a heart on resume. The fourth rules used different enemies or light on vigils 5–8. | Keep the current card and hearts. Tell players about changed prices and a carried Paper Shroud. Lift changed upper vigils while keeping credit. Validate each replay against its saved outcome. | Anything already offered stays at its displayed price. A replay that now ends differently would misrepresent the last turn. |
+| 2026-12-29 | Worker C | Glass Heart blocks even the healing from Second Wick. Lidless Saint prevents Backdraft. | Give conflicts priority over combinations in an offer. In the codex, show a tip only when both entries are known. | Explain a lost ability before the player gives it up, without spoiling discoveries. |
