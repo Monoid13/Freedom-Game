@@ -1,5 +1,5 @@
 /** Turns exact simulation results into plain words. Nothing here guesses: it only reads previews and events. */
-import { computeLight, creatureStates, ENEMIES, isInverted, lampDir, previewAction, step, TOOLS } from '../core/index';
+import { computeLight, creatureStates, ENEMIES, isInverted, lampDir, pairEffects, previewAction, step, TOOLS } from '../core/index';
 import type { Action, Dir, Enemy, EnemyKind, GameEvent, GameState, Preview, Vec } from '../core/index';
 
 export type Tone = 'calm' | 'good' | 'held' | 'free' | 'bad';
@@ -144,8 +144,23 @@ function foretell(state: GameState, action: Action): Forecast {
   // What stays as it was gives way when there is much that changes: it is shown whenever nothing is pointed at.
   if (phrases.length < CROWDED || action.type === 'wait') say('free', still, 'is free to act', 'are free to act');
   if (!phrases.length) say('held', preview.frozen.filter(alive), 'stays held', 'stay held');
+  // Make room for a bonus only after the creatures and their blows are accounted for.
+  if (phrases.length < CROWDED && (preview.verb === 'tool' || preview.verb === 'strike')) {
+    const bonus = pairBonus(pairEffects(state, outcome));
+    if (bonus) phrases.push({ tone: 'good', ids: [], text: bonus });
+  }
   if (!phrases.length) phrases.push({ tone: 'calm', ids: [], text: 'Nothing stirs.' });
   return { ok: true, title: titleOf(state, action, preview), phrases, preview, fatal: false };
+}
+
+function pairBonus({ ambush, knife, salt, breath, candleOil }: ReturnType<typeof pairEffects>): string | null {
+  if (ambush) return 'Knife adds 1 damage here.';
+  if (salt) return 'Held Breath charges.';
+  if (candleOil) return `Tallow Hands give ${candleOil} oil.`;
+  if (knife && breath) return 'Knife and Breath add 2 damage.';
+  if (knife) return 'Knife adds 1 damage.';
+  if (breath) return 'Held Breath adds 1 damage.';
+  return null;
 }
 
 /** Who hurt the player this turn, for whoever cannot see the log. */
