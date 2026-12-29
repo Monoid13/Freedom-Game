@@ -130,3 +130,15 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
   quarantine(store, RUN_KEY);
   return { run: null, damaged: true };
 }
+
+/** The same rules apply whether a descent comes from this browser or from a copy on another device. */
+export function ruleNotice({ change, shroud, run }: ReturnType<typeof loadRun>): string | undefined {
+  const lines: string[] = [];
+  if (change === 'mending') lines.push('Mending now costs more ash. Any price already on offer still stands.');
+  if (change === 'rules' && run) {
+    const { vow } = run;
+    lines.push(`The rules have changed since you left your descent. It goes on under the new ones${vow ? `, but free of its vigil. An ending still counts for vigil ${vow}` : ''}.`);
+  }
+  if (shroud) lines.push('Paper Shroud now needs at least 12 ash to stop a blow.');
+  return lines.join(' ') || undefined;
+}

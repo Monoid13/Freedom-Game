@@ -1,4 +1,5 @@
 /** Read in either direction. The other item must already be carried, or discovered in the codex. */
+/** For a clash, a disables b. */
 interface Pair { a: string; b: string; tip: string; clash?: boolean }
 const pairs: Pair[] = [
   { a: 'blind_saint', b: 'backdraft', tip: 'Lidless Saint locks the shutter open. Backdraft cannot fire.', clash: true },
@@ -17,4 +18,10 @@ const pairs: Pair[] = [
 
 export function pairing(id: string, known: readonly string[]): Pair | undefined {
   return pairs.find(({ a, b }) => (id === a && known.includes(b)) || (id === b && known.includes(a)));
+}
+
+/** A disabled relic cannot support another tactic. The codex describes combinations independently. */
+export function carriedPair(id: string, owned: readonly string[]): Pair | undefined {
+  const active = owned.filter((item) => !pairs.some(({ a, b, clash }) => clash && b === item && owned.includes(a)));
+  return pairing(id, active);
 }

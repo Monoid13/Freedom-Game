@@ -785,6 +785,24 @@ describe('progress carried as a text', () => {
       expect(join(both, b), 'twice changes nothing').toEqual(both);
     }
   });
+  test('bringing in an older descent gives the same warning with or without a local descent', () => {
+    const there = new Session(memoryStore());
+    there.begin('normal', 'hooded', 5, 'other', null);
+    there.run!.state.player.relics.push('paper_shroud');
+    const text = pack(there.profile, { ...there.run!, rules: 4 });
+    for (const existing of [false, true]) {
+      const here = new Session(memoryStore());
+      if (existing) here.begin('normal', 'hooded', 0, 'local', null);
+      const result = here.bring(text);
+      const message = existing ? result.warning : result.said;
+      expect(message).toContain('An ending still counts for vigil 5');
+      expect(message).toContain('12 ash');
+      expect(here.run!.state.seed).toBe(existing ? 'local' : 'other');
+      if (existing) here.take(result.other!);
+      expect(here.run!.state.vigil).toBe(0);
+      expect(here.run!.vow).toBe(5);
+    }
+  });
   test('a descent waits to be asked about when there is one here, and one that is over stays over', () => {
     const here = new Session(memoryStore());
     here.begin('normal', 'hooded', 0, 'here', null);
@@ -1218,6 +1236,14 @@ describe('choosing equipment', () => {
     const s = start();
     s.player.relics = ['glass_heart'];
     expect(offerText({ type: 'relic', id: 'second_wick', cost: 0 }, s).pair?.clash).toBe(true);
+  });
+  test('a disabled relic does not prompt a tactic and old heart offers explain the refusal', () => {
+    const s = start();
+    expect(offerText({ type: 'heal', cost: 0, id: 'soothe' }, s).text).toContain('1 heart.');
+    s.player.relics = ['blind_saint', 'backdraft', 'deep_toll', 'glass_heart'];
+    expect(offerText({ type: 'relic', id: 'cracked_font', cost: 0 }, s).pair).toBeUndefined();
+    expect(offerText({ type: 'tool', id: 'hook', cost: 0 }, s).pair).toBeUndefined();
+    expect(offerText({ type: 'maxhp', id: 'maxhp', cost: 26 }, s)).toMatchObject({ blocked: true, text: 'Glass Heart prevents healing.' });
   });
   test('losing a shutter action takes precedence over a possible combination', () => {
     const s = start();
