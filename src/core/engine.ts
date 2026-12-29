@@ -1,5 +1,5 @@
 import type { Dir, Enemy, EnemyKind, GameEvent, GameState, LightSource, Vec } from './types.ts';
-import { ASH, KILL_OIL, LAST_FLOOR, PYRE_TURNS } from './config.ts';
+import { ASH, KILL_OIL, LAST_FLOOR, PYRE_TURNS, SHROUD_ASH } from './config.ts';
 import { ENEMIES } from './data.ts';
 import { ahead, at, DX, DY, enemyAt, inside, onRim, same, tileAt } from './grid.ts';
 import { isStoneIn } from './light.ts';
@@ -74,7 +74,7 @@ export function hurtPlayer(c: Ctx, amount: number, by: EnemyKind | 'pit' | 'othe
     trigger(c, 'vesper_ward');
     return;
   }
-  if (!absolute && has(s, 'paper_shroud') && p.ash >= 10) {
+  if (!absolute && has(s, 'paper_shroud') && p.ash >= SHROUD_ASH) {
     trigger(c, 'paper_shroud');
     gainAsh(c, -p.ash);
     return;
