@@ -235,6 +235,7 @@ export function freeTarget(gl: GL, t: Target | null): void {
 export class QuadBatch {
   readonly data: Float32Array;
   count = 0;
+  private uploaded = 0;
   private readonly vao: WebGLVertexArrayObject;
   private readonly buf: WebGLBuffer;
   private readonly corner: WebGLBuffer;
@@ -267,15 +268,27 @@ export class QuadBatch {
     return this.count < this.capacity ? this.count++ * this.stride : -1;
   }
 
-  flush(): void {
-    if (!this.count) return;
+  /** Send the instances once, even if two passes need them. */
+  upload(): void {
+    this.uploaded = this.count;
+    this.count = 0;
+    if (!this.uploaded) return;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.data, gl.DYNAMIC_DRAW, 0, this.uploaded * this.stride);
+  }
+
+  draw(): void {
+    if (!this.uploaded) return;
     const gl = this.gl;
     gl.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-    gl.bufferData(gl.ARRAY_BUFFER, this.data, gl.DYNAMIC_DRAW, 0, this.count * this.stride);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.uploaded);
     gl.bindVertexArray(null);
-    this.count = 0;
+  }
+
+  flush(): void {
+    this.upload();
+    this.draw();
   }
 
   dispose(): void {
