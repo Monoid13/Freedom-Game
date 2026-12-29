@@ -40,7 +40,7 @@ export function boonOffers(s: GameState): Offer[] {
   for (let i = 0; i < count; i++) {
     const relic = relics.shift(), tool = tools[0];
     if (i === count - 1 && count > 1 && !f.boss) {
-      if (wantsHeal && canMend) { out.push({ id: 'heal', type: 'heal', cost: 0 }); continue; }
+      if (wantsHeal && canMend) { out.push({ id: 'soothe', type: 'heal', cost: 0 }); continue; }
       if (tool) { out.push({ id: tool, type: 'tool', cost: 0 }); continue; }
     }
     if (relic) out.push({ id: relic, type: 'relic', cost: 0 });
@@ -77,7 +77,7 @@ export function giveTool(s: GameState, id: string): void {
 
 export function takeOffer(c: Ctx, o: Offer): void {
   const { s } = c, p = s.player;
-  if (o.type === 'heal') heal(c, 2);
+  if (o.type === 'heal') heal(c, o.id === 'soothe' ? 1 : 2);
   else if (o.type === 'oil') gainOil(c, 30);
   else if (o.type === 'maxhp') { p.maxHp++; heal(c, 1); }
   else if (o.type === 'tool') giveTool(s, o.id);
