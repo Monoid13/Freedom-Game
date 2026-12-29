@@ -1,14 +1,9 @@
-/** What the visual scripts share: Playwright from wherever it is installed, and this project served on a free port. */
-import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+/** What the visual scripts share: the project's Playwright, and this project served on a free port. */
+import { chromium } from 'playwright-core';
+import { resolve } from 'node:path';
 import { createServer } from 'vite';
 
-const require = createRequire(import.meta.url);
-const load = () => {
-  try { return require('playwright'); } catch { return require(join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'playwright')); }
-};
-export const { chromium } = load();
+export { chromium };
 export const root = resolve(import.meta.dirname, '../..');
 
 export async function serve() {

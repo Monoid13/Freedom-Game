@@ -25,7 +25,7 @@ const began = performance.now();
 function countObjects() {
   const P = WebGL2RenderingContext.prototype;
   window.live = {};
-  for (const k of ['Texture', 'Framebuffer', 'Buffer', 'VertexArray', 'Program', 'Shader']) {
+  for (const k of ['Texture', 'Framebuffer', 'Renderbuffer', 'Buffer', 'VertexArray', 'Program', 'Shader']) {
     window.live[k] = 0;
     const make = P[`create${k}`];
     const kill = P[`delete${k}`];
@@ -126,6 +126,49 @@ const LEAST = 0.7;
 const TURNS = quick ? 40 : 500;
 
 const tests = {
+  /** Compare the shader's actual aiming marks with pointer coordinates in both views. */
+  async projection() {
+    for (const [width, height] of [[960, 600], [390, 680]]) {
+      const { page, problems } = await bench('still=1&it=42&ib=62', { width, height });
+      const result = await page.evaluate(() => {
+        const r = window.r, s = window.room('cloister', 'hooded', 13, 9);
+        const before = JSON.stringify(s);
+        window.settle(s);
+        const canvas = document.querySelector('canvas');
+        const bad = [];
+        const sizes = [];
+        for (const flat of [false, true, false]) {
+          r.setOptions({ flat });
+          r.setOverlay(null);
+          const bare = window.pixels();
+          const size = (y) => r.tileToScreen({ x: 6, y }).size;
+          sizes.push(size(7) / size(1));
+          for (const v of [{ x: 11, y: 1 }, { x: 6, y: 4 }, { x: 1, y: 7 }]) {
+            r.setOverlay({ targets: [v] });
+            const marked = window.pixels();
+            let pixels = 0, x = 0, y = 0;
+            for (let i = 0; i < marked.length; i += 4) {
+              if (Math.max(Math.abs(marked[i] - bare[i]), Math.abs(marked[i + 1] - bare[i + 1]), Math.abs(marked[i + 2] - bare[i + 2])) < 32) continue;
+              x += (i / 4) % canvas.width + 0.5;
+              y += canvas.height - Math.floor(i / 4 / canvas.width) - 0.5;
+              pixels++;
+            }
+            const hit = pixels && r.screenToTile(x * innerWidth / (pixels * canvas.width), y * innerHeight / (pixels * canvas.height));
+            if (hit?.x !== v.x || hit?.y !== v.y) bad.push({ flat, v, hit, pixels });
+          }
+        }
+        return { sizes, bad, unchanged: before === JSON.stringify(s) };
+      });
+      await page.close();
+      const [first, flat, last] = result.sizes;
+      console.log(`    ${width}x${height} front/back ratios ${result.sizes.map((s) => s.toFixed(2))}`);
+      assert(problems.length === 0, problems.join('\n'));
+      assert(result.unchanged, 'the camera changed the run');
+      assert(first > 1 && first === last && flat === 1, 'the camera did not change and return');
+      assert(result.bad.length === 0, JSON.stringify(result.bad));
+    }
+  },
+
   /** Every figure behind (or inside) every tall thing keeps at least 70% of its silhouette. */
   async occlusion() {
     const { page, problems } = await bench('still=1', { width: 360, height: 320 });

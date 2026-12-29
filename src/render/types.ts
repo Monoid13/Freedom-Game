@@ -13,6 +13,8 @@ export interface Overlay {
 }
 
 export interface RendererOptions {
+  /** The original overhead board instead of the default perspective view. */
+  flat?: boolean;
   reducedMotion?: boolean;
   quality?: Quality;
   /** 0 disables shake, 1 is the default. */
