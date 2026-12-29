@@ -521,3 +521,9 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 |---|---|---|---|---|
 | 2026-12-29 | Worker A | A tool event alone cannot tell whether a strike needed the Cap, a wait already charged Held Breath, or a full lamp wasted the oil. Three focused tests passed. | Count open-shutter Knife strikes that would lose the darkness bonus without the Cap, new Salt charges and their use before a wait, and actual oil restored by Candles. | Ordinary tool use, braziers and other sources of darkness would overstate how often the pair helped. |
 | 2026-12-29 | Lead | `node tools/relics.ts 6 pairing knife_dark+snuff,held_breath+salt,tallow_hands+candle` gave 24 learner runs per setup. The Cap aided 10 Knife strikes in 6 runs. Salt charged 46 times in 18 runs and 26 charges led to strikes before waiting. Candles restored 802 oil over 124 uses in all 24 runs. | Test whether players can set up an ambush and whether they feel a need to ration oil with the Candle. Keep the mechanics unchanged for this sample. | The learner received the items at the start. It rarely made use of the ambush, but that does not establish how people choose or use a pair. |
+
+## Round 14 — Lead, completed learner comparison
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | Extended `transept` with `--start 16 --learner 59 --runs 0 --naive 0` per vigil. The complete 300 pairs include the first 64. Looked at together, 1 won both, 11 only vigil 2, 3 only vigil 3 and 285 neither. The change was −2.67 percentage points (standard error 1.31 across 75 seeds). | Keep the rules. Retain both seed prefixes for future comparisons and the first 64 only as a progress measurement. | The full sample gave 12/300 wins at vigil 2 and 4/300 at 3. Together with `fin4` that is 21/600 and 15/600. Both bots now show fewer wins at 3 overall, though the learner wins so rarely that a single prefix can reverse the result. |
