@@ -402,3 +402,56 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-29 | Worker C | Chromium followed all five lessons by keyboard at 1366×768 without injury. The settings test reloaded the flat view and switched to 3D without changing the run. Earlier version 3 exports have no camera preference. | Keep Board view under Sight, default to 3D and read existing profiles and exports with the missing preference filled in. | Someone who prefers square cells can keep them. A change of view costs no action and needs no new save. |
+
+## Round 7 — Worker A and Lead, paired vigils
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | On the old rules, `fin4` gave the same 15, 9, 9 and 14 wins in 75 per lantern as round 4, or 47/300 (15.7%). Prefix `b` gave 40/240 (16.7%). | Keep both samples and record the first suffix. The 23% in round 5 remains unverified. | The recorded count changed and the seed is missing. Neither the vigil 0 rules nor the learner changed between the two revisions. Sample variation is plausible, but the original 240 runs cannot be identified from a percentage. |
+| 2026-12-29 | Worker A | First pass with 30 ash then 25 more per mend gave 42/300 on `fin4`, but 47/240 on `b`. At 40 then 20 more the results were 39/300 and 43/240. Paper Shroud alone had added 1.7 floors in round 5. | Keep the first mend at 30. Offer free healing on 20% of eligible floors instead of 30%. Raise the Shroud threshold from 10 to 12. | Raising only the price can leave more ash for other protection. Healing should compete with other uses of ash. |
+| 2026-12-29 | Worker A | At `a08e722`, lookahead wins out of 96 on `ascent` from vigil 0 through 8 were 87, 91, 85, 76, 63, 47, 37, 36, 23. The first bell penalty sometimes helped. The second arrival rarely separated 6 and 7. | Move the starting wound to vigil 1, retain the capacity loss at 4, wake a wraith within the existing budget at 5 and wake the second bell arrival at 7. At 8 gutter the flame before a monstrance can relay it. | Make the opening and the second arrival matter while keeping the same total starting penalty at vigil 4. A guttering lamp should not light another creature indirectly. |
+
+## Round 8 — Worker A, relics and tools
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker A | Round 5 found no measurable gain from Snuffing Cap, Blessed Salt or Grave Candle alone. Tests cover an open shutter in darkness, one charged strike and light left by waiting. | Let darkness strengthen Blackened Knife, salt prepare Held Breath and a spent Grave Candle recover oil with Tallow Hands. Skip useless healing offers for Glass Heart. | Each tool now rewards a distinct choice of position or timing. Waiting cannot produce unlimited oil. |
+
+## Round 11 — Worker C, saved descents and choices
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker C | A saved second mend can still say 35 ash. Applying the new starting wound again would cost a heart on resume. The fourth rules used different enemies or light on vigils 5–8. | Keep the current card and hearts. Tell players about changed prices and a carried Paper Shroud. Lift changed upper vigils while keeping credit. Validate each replay against its saved outcome. | Anything already offered stays at its displayed price. A replay that now ends differently would misrepresent the last turn. |
+| 2026-12-29 | Worker C | Glass Heart blocks even the healing from Second Wick. Lidless Saint prevents Backdraft. | Give conflicts priority over combinations in an offer. In the codex, show a tip only when both entries are known. | Explain a lost ability before the player gives it up, without spoiling discoveries. |
+
+## Round 9 — Worker A and Lead, a second sample
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | At `76200c3`, lookahead wins out of 96 on `ascent` were 87, 87, 80, 71, 63, 46, 41, 25 and 14. Learner wins at vigil 0 were 47/300 on `fin4` and 49/240 on `b` (17.8% combined). | Move the loss of capacity to vigil 1 and the wound to 4. Charge 16 ash at shrines for two hearts and give one heart in a free healing boon. | An opening wound could be healed on floor 2. A lower ceiling separates early vigils without changing the total loss at vigil 4. A free heal must compete with the tool it replaces. |
+| 2026-12-29 | Worker A | Fortify spent 26 ash on an empty heart when Glass Heart blocked the heal. Both new tests failed before the fix. | Filter Fortify from stock and boons for Glass Heart, including when bought in the same shrine. Reject old unusable cards. Retain old two-heart healing offers. | A player can still buy the other items and rely on the value of a posted offer. |
+
+## Round 12 — Worker C, bringing in an older descent
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker C | The transfer screen discarded the warnings for changed rules. A disabled Backdraft still appeared in a Cracked Font tip. All 152 application tests passed after the changes. | Use the same notices when importing and resuming, including when a local descent is already open. Show tactics only for active equipment. | Players should know which vigil counts before accepting a transferred run and which tools their equipment still supports. |
+
+## Round 10 — Worker A and Lead, the first awake creature
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | At `1d69fd6`, learner wins at vigil 0 were 36/300 on `fin4` and 41/240 on `b`, or 77/540 (14.3%). Lookahead won 86, 90, 78, 75, 63, 46, 41, 25 and 14 out of 96 per vigil. On the original rules even shortening `fin4` to 60 per lantern only gave 36/240. | Keep the healing changes. Check both the original `ascent` suffixes 0–23 and a fresh sample 24–47 per lantern. | The early bell and a smaller heart limit still left the first two vigils in reverse order. More seeds help distinguish a rule change from the luck of a small set of rooms. |
+| 2026-12-29 | Worker A | With seed `omen`, floor 1 has five creatures and floor 7 has eight, three already awake. | Phase in the two extra awake creatures at vigils 1 and 2. Test counts of 0/1/2 on floor 1, 2/3/4 on floor 5 and 3/4/4 on floor 7. | The first vigil teaches the player to identify a mobile foe inside a beam. At least half the room must still obey the lantern. |
+
+## Round 13 — Worker C, the first vigil on older saves
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker C | Before the fifth rules, vigil 1 never added a creature that could walk through the beam. The two focused transfer and resume tests passed. | Lift the first vigil for earlier saves and retain credit for it. Keep vigils 2–4 in place with the original hearts. | A rule that changes future rooms would surprise a returning player. Changes to starting hearts alone do not affect an existing descent. |
+
+## Round 11 — Worker A, Old Wounds
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker A | At `b308628` on the two matched sets of 96 lookahead runs, vigils 1–8 gave 164, 163, 153, 134, 106, 94, 61 and 33 wins out of 192. Vigil 4 was still at 69.8%. Just one win separated 1 and 2. | At 4 turn the initial wound into a second lost heart of capacity. Leave the starting health unchanged. Test that Fortify still takes a Hooded Lantern from three to four hearts of capacity. | The wound could disappear on a fog floor. A lower ceiling keeps the rule relevant in later fights and gives Fortify a reason to compete with a relic. A close result between two vigils needs checking on more rooms before drawing strong conclusions. |

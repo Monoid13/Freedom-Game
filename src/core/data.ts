@@ -1,5 +1,5 @@
 import type { FloorRule, EnemyInfo, EnemyKind, LanternId, LanternInfo, OmenInfo, RelicInfo, ToolInfo, TutorialInfo, VigilInfo } from './types.ts';
-import { HP } from './config.ts';
+import { HP, SHROUD_ASH } from './config.ts';
 
 const enemy = (kind: EnemyKind, name: string, blurb: string, shovable = true, opaque = true): EnemyInfo =>
   ({ kind, name, blurb, hp: HP[kind], shovable, opaque });
@@ -28,19 +28,19 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('mirror_shard', 'common', 'Mirror Shard', 'Your blade also strikes flesh on the tile directly behind you.', 'What you do before it, it does behind you.'),
   relic('weathervane', 'common', 'Weathervane', 'The first time you turn in place after each step takes no time.', 'It turns before the wind does.'),
   relic('vesper_bell', 'common', 'Vesper Bell', 'Lighting the last brazier on a floor heals 1 heart.', 'Rung once, at the end of work.'),
-  relic('tallow_hands', 'common', 'Tallow Hands', 'Lighting a brazier gives you 8 oil.', 'They never quite wash clean.'),
+  relic('tallow_hands', 'common', 'Tallow Hands', 'Lighting a brazier or setting a Grave Candle gives you 8 oil.', 'They never quite wash clean.'),
   relic('spite_wick', 'common', 'Spiteful Wick', 'When you lose a heart, a flare of radius 2 burns on your tile for 2 turns.', 'Hurt it and it burns brighter.'),
   relic('vesper_ward', 'common', 'Vesper Ward', 'The first blow that would hurt you on each floor does nothing.', 'A name said over you, long ago.'),
   relic('deep_toll', 'common', 'Toll of the Deep', 'The first creature to fall into a pit on each floor heals you 1 heart.', 'The deep pays its debts.'),
   relic('kindling', 'common', 'Kindling Rite', 'A creature shoved against a brazier takes 2 damage and lights it.', 'Dry old saints burn well.'),
   relic('dripping_candle', 'rare', 'Dripping Candle', 'Waiting leaves a candle of radius 1 on your tile for 3 turns.', 'Patience, in wax.'),
-  relic('held_breath', 'common', 'Held Breath', 'After you wait, your next strike deals 1 more damage.', 'One, two, and.'),
+  relic('held_breath', 'common', 'Held Breath', 'After you wait or pour salt, your next strike deals 1 more damage.', 'One, two, and.'),
   relic('follow_through', 'rare', 'Follow Through', 'When your blade kills, you step into the tile the creature stood on.', 'Do not stop where it fell.'),
   relic('quiet_shoes', 'common', 'Felt Slippers', 'The Gathering does not begin to count until you light a brazier, or until turn 40.', 'Worn by those who dust the altars.'),
   relic('backdraft', 'common', 'Backdraft', 'Opening the shutter shoves every creature beside you, stone or not. Bellringers stand firm.', 'The flame has been waiting.'),
   relic('cracked_font', 'common', 'Cracked Font', 'A creature shoved against a wall, pillar or glass takes 1 damage.', 'Stone remembers it can break.'),
   relic('lever', 'common', 'Sexton\'s Lever', 'You can shove Bellringers.', 'Give me a place to stand.'),
-  relic('knife_dark', 'common', 'Blackened Knife', 'While your shutter is closed, your blade deals 1 more damage.', 'Nothing on it to catch the light.'),
+  relic('knife_dark', 'common', 'Blackened Knife', 'Your blade deals 1 more damage with the shutter closed or while you stand in darkness.', 'Nothing on it to catch the light.'),
   relic('procession', 'common', 'Procession', 'When you shove a creature and it moves, you step after it.', 'Slowly, and all together.'),
   relic('afterglow', 'rare', 'Afterglow', 'When you turn in place or close the shutter, the tiles your lantern was lighting stay lit for that turn.', 'Close your eyes. Still there.'),
   relic('thin_veil', 'rare', 'Thin Veil', 'Creatures cast no shadow in your lantern\'s light.', 'The light goes through them like grief.'),
@@ -48,7 +48,7 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('reapers_arc', 'rare', 'Reaper\'s Arc', 'Your blade also strikes flesh on the two tiles to either side of your target.', 'The harvest was poor. The scythe was not.'),
   relic('pike', 'rare', 'Processional Pike', 'Your blade also strikes flesh directly behind your target.', 'It once carried a banner.'),
   relic('slow_burn', 'rare', 'Slow Burn', 'Your lantern burns oil only on turns when its light falls on a creature.', 'It feeds on being needed.'),
-  relic('paper_shroud', 'rare', 'Paper Shroud', 'When a blow would hurt you and you hold 10 ash or more, lose all your ash instead.', 'Every page a name.'),
+  relic('paper_shroud', 'rare', 'Paper Shroud', `When a blow would hurt you and you hold ${SHROUD_ASH} ash or more, lose all your ash instead.`, 'Every page a name.'),
   relic('sacristans_key', 'rare', 'Sacristan\'s Key', 'While you stand in the light of a brazier, your blade cuts stone.', 'It opens what should stay shut.'),
   relic('second_wick', 'rare', 'Second Wick', 'When you would die, keep 1 heart and fill your oil. Then this is gone.', 'He always carried a spare.'),
   relic('long_shove', 'rare', 'Grinding Stone', 'A creature you shove deals 1 damage to every creature it slides past.', 'It takes the edge off everything.'),
@@ -106,13 +106,13 @@ export const FLOOR_RULES: Record<FloorRule, { name: string; text: string }> = {
 /** Index = vigil level. Every level keeps the rules of the levels below it. */
 export const VIGILS: VigilInfo[] = [
   { name: 'Vespers', text: 'The descent as it was first walked.' },
-  { name: 'Early Gathering', text: 'The bell tolls 14 turns sooner on every floor.' },
-  { name: 'Open Eyes', text: 'Up to two more creatures on every floor are awake: light never holds them.' },
+  { name: 'Early Gathering', text: 'Lose 1 heart of capacity. The bell tolls 14 turns sooner. Up to one more creature on each floor is awake.' },
+  { name: 'Open Eyes', text: 'Up to a second extra creature on each floor is awake. Light never holds awake creatures.' },
   { name: 'Heavy Hands', text: 'Every blow from a creature takes 1 more heart.' },
-  { name: 'Old Wounds', text: 'You begin with 1 less heart, and neither ash nor boon mends you.' },
-  { name: 'The Unwalled', text: 'A wraith walks every floor that has no keeper.' },
+  { name: 'Old Wounds', text: 'Lose another heart of capacity. Neither ash nor boon mends you.' },
+  { name: 'The Unwalled', text: 'An awake wraith walks every floor without a keeper.' },
   { name: 'The Cold Altar', text: 'A floor leaves a boon only if you take its stair before the fifth toll.' },
-  { name: 'Two by Two', text: 'The bell calls two creatures at a time.' },
+  { name: 'Two by Two', text: 'The bell calls two at a time. The second is an awake Lurcher.' },
   { name: 'The Long Night', text: 'Your lantern holds nothing on a turn in which you step.' },
 ];
 

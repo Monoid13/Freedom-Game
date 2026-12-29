@@ -13,10 +13,10 @@ The lead updates this section whenever responsibilities change.
 
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
-| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Review the vigil curve and save compatibility, then the 3D board, input and visibility |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `fix/core-vigils` | Reproduce both learner samples and tune vigils 0, 4, 5, 7 and 8. Next, relic pairs, weaker tools, monstrances and echoes |
-| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-cathedral` | Project the cathedral in 3D and preserve flat view. Check threats and performance, especially floor 7. Refresh release pictures after tuning |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `fix/app-rules`, `feat/ui-depth` | Save compatibility and a persistent camera choice. Check keyboard play at 1366x768, returning players and winners |
+| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `balance/game-vigil-curve` | Review the paired vigil results, equipment and save compatibility. Verify the offline release |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `fix/core-fortify` | Check both learner samples and the full vigil curve. Measure tool pairs, then review monstrances and echoes |
+| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-cathedral` | 3D board and flat view merged. Check performance on floor 7 and refresh release pictures after tuning |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `fix/app-bring` | Check save notices and equipment hints. Revisit returning players and winners in 3D |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.

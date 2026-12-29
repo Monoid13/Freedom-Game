@@ -52,6 +52,12 @@ npm run balance   # let bots play and print how they fare
 | `tools` | Bots, balance reports and the station solver |
 | `tests` | Unit tests, browser tests, and pictures and sound for review |
 
+For paired difficulty measurements, use the same seed prefix and suffix range on each revision. Counts are **per lantern**.
+For example, `npm run balance -- --learner 75 --runs 0 --naive 0 --seed fin4` plays 300 learner descents at vigil 0.
+Use `--start 25` to begin at suffix 25. The Vigil samples workflow runs on demand or when simulation files change on a
+`balance/` branch. It measures every vigil with 192 lookahead descents (prefix `ascent`, suffixes 0–23 and 24–47) and 300 learner descents (prefix `fin4`).
+At vigil 0 it also plays 240 learner descents with prefix `b` to check how much the result depends on the seed.
+
 The browser tests need `playwright-core` and a Chromium; `node tests/e2e/run.mjs "part of a name"` runs some of them. `MONKEY=20000` lengthens the random play.
 
 `release/index.html` opens from disk and inside an iframe, also a sandboxed one. Without storage it plays, but forgets.

@@ -2,7 +2,7 @@ import type { GameState, LanternId, Offer, RelicInfo } from './types.ts';
 import { chance, shuffle, stream, weighted } from './rng.ts';
 import { OMENS, RELICS, TOOLS } from './data.ts';
 import { gainAsh, gainOil, has, heal, type Ctx } from './engine.ts';
-import { DECLINE_ASH, MAX_TOOLS, MEND_PRICE, MEND_RISE } from './config.ts';
+import { DECLINE_ASH, MAX_TOOLS, MEND_CHANCE, MEND_PRICE, MEND_RISE } from './config.ts';
 import { SHRINE_PRICES } from './gen.ts';
 
 /** Things that would do nothing, or trap you, with a given lantern. */
@@ -32,21 +32,22 @@ function toolOrder(s: GameState, label: string): string[] {
 }
 
 export function boonOffers(s: GameState): Offer[] {
-  const f = s.floor, r = stream(s.seed, 'boon', f.index), wantsHeal = chance(r, 0.3) && s.vigil < 4;
+  const f = s.floor, r = stream(s.seed, 'boon', f.index), wantsHeal = chance(r, MEND_CHANCE);
   const count = Math.max(1, 3 + (has(s, 'crow_tithe') ? 1 : 0) + (f.omen === 'restless' ? 1 : 0));
   const relics = relicOrder(s, 'boonRelics', f.boss), tools = toolOrder(s, 'boonTools'), out: Offer[] = [];
-  const hurt = s.player.hp < s.player.maxHp;
+  const glass = has(s, 'glass_heart');
+  const canMend = s.player.hp < s.player.maxHp && s.vigil < 4 && !glass;
   for (let i = 0; i < count; i++) {
     const relic = relics.shift(), tool = tools[0];
     if (i === count - 1 && count > 1 && !f.boss) {
-      if (wantsHeal && hurt) { out.push({ id: 'heal', type: 'heal', cost: 0 }); continue; }
+      if (wantsHeal && canMend) { out.push({ id: 'soothe', type: 'heal', cost: 0 }); continue; }
       if (tool) { out.push({ id: tool, type: 'tool', cost: 0 }); continue; }
     }
     if (relic) out.push({ id: relic, type: 'relic', cost: 0 });
-    else if (!out.some((o) => o.type === 'maxhp')) out.push({ id: 'maxhp', type: 'maxhp', cost: 0 });
+    else if (!glass && !out.some((o) => o.type === 'maxhp')) out.push({ id: 'maxhp', type: 'maxhp', cost: 0 });
     else if (!out.some((o) => o.type === 'oil')) out.push({ id: 'oil', type: 'oil', cost: 0 });
   }
-  if (hurt && s.vigil < 4 && !has(s, 'glass_heart')) out.push(mendOffer(s));
+  if (canMend) out.push(mendOffer(s));
   return out;
 }
 
@@ -58,11 +59,13 @@ export function pathOffers(s: GameState): Offer[] {
 
 export function shrineOffers(s: GameState): Offer[] {
   const relic = relicOrder(s, 'shrineRelics', false)[0], tool = toolOrder(s, 'shrineTools')[0];
-  const out: Offer[] = [{ id: 'heal', type: 'heal', cost: SHRINE_PRICES.heal }, { id: 'oil', type: 'oil', cost: SHRINE_PRICES.oil }];
+  const out: Offer[] = [], glass = has(s, 'glass_heart');
+  if (!glass && s.vigil < 4) out.push({ id: 'heal', type: 'heal', cost: SHRINE_PRICES.heal });
+  out.push({ id: 'oil', type: 'oil', cost: SHRINE_PRICES.oil });
   if (tool) out.push({ id: tool, type: 'tool', cost: SHRINE_PRICES.tool });
   if (relic) out.push({ id: relic, type: 'relic', cost: SHRINE_PRICES.relic });
-  out.push({ id: 'maxhp', type: 'maxhp', cost: SHRINE_PRICES.maxhp });
-  return s.vigil < 4 ? out : out.filter((o) => o.type !== 'heal');
+  if (!glass) out.push({ id: 'maxhp', type: 'maxhp', cost: SHRINE_PRICES.maxhp });
+  return out;
 }
 
 export function giveTool(s: GameState, id: string): void {
@@ -74,7 +77,7 @@ export function giveTool(s: GameState, id: string): void {
 
 export function takeOffer(c: Ctx, o: Offer): void {
   const { s } = c, p = s.player;
-  if (o.type === 'heal') heal(c, 2);
+  if (o.type === 'heal') heal(c, o.id === 'soothe' ? 1 : 2);
   else if (o.type === 'oil') gainOil(c, 30);
   else if (o.type === 'maxhp') { p.maxHp++; heal(c, 1); }
   else if (o.type === 'tool') giveTool(s, o.id);

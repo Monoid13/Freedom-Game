@@ -105,6 +105,7 @@ describe('relics', () => {
   });
   relic('paper_shroud', 'spends all ash instead of a heart', (relics) => {
     const o = { relics, open: false, ash: 12 };
+    expect(play(scene('#####\n#h@.#\n#####', { ...o, ash: 11 }), wait, wait).s.player).toMatchObject({ hp: 4, ash: 11 });
     expect(play(scene('#####\n#h@.#\n#####', o), wait, wait).s.player).toMatchObject({ hp: 5, ash: 0 });
     expect(play(scene('#####\n#h@.#\n#####', { ...o, ash: 9 }), wait, wait).s.player).toMatchObject({ hp: 4, ash: 9 });
   });
@@ -128,9 +129,53 @@ describe('relics', () => {
     const hurt = scene('###\n#@#\n###', { relics, hp: 1 });
     heal({ s: hurt, ev: [], bits: lightBits(hurt) }, 2);
     expect(hurt.player.hp).toBe(1);
+    expect(shrineOffers(hurt).some((o) => o.type === 'heal')).toBe(false);
+    for (let i = 0; i < 24; i++) {
+      expect(boonOffers({ ...hurt, seed: String(i) }).some((o) => o.type === 'heal')).toBe(false);
+    }
     Object.assign(hurt, { phase: 'shrine', offers: [{ id: 'heal', type: 'heal', cost: 0 }] });
     expect(step(hurt, { type: 'choose', index: 0 }).ok).toBe(false);
     expect(legalActions(hurt)).toEqual([{ type: 'choose', index: -1 }]);
+  });
+  test('Glass Heart excludes Fortify even when the relic deck runs out', () => {
+    const s = scene('###\n#@#\n###', { relics: ['glass_heart'], hp: 1, ash: 60 });
+    s.locked = Object.keys(RELICS);
+    expect(shrineOffers(s).some((o) => o.type === 'maxhp')).toBe(false);
+    const boons = boonOffers(s);
+    expect(boons.some((o) => o.type === 'maxhp')).toBe(false);
+    expect(boons.some((o) => o.type === 'oil')).toBe(true);
+    for (const phase of ['shrine', 'boon'] as const) {
+      s.phase = phase;
+      s.offers = [{ id: 'maxhp', type: 'maxhp', cost: phase === 'shrine' ? 26 : 0 }];
+      const rejected = step(s, { type: 'choose', index: 0 });
+      expect(rejected).toMatchObject({ ok: false, events: [{ type: 'invalid', reason: 'Glass does not mend.' }] });
+      expect(rejected.state.player).toMatchObject({ hp: 1, maxHp: 5, ash: 60 });
+      expect(legalActions(s)).toEqual([{ type: 'choose', index: -1 }]);
+    }
+  });
+  test('buying Glass Heart removes both heart offers without moving the other stock out of sync', () => {
+    const s = scene('####\n#@H#\n####', { hp: 2, oil: 1, ash: 60 });
+    s.locked = Object.keys(RELICS).filter((id) => id !== 'glass_heart');
+    s.floor.shrineStock = shrineOffers(s);
+    const at = play(s, move(E)).s;
+    const buy = (state: GameState, id: string): GameState => play(state, { type: 'choose', index: state.offers.findIndex((o) => o.id === id) }).s;
+    const glass = buy(at, 'glass_heart');
+    expect(glass.player.relics).toContain('glass_heart');
+    expect(glass.offers.map((o) => o.type)).toEqual(['oil', 'tool']);
+    expect(glass.floor.shrineStock).toEqual(glass.offers);
+    const filled = buy(glass, 'oil');
+    expect(filled.player.oil).toBe(30);
+    expect(filled.floor.shrineStock).toEqual(filled.offers);
+    expect(filled.offers.map((o) => o.type)).toEqual(['tool']);
+  });
+  test('Old Wounds still allows Fortify without Glass Heart', () => {
+    const s = scene('####\n#@H#\n####', { vigil: 4, hp: 2, ash: 60 });
+    s.floor.shrineStock = shrineOffers(s);
+    const at = play(s, move(E)).s;
+    const index = at.offers.findIndex((o) => o.type === 'maxhp');
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(at.player.maxHp).toBe(3);
+    expect(play(at, { type: 'choose', index }).s.player).toMatchObject({ hp: 3, maxHp: 4, ash: 34 });
   });
   relic('blind_saint', 'no closing, and no oil burnt', (relics) => {
     const s = scene('#####\n#h@.#\n#####', { relics, dir: E, oil: 10 });
@@ -272,11 +317,19 @@ describe('omens and vigils', () => {
     expect(VIGILS).toHaveLength(9);
     const run = (vigil: number): GameState => newRun({ seed: 'v', lantern: 'hooded', vigil }).state;
     expect(run(1).floor.gatherIn).toBe(run(0).floor.gatherIn - 14);
-    const awake = (vigil: number): number => floor(null, vigil, 7).enemies.filter((e) => e.data.loose === 2).length;
-    expect(awake(2)).toBeGreaterThan(awake(1));
+    expect(run(1).player.maxHp).toBe(run(0).player.maxHp - 1);
+    expect(run(1).player.hp).toBe(run(0).player.hp - 1);
+    expect(newRun({ seed: 'v', lantern: 'hooded', vigil: 8, tutorial: true }).state.vigil).toBe(0);
+    const awake = (index: number): number[] => [0, 1, 2].map((vigil) => floor(null, vigil, index).enemies.filter((e) => e.data.loose === 2).length);
+    expect(awake(1)).toEqual([0, 1, 2]);
+    expect(awake(5)).toEqual([2, 3, 4]);
+    // The seventh floor already reaches the half-awake limit at vigil 1.
+    expect(awake(7)).toEqual([3, 4, 4]);
     const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
     expect([struck(2), struck(3)]).toEqual([1, 2]);
     expect(run(4).player.maxHp).toBe(run(3).player.maxHp - 1);
+    expect(run(4).player.hp).toBe(run(3).player.hp - 1);
+    expect(run(4).player.hp).toBe(run(4).player.maxHp);
     const mends = (vigil: number): boolean => shrineOffers(run(vigil)).some((o) => o.type === 'heal');
     expect([mends(3), mends(4)]).toEqual([true, false]);
     const kinds = (vigil: number, kind: string, index = 3): number => floor(null, vigil, index).enemies.filter((e) => e.kind === kind).length;
@@ -293,13 +346,40 @@ describe('omens and vigils', () => {
       return play(s, wait).s.enemies.length - s.enemies.length;
     };
     expect([called(6), called(7)]).toEqual([1, 2]);
+    const pair = run(7);
+    pair.floor.gatherIn = 1;
+    const arrivals = play(pair, wait).s.enemies.filter((e) => e.data.called);
+    expect(arrivals.map((e) => e.kind)).toEqual(['husk', 'lurcher']);
+    expect(arrivals[1]!.data.loose).toBe(2);
     const crept = (vigil: number, a: Action): number => play(scene('#########\n#@...r..#\n#########', { vigil }), a).s.enemies[0]!.x;
     expect([crept(7, move(E)), crept(8, move(E)), crept(8, wait)]).toEqual([5, 4, 5]);
+  });
+  test('on the Long Night, a guttering lantern cannot light a monstrance', () => {
+    const s = scene('########\n#@..Qh.#\n########', { vigil: 8 });
+    expect(previewAction(s, wait).frozen).toEqual(s.enemies.map((e) => e.id));
+    expect(previewAction(s, move(E)).frozen).toEqual([]);
+    expect(who(play(s, move(E)).s, 'monstrance')!.x).toBe(3);
+    s.floor.lights.push({ id: s.nextId++, kind: 'moon', x: 4, y: 1, radius: 0, ttl: null });
+    expect(previewAction(s, move(E)).frozen).toEqual(s.enemies.map((e) => e.id));
+    expect(who(play(s, move(E)).s, 'monstrance')!.x).toBe(4);
   });
   test('at least half of what lives on a floor can be held by light, at every depth and vigil', () => {
     for (let k = 0; k < 6; k++) for (let index = 1; index < 12; index++) if (index % 4) for (const vigil of [0, 2, 8]) {
       const { enemies } = makeFloor({ seed: `half${k}`, index, omen: null, vigil, lantern: 'hooded', relics: [], locked: [], nextId: 1 });
+      if (vigil >= 5) expect(enemies.some((e) => e.kind === 'wraith' && e.data.loose === 2)).toBe(true);
       expect(2 * enemies.filter((e) => e.data.loose).length).toBeLessThanOrEqual(enemies.length);
+    }
+  });
+  test('a new free boon heals one heart while posted old offers still heal two', () => {
+    const s = newRun({ seed: 'mercy', lantern: 'hooded' }).state;
+    s.player.hp = 1;
+    const gift = Array.from({ length: 64 }, (_, i) => boonOffers({ ...s, seed: String(i) }))
+      .flat().find((o) => o.type === 'heal' && o.cost === 0)!;
+    expect(gift.id).toBe('soothe');
+    for (const [offer, hp] of [[gift, 2], [{ ...gift, id: 'heal' }, 3]] as const) {
+      const fresh = structuredClone(s);
+      takeOffer({ s: fresh, ev: [], bits: lightBits(fresh) }, offer);
+      expect(fresh.player.hp).toBe(hp);
     }
   });
   test('ash mends a heart beside the boon, and costs more each time', () => {
@@ -311,6 +391,7 @@ describe('omens and vigils', () => {
     const one = play(at, { type: 'choose', index: mend(at) }).s;
     expect(one).toMatchObject({ phase: 'boon', mends: 1, player: { hp: 1 + MEND_HEARTS, ash: 60 - MEND_PRICE } });
     expect(one.offers[mend(one)]!.cost).toBe(MEND_PRICE + MEND_RISE);
+    expect(step(one, { type: 'choose', index: mend(one) }).ok).toBe(false);
     expect(play(one, { type: 'choose', index: 0 }).s.phase).toBe('path');
     expect(mend(play({ ...s, player: { ...s.player, hp: s.player.maxHp } }, move(E)).s)).toBe(-1);
     expect(mend(play({ ...s, vigil: 4 }, move(E)).s)).toBe(-1);
@@ -336,3 +417,38 @@ describe('omens and vigils', () => {
   });
 });
 test('helpers agree with the events', () => { expect(has(play(scene('####\n#@b#\n####'), move(E)).ev, 'brazier')).toBe(true); });
+
+describe('tools and relics together', () => {
+  test('the Blackened Knife can strike from a snuffed tile with the shutter locked open', () => {
+    const start = scene('######\n#.@r.#\n######', { tools: ['snuff'], relics: ['knife_dark', 'blind_saint'] });
+    const { s } = play(start, tool(0, 2, 1));
+    expect(s.player.shutterOpen).toBe(true);
+    expect(who(play(s, move(E)).s, 'brute')!.hp).toBe(1);
+    s.enemies[0]!.hp = 2;
+    expect(previewAction(s, move(E)).kills).toEqual([s.enemies[0]!.id]);
+    expect(play(s, move(E)).s.enemies).toHaveLength(0);
+    // Snuffing the target alone leaves the bearer in light.
+    const edge = play(start, tool(0, 4, 1)).s;
+    expect(who(play(edge, move(E)).s, 'brute')!.hp).toBe(2);
+  });
+
+  test('laying salt prepares a single stronger strike, even after a wait', () => {
+    const start = scene('#######\n#.r@..#\n#######', { tools: ['salt'], relics: ['held_breath'] });
+    for (const s of [start, play(start, wait).s]) {
+      const ready = play(s, tool(0, 4, 1)).s;
+      expect(ready.player.flags.breath).toBe(1);
+      expect(ready.floor.marks).toHaveLength(2);
+      const hit = play(ready, move(W)).s;
+      expect(who(hit, 'brute')!.hp).toBe(1);
+      expect(hit.player.flags.breath).toBe(0);
+    }
+  });
+
+  test('only spent Grave Candles yield oil, never the candle left by waiting', () => {
+    const s = scene('#####\n#@..#\n#####', { tools: ['candle'], relics: ['dripping_candle', 'tallow_hands'], open: false });
+    const lit = play(s, wait, tool(0, 2, 1));
+    expect(lit.s.player.oil).toBe(s.player.oil + 8);
+    expect(lit.s.player.tools[0]!.charges).toBe(1);
+    expect(lit.ev.filter((e) => e.type === 'relicTrigger' && e.id === 'tallow_hands')).toHaveLength(1);
+  });
+});

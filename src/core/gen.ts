@@ -233,7 +233,12 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   // Whoever is awake starts well away: the first choices on a floor are the player's.
   light.sort((a, b) => Math.min(9, manhattan(b, start)) - Math.min(9, manhattan(a, start)));
   // Never more than half of all that live here: the rest obeys the one rule.
-  const eyes = Math.min(AWAKE[index]! + (vigil >= 2 ? 2 : 0), Math.floor(enemies.length / 2));
+  const eyes = Math.min(AWAKE[index]! + Math.min(2, vigil), Math.floor(enemies.length / 2));
+  // At The Unwalled, one of those awake must be a wraith.
+  if (vigil >= 5 && !floor.boss) {
+    const wraith = light.findIndex((e) => e.kind === 'wraith');
+    if (wraith > 0) light.unshift(...light.splice(wraith, 1));
+  }
   for (const e of light.slice(0, eyes)) e.data.loose = 2;
 
   // Things worth walking for.
@@ -288,7 +293,7 @@ export function gatherSpots(s: GameState, bits: Uint8Array): Vec[] {
   return list.sort((a, b) => b.d - a.d).map((o) => o.v);
 }
 
-export const SHRINE_PRICES: Record<Exclude<Offer['type'], 'omen'>, number> = { heal: 8, oil: 4, tool: 12, relic: 20, maxhp: 26 };
+export const SHRINE_PRICES: Record<Exclude<Offer['type'], 'omen'>, number> = { heal: 16, oil: 4, tool: 12, relic: 20, maxhp: 26 };
 export const ashFor = (kind: EnemyKind): number => ASH[kind];
 export const wraithCanEnter = (f: Floor, x: number, y: number): boolean => {
   if (onRim(f, x, y)) return false;

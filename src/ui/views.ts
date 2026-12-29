@@ -9,6 +9,7 @@ import { offlineReady } from '../app/offline';
 import { cap, listed, nameOf, plural } from '../app/telling';
 import { bind, canBind, capOf, COMMAND_IDS, COMMANDS, keyFor, type CommandId, type KeyChoice } from '../app/input';
 import { fill, h, setText } from './dom';
+import { carriedPair, pairing } from './pairs';
 import { hasIcon, icon, rule } from './icons';
 import { counsel, ENDINGS, INSCRIPTIONS, PREMISE, RULES, STRATA, type Inscription } from './story';
 
@@ -151,23 +152,29 @@ function meter(d: Deed, p: Profile): HTMLElement {
 
 // ---------------------------------------------------------------- boon, path, shrine
 
-interface OfferText { name: string; text: string; kicker: string; icon: string; flavour: string; tone: string }
+interface OfferText { name: string; text: string; kicker: string; icon: string; flavour: string; tone: string; pair?: ReturnType<typeof pairing>; blocked?: boolean }
 export function offerText(o: Offer, s: GameState): OfferText {
+  const pair = carriedPair(o.id, [...s.player.relics, ...s.player.tools.map((t) => t.id)]);
   if (o.type === 'relic') {
     const r = RELICS[o.id];
-    return { name: r?.name ?? o.id, text: r?.text ?? '', flavour: r?.flavour ?? '', kicker: `${cap(r?.rarity ?? 'common')} relic`, icon: hasIcon(o.id) ? o.id : 'relic', tone: r?.rarity ?? '' };
+    return { pair, name: r?.name ?? o.id, text: r?.text ?? '', flavour: r?.flavour ?? '', kicker: `${cap(r?.rarity ?? 'common')} relic`, icon: hasIcon(o.id) ? o.id : 'relic', tone: r?.rarity ?? '' };
   }
   if (o.type === 'tool') {
     const t = TOOLS[o.id];
-    return { name: t?.name ?? o.id, text: t?.text ?? '', flavour: '', kicker: s.player.tools.some((x) => x.id === o.id) ? 'You carry this: one more charge' : `Tool, ${plural(t?.charges ?? 0, 'charge')}`, icon: hasIcon(o.id) ? o.id : 'tool', tone: 'tool' };
+    return { pair, name: t?.name ?? o.id, text: t?.text ?? '', flavour: '', kicker: s.player.tools.some((x) => x.id === o.id) ? 'You carry this: one more charge' : `Tool, ${plural(t?.charges ?? 0, 'charge')}`, icon: hasIcon(o.id) ? o.id : 'tool', tone: 'tool' };
   }
   if (o.type === 'omen') {
     const m = OMENS[o.id];
     return { name: m?.name ?? o.id, text: m?.text ?? '', flavour: '', kicker: 'Omen', icon: hasIcon(o.id) ? o.id : 'omen', tone: 'portent' };
   }
+  // A shrine can have been stocked before Glass Heart was taken, or under older rules.
+  if ((o.type === 'maxhp' || o.type === 'heal') && s.player.relics.includes('glass_heart')) {
+    const name = o.type === 'maxhp' ? 'Fortify' : o.id === 'mend' ? 'Mend for ash' : 'Mend';
+    return { name, text: 'Glass Heart prevents healing.', flavour: '', kicker: 'Mercy', icon: 'heart', tone: 'mercy', blocked: true };
+  }
   if (o.id === 'mend') return { name: 'Mend for ash', text: `Recover ${plural(MEND_HEARTS, 'heart')} and still take a boon. Dearer each time.`, flavour: '', kicker: 'Beside your boon', icon: 'heart', tone: 'mercy' };
   const plain = {
-    heal: ['Mend', 'Recover 2 hearts.', 'heart'], oil: ['Refill', 'Add 30 oil to your lantern.', 'oil'], maxhp: ['Fortify', 'One more heart, for the rest of the descent. It comes full.', 'heart'],
+    heal: ['Mend', o.id === 'soothe' ? 'Recover 1 heart.' : 'Recover 2 hearts.', 'heart'], oil: ['Refill', 'Add 30 oil to your lantern.', 'oil'], maxhp: ['Fortify', 'One more heart, for the rest of the descent. It comes full.', 'heart'],
   }[o.type];
   return { name: plain[0]!, text: plain[1]!, icon: plain[2]!, flavour: '', kicker: 'Mercy', tone: 'mercy' };
 }
@@ -182,7 +189,7 @@ export function choiceView(o: {
   const kind = state.phase as 'boon' | 'path' | 'shrine';
   const p = state.player;
   const words = {
-    boon: ['A boon', state.offers.some((x) => x.id === 'mend') ? 'Take one. Ash can mend you first.' : 'Take one thing with you.'],
+    boon: ['A boon', !p.relics.includes('glass_heart') && state.offers.some((x) => x.id === 'mend') ? 'Take one. Ash can mend you first.' : 'Take one thing with you.'],
     path: ['Two ways down', 'Each has something wrong with it.'],
     shrine: ['The shrine', `You carry ${p.ash} ash.`],
   }[kind];
@@ -191,11 +198,12 @@ export function choiceView(o: {
     h('p', { class: 'status-line' }, h('span', {}, icon('heart'), `${p.hp}/${p.maxHp}`), h('span', {}, icon('oil'), `${p.oil}/${p.maxOil}`), h('span', {}, icon('ash'), String(p.ash))),
     h('div', { class: `offers n${state.offers.length}` }, state.offers.map((offer, i) => {
       const t = o.describe(offer);
-      const no = o.refusal(i);
-      return h('button', { type: 'button', class: `offer-card ${t.tone}`, 'aria-disabled': no ? 'true' : null, onclick: () => { if (!no) o.choose(i); } },
+      const no = t.blocked ? null : o.refusal(i);
+      const disabled = t.blocked || no;
+      return h('button', { type: 'button', class: `offer-card ${t.tone}`, 'aria-disabled': disabled ? 'true' : null, onclick: () => { if (!disabled) o.choose(i); } },
         icon(t.icon, 'big'),
         h('span', { class: 'kicker' }, t.kicker), h('strong', {}, t.name), h('span', { class: 'text' }, t.text),
-        t.flavour ? h('em', {}, t.flavour) : null,
+        t.pair ? h('span', { class: t.pair.clash ? 'pair clash' : 'pair' }, t.pair.tip) : t.flavour ? h('em', {}, t.flavour) : null,
         offer.cost ? h('span', { class: 'cost' }, icon('ash'), `${offer.cost} ash${no === 'too dear' ? ', too dear' : ''}`) : null,
         no && no !== 'too dear' ? h('span', { class: 'no' }, no) : null);
     })),
@@ -353,6 +361,7 @@ export function codexView(profile: Profile, back: () => void): HTMLElement {
     const d = DEEDS.find((x) => x.opens?.includes(id));
     return d && locked.includes(id) ? `Joins the pool when you do this: ${d.how}` : 'It may be offered to you on the way down.';
   };
+  const seen = [...profile.seenRelics, ...profile.seenTools];
   const kinds = Object.keys(ENEMIES) as EnemyKind[];
   const pages: [string, () => HTMLElement][] = [
     ['Rules', () => h('dl', { class: 'rules' }, RULES.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))],
@@ -363,8 +372,8 @@ export function codexView(profile: Profile, back: () => void): HTMLElement {
       const traits = [`${e.hp} health`, e.shovable ? '' : 'cannot be shoved', e.opaque ? '' : 'casts no shadow', kills ? `${kills} killed` : ''].filter(Boolean).join(', ');
       return entry(e.name, k, e.blurb, cap(traits));
     }))],
-    ['Relics', () => h('ul', { class: 'entries' }, Object.values(RELICS).map((r) => profile.seenRelics.includes(r.id) ? entry(r.name, hasIcon(r.id) ? r.id : 'relic', r.text, `${cap(r.rarity)} relic`, r.flavour) : hidden(reason(r.id))))],
-    ['Tools', () => h('ul', { class: 'entries' }, Object.values(TOOLS).map((t) => profile.seenTools.includes(t.id) ? entry(t.name, hasIcon(t.id) ? t.id : 'tool', t.text, plural(t.charges, 'charge')) : hidden(reason(t.id))))],
+    ['Relics', () => h('ul', { class: 'entries' }, Object.values(RELICS).map((r) => profile.seenRelics.includes(r.id) ? entry(r.name, hasIcon(r.id) ? r.id : 'relic', r.text, `${cap(r.rarity)} relic`, pairing(r.id, seen)?.tip ?? r.flavour) : hidden(reason(r.id))))],
+    ['Tools', () => h('ul', { class: 'entries' }, Object.values(TOOLS).map((t) => profile.seenTools.includes(t.id) ? entry(t.name, hasIcon(t.id) ? t.id : 'tool', t.text, plural(t.charges, 'charge'), pairing(t.id, seen)?.tip) : hidden(reason(t.id))))],
     ['Carvings', () => h('div', { class: 'carvings' }, (Object.keys(STRATA) as (keyof typeof STRATA)[]).map((s) => {
       const all = INSCRIPTIONS.filter((i) => i.stratum === s);
       const read = all.filter((i) => profile.readInscriptions.includes(i.id));

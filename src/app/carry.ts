@@ -4,7 +4,7 @@
  */
 import { hash } from './daily';
 import { defaultProfile, PROFILE_VERSION, readProfile, type DailyRecord, type Profile, type RunRecord } from './profile';
-import { loadRun, RUN_KEY, type Run } from './runsave';
+import { loadRun, ruleNotice, RUN_KEY, type Run } from './runsave';
 import { isDict, isInt, memoryStore, parse } from './storage';
 import type { GameState } from '../core/index';
 
@@ -13,7 +13,7 @@ const FORM = 1;
 /** Far more than the longest profile. */
 const MOST = 400_000;
 
-export interface Parcel { profile: Profile; run: Run | null }
+export interface Parcel { profile: Profile; run: Run | null; notice?: string }
 
 const encode = (text: string): string => {
   let raw = '';
@@ -52,8 +52,8 @@ export function unpack(text: string, probe: (state: GameState) => void): Parcel 
   if (raw.run === null || raw.run === undefined) return { profile, run: null };
   const store = memoryStore();
   store.set(RUN_KEY, JSON.stringify(raw.run));
-  const { run } = loadRun(store, probe);
-  return run ? { profile, run } : bad;
+  const saved = loadRun(store, probe);
+  return saved.run ? { profile, run: saved.run, notice: ruleNotice(saved) } : bad;
 }
 
 type Counts = Record<string, number>;

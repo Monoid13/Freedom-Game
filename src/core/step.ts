@@ -16,13 +16,13 @@ type Verb = Preview['verb'];
 interface Turn { state: GameState; events: GameEvent[]; ok: boolean; verb: Verb; snap: Uint8Array; held: number[]; freed: number[] }
 
 export function newRun(o: NewRunOptions): StepResult {
-  const vigil = Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
-  const maxOil = K.LANTERN_OIL[o.lantern], hp = K.START_HP[o.lantern] - (vigil >= 4 ? 1 : 0);
+  const vigil = o.tutorial ? 0 : Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
+  const maxOil = K.LANTERN_OIL[o.lantern], maxHp = K.START_HP[o.lantern] - (vigil >= 4 ? 2 : vigil >= 1 ? 1 : 0);
   const c: Ctx = {
     ev: [], bits: new Uint8Array(0),
     s: {
-      version: 1, seed: o.seed, rng: hash(`${o.seed}/play`), nextId: 1, phase: 'play', vigil: o.tutorial ? 0 : vigil,
-      player: { x: 1, y: 1, dir: 1, hp, maxHp: hp, oil: maxOil, maxOil, ash: 0, shutterOpen: true, lantern: o.lantern, relics: [], tools: [], flags: {} },
+      version: 1, seed: o.seed, rng: hash(`${o.seed}/play`), nextId: 1, phase: 'play', vigil,
+      player: { x: 1, y: 1, dir: 1, hp: maxHp, maxHp, oil: maxOil, maxOil, ash: 0, shutterOpen: true, lantern: o.lantern, relics: [], tools: [], flags: {} },
       enemies: [], floor: null as unknown as GameState['floor'], offers: [],
       stats: { turns: 0, kills: 0, shoved: 0, pitKills: 0, braziersLit: 0, damageTaken: 0, ashEarned: 0, killedBy: null },
       tutorial: o.tutorial ?? false, shades: 0, ending: null, station: null, goal: null, locked: [...(o.locked ?? [])],
@@ -97,7 +97,7 @@ const refuse = (s: GameState, reason: string): Turn =>
 
 const done = (c: Ctx, verb: Verb): Turn => ({ state: c.s, events: c.ev, ok: true, verb, snap: lightBits(c.s), held: [], freed: [] });
 
-const useless = (s: GameState, o: Offer): boolean => o.type === 'heal' && has(s, 'glass_heart');
+const useless = (s: GameState, o: Offer): boolean => (o.type === 'heal' || o.type === 'maxhp') && has(s, 'glass_heart');
 
 function choose(s0: GameState, index: number): Turn {
   const s = clone(s0), c: Ctx = { s, ev: [], bits: lightBits(s) }, offer = s.offers[index];
@@ -108,8 +108,9 @@ function choose(s0: GameState, index: number): Turn {
     if (useless(s, offer)) return refuse(s0, 'Glass does not mend.');
     gainAsh(c, -offer.cost);
     takeOffer(c, offer);
-    s.floor.shrineStock.splice(index, 1);
-    s.offers.splice(index, 1);
+    // Glass Heart bought here also rules out the remaining heart offers.
+    s.floor.shrineStock = s.floor.shrineStock.filter((o, i) => i !== index && !useless(s, o));
+    s.offers = s.floor.shrineStock.map((o) => ({ ...o }));
     return done(c, 'none');
   }
   if (s.phase === 'boon') {
@@ -162,7 +163,8 @@ function arrive(c: Ctx, to: Vec): void {
 
 function strike(c: Ctx, main: Vec): void {
   const { s } = c, p = s.player, target = enemyAt(s, main.x, main.y)!;
-  const damage = 1 + (has(s, 'glass_heart') ? 1 : 0) + (has(s, 'knife_dark') && !p.shutterOpen ? 1 : 0) + flag(s, 'breath') + brittle(s);
+  const dark = !p.shutterOpen || !c.bits[p.y * s.floor.width + p.x];
+  const damage = 1 + (has(s, 'glass_heart') ? 1 : 0) + (has(s, 'knife_dark') && dark ? 1 : 0) + flag(s, 'breath') + brittle(s);
   const cuts = cutsStone(c), tiles = [main];
   if (has(s, 'mirror_shard')) tiles.push(ahead(p, turn(p.dir, 2)));
   if (has(s, 'pike')) tiles.push(ahead(main, p.dir));
@@ -264,10 +266,8 @@ export function runTurn(s0: GameState, a: Action): Turn {
   checkGoal(c);
   if (s.phase !== 'play' || !spent) { redraw(s); return done(c, verb); }
 
-  // The snapshot. Nothing creatures do changes it, or who it holds.
-  const snap = lightBits(s, echo);
-  // On the longest night the flame gutters as you walk: only a lantern that stands still holds anything.
-  if (s.vigil >= 8 && c.stride !== undefined) for (let i = 0; i < snap.length; i++) snap[i]! &= ~LANTERN;
+  // Gutter before taking the snapshot, or a dark lantern could still light a monstrance.
+  const snap = lightBits(s, echo, s.vigil >= 8 && c.stride !== undefined);
   c.bits = snap;
   const held: number[] = [], freed: number[] = [];
   for (const e of s.enemies) (isHeldIn(s, snap, e) ? held : freed).push(e.id);
@@ -397,7 +397,10 @@ function gather(c: Ctx): void {
     if (!spots.length || s.enemies.length >= K.GATHER_CROWD || s.enemies.filter((e) => e.data.called).length >= K.CALLED) break;
     const roll = hash(`${s.rng}/${count}`);
     s.rng = roll;
-    raise(c, count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!).data.called = 1;
+    const kind = count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk';
+    const arrival = raise(c, called ? 'lurcher' : kind, spots[roll % spots.length]!);
+    arrival.data.called = 1;
+    if (called) arrival.data.loose = 2;
   }
   if (!f.boss && count >= K.GATHER_SPARK) spark(c);
   if (count >= K.GATHER_DOOM) hurtPlayer(c, 1, 'other', true);
