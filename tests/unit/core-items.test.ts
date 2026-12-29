@@ -272,6 +272,9 @@ describe('omens and vigils', () => {
     expect(VIGILS).toHaveLength(9);
     const run = (vigil: number): GameState => newRun({ seed: 'v', lantern: 'hooded', vigil }).state;
     expect(run(1).floor.gatherIn).toBe(run(0).floor.gatherIn - 14);
+    expect(run(1).player.maxHp).toBe(run(0).player.maxHp);
+    expect(run(1).player.hp).toBe(run(0).player.hp - 1);
+    expect(newRun({ seed: 'v', lantern: 'hooded', vigil: 8, tutorial: true }).state.vigil).toBe(0);
     const awake = (vigil: number): number => floor(null, vigil, 7).enemies.filter((e) => e.data.loose === 2).length;
     expect(awake(2)).toBeGreaterThan(awake(1));
     const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
@@ -296,7 +299,9 @@ describe('omens and vigils', () => {
     expect([called(6), called(7)]).toEqual([1, 2]);
     const pair = run(7);
     pair.floor.gatherIn = 1;
-    expect(play(pair, wait).s.enemies.filter((e) => e.data.called).map((e) => e.kind)).toEqual(['husk', 'lurcher']);
+    const arrivals = play(pair, wait).s.enemies.filter((e) => e.data.called);
+    expect(arrivals.map((e) => e.kind)).toEqual(['husk', 'lurcher']);
+    expect(arrivals[1]!.data.loose).toBe(2);
     const crept = (vigil: number, a: Action): number => play(scene('#########\n#@...r..#\n#########', { vigil }), a).s.enemies[0]!.x;
     expect([crept(7, move(E)), crept(8, move(E)), crept(8, wait)]).toEqual([5, 4, 5]);
   });
