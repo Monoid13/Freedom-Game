@@ -2,6 +2,7 @@
 interface Pair { a: string; b: string; tip: string; clash?: boolean }
 const pairs: Pair[] = [
   { a: 'blind_saint', b: 'backdraft', tip: 'Lidless Saint locks the shutter open. Backdraft cannot fire.', clash: true },
+  { a: 'glass_heart', b: 'second_wick', tip: 'Glass Heart prevents Second Wick from saving you.', clash: true },
   { a: 'glass_heart', b: 'deep_toll', tip: 'Glass Heart prevents Toll of the Deep from healing you.', clash: true },
   { a: 'glass_heart', b: 'vesper_bell', tip: 'Glass Heart prevents Vesper Bell from healing you.', clash: true },
   { a: 'knife_dark', b: 'snuff', tip: 'Use the Snuffing Cap on your own tile to strengthen the Blackened Knife.' },
@@ -10,7 +11,7 @@ const pairs: Pair[] = [
   { a: 'deep_toll', b: 'hook', tip: 'Hook a foe into a pit to ring the Toll of the Deep.' },
   { a: 'snuff', b: 'blink', tip: 'Use the Snuffing Cap to make a dark landing for Raven Ink.' },
   { a: 'backdraft', b: 'cracked_font', tip: 'Use Backdraft to smash foes against walls with Cracked Font.' },
-  { a: 'blind_saint', b: 'far_lens', tip: 'Far Lens leaves a gap for your blade.' },
+  { a: 'blind_saint', b: 'far_lens', tip: 'Far Lens leaves a gap for your blade even with Lidless Saint.' },
   { a: 'thin_veil', b: 'lens', tip: 'Thin Veil lets Burning Glass reach creatures behind the first.' },
 ];
 

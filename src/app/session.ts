@@ -41,9 +41,10 @@ export class Session {
       const { vow } = saved.run;
       this.notice = `The rules have changed since you left your descent. It goes on under the new ones${vow ? `, but free of its vigil. An ending still counts for vigil ${vow}` : ''}.`;
     } else if (!store.durable) this.notice = 'This page may not save anything here. You can play, but nothing is kept when it closes.';
+    if (saved.shroud) this.notice = [this.notice, 'Paper Shroud now needs at least 12 ash to stop a blow.'].filter(Boolean).join(' ');
     if (this.run) this.lastLantern = this.run.state.player.lantern;
     // Said once.
-    if (saved.change) this.persist();
+    if (saved.change || saved.shroud) this.persist();
   }
 
   get durable(): boolean { return this.store.durable; }
