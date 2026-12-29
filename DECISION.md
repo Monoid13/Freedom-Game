@@ -449,3 +449,9 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-29 | Worker C | Before the fifth rules, vigil 1 never added a creature that could walk through the beam. The two focused transfer and resume tests passed. | Lift the first vigil for earlier saves and retain credit for it. Keep vigils 2–4 in place with the original hearts. | A rule that changes future rooms would surprise a returning player. Changes to starting hearts alone do not affect an existing descent. |
+
+## Round 11 — Worker A, Old Wounds
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker A | At `b308628` on the two matched sets of 96 lookahead runs, vigils 1–8 gave 164, 163, 153, 134, 106, 94, 61 and 33 wins out of 192. Vigil 4 was still at 69.8%. Just one win separated 1 and 2. | At 4 turn the initial wound into a second lost heart of capacity. Leave the starting health unchanged. Test that Fortify still takes a Hooded Lantern from three to four hearts of capacity. | The wound could disappear on a fog floor. A lower ceiling keeps the rule relevant in later fights and gives Fortify a reason to compete with a relic. A close result between two vigils needs checking on more rooms before drawing strong conclusions. |
