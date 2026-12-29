@@ -227,13 +227,13 @@ export class App {
   private async copy(text: string): Promise<boolean> { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } }
 
   private bringIn(text: string): string {
-    const { said, other } = this.session.bring(text);
+    const { said, other, warning } = this.session.bring(text);
     // The title offers other things now. It is made again once it can be seen.
     this.stale = true;
     const mine = this.session.run;
     if (other && mine) {
       const at = (s: GameState): string => `on floor ${s.floor.index}, after ${plural(s.stats.turns, 'turn')}`;
-      this.ask({ title: 'Two descents', text: `The one here stands ${at(mine.state)}. The one in the text stands ${at(other.state)}. If you take that one, the one here is entered in the ledger as it stands.`, yes: 'Take the other', no: 'Keep mine' }, (yes) => {
+      this.ask({ title: 'Two descents', text: `The one here stands ${at(mine.state)}. The one in the text stands ${at(other.state)}.${warning ? ` ${warning}` : ''} If you take that one, the one here is entered in the ledger as it stands.`, yes: 'Take the other', no: 'Keep mine' }, (yes) => {
         this.close();
         if (yes) this.session.take(other);
       });
