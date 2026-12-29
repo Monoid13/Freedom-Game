@@ -626,6 +626,45 @@ test('keyboard: sixty turns match the simulation, then reload and resume exactly
   await t.done();
 });
 
+test('keyboard: presses keep the latest line of a full log in view without measuring the wide panels', 10, async () => {
+  const t = await visit(VIEWPORTS[2]);
+  await descend(t, 'e2e log');
+  await edit(t, `s.enemies = []; run.log = Array.from({ length: 12 }, (_, i) => i + '. The bell wakes whatever stands here. For a turn nothing will hold it. The lantern lights only the tile you face.');`);
+  await reload(t);
+  await resume(t);
+  await t.page.evaluate(() => {
+    window.__lastLine = document.querySelector('.log li:last-child');
+    window.__measured = [];
+    for (const el of document.querySelectorAll('.log, .forecast')) {
+      Object.defineProperty(el, 'scrollHeight', { get() {
+        window.__measured.push(this.className);
+        return Reflect.get(Element.prototype, 'scrollHeight', this);
+      } });
+    }
+    window.__vesper.say({ title: 'Close the shutter', phrases: [] }, null);
+  });
+  await t.expectAction({ type: 'shutter' }, () => t.press('f'));
+  const result = await t.page.evaluate(() => {
+    const log = document.querySelector('.log');
+    const box = log.getBoundingClientRect();
+    const last = log.lastElementChild.getBoundingClientRect();
+    return {
+      lines: Array.from(log.children, (li) => li.textContent),
+      saved: JSON.parse(localStorage['vesperstone.run']).log.slice(-12),
+      kept: log.lastElementChild.previousElementSibling === window.__lastLine,
+      clipped: log.firstElementChild.getBoundingClientRect().top < box.top,
+      visible: last.top >= box.top && Math.abs(last.bottom - box.bottom) < 1,
+      reads: window.__measured,
+    };
+  });
+  equal(result.lines, result.saved, 'the last twelve entries stay in order');
+  assert(result.clipped, 'the saved lines are long enough to overflow the panel');
+  assert(result.visible, 'the newest line sits at the bottom');
+  equal(result.reads, [], 'no forced measurements on a wide screen');
+  assert(result.kept, 'the previous line stayed in the log');
+  await t.done();
+});
+
 test('keyboard: presses during animation are neither lost nor doubled', 7, async () => {
   const t = await visit(SMALL);
   await descend(t, 'e2e burst');
