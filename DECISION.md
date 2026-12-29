@@ -462,3 +462,23 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 |---|---|---|---|---|
 | 2026-12-29 | Lead | At `9321608` lookahead wins on `ascent` suffixes 0–47 per lantern were 174, 164, 163, 153, 128, 100, 76, 52 and 26 out of 192. Learner wins on `fin4` were 36, 18, 9, 11, 1, 0, 0, 0 and 0 out of 300. The second learner set `b` had 41/240 at vigil 0. | Keep vigils 0–3 and measure one opening wound from vigil 4 on. | The learner won 14.3% overall at vigil 0. Vigil 4 remained above the 60% aim at 66.7%. Reducing the ceiling alone took only six wins away. |
 | 2026-12-29 | Worker A | The Votive Lantern has the smallest capacity, two hearts at vigil 4. | Check all four lanterns at every upper vigil for a single missing heart and at least one left. Existing saves retain their actual hearts. | Unlike another permanent loss, a wound rewards finding a heart in the fog or a healing relic. |
+
+## Round 12 — Lead, upper vigils after the opening wound
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | At `88c28ee` on the same two sets of `ascent` seeds, lookahead wins out of 192 at vigils 4 to 8 were 119, 96, 69, 46 and 29. The first set at vigil 8 gave 9/96, the second 20/96. | Keep the recoverable opening wound. Test the Votive Lantern with experienced players and use both sets of seeds in comparisons. | The middle vigil reached 62.0% and the last 15.1%. The two sets at the last vigil show how much a single set can vary. The Votive Lantern begins with only one heart. |
+
+## Round 13 — Worker A, three tool pairs on matching seeds
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker A | `node tools/relics.ts 6 pairing knife_dark,snuff,knife_dark+snuff,held_breath,salt,held_breath+salt,tallow_hands,candle,tallow_hands+candle` played 24 descents per setup. Baseline mean floor 8.79. Knife with Cap gained 0.67 floors (standard error 0.75), Breath with Salt 0.92 (0.78), Hands with Candle 1.13 (0.65). | Explain the three tactics alongside the controls. Keep their strengths unchanged until players have tried the tradeoffs. | Each pair beat the unequipped baseline on average, but none beat its best single item. The sample is small. These scores cannot tell whether a player notices a tactic or chooses it over another. |
+
+## Round 10 — Worker B and Lead, the cathedral in release pictures
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker B | A replay stopped at turn 154 of `press3` on floor 5 with the board painted and all seven programs still waiting for the driver. Waiting for a single pixel at submission fixed this in Chromium with software graphics. | Synchronize the driver only during untimed capture. Reuse the same replay clock for the film and draw the frames that will be seen. | The clock used for pictures can outrun the graphics driver. Ordinary play and time measurements must stay asynchronous. |
+| 2026-12-29 | Lead | Press pictures and icons total 914 kB. The Undertow appears at 1600×900 and in a 390×844 emulated touch viewport on the same turn. | Show both views and list checks that need physical devices and people. | The two pictures allow comparison across layouts. They establish neither touch accuracy on a phone nor graphics card performance. |
+| 2026-12-29 | Worker B | On `film5`, 18 turns after the first 144 actions include a shove, a collision, a brazier and a strike. Chromium decoded all 90 frames at 640×384 for a total of 8.55 seconds. | Replace the old overhead film with a 1,824,376-byte 3D recording. | It shows the new default view while staying below the two-million-byte limit. |

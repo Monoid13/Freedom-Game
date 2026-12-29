@@ -36,10 +36,19 @@ export async function replay(browser, url, { seed, acts, view, scale = 1, touch 
   // Drawn without a graphics card, a picture takes half a second. Only those that are looked at are drawn.
   await context.addInitScript(() => {
     const gl = WebGL2RenderingContext.prototype;
-    for (const name of ['drawArrays', 'drawArraysInstanced']) {
+    for (const name of ['drawArrays', 'drawArraysInstanced', 'clear']) {
       const real = gl[name];
-      gl[name] = function (...a) { if (window.__show) real.apply(this, a); };
+      gl[name] = function (...a) { if (window.__show || (name === 'clear' && this.getParameter(this.FRAMEBUFFER_BINDING))) real.apply(this, a); };
     }
+  });
+  // A paused page can run through the replay before the driver has finished linking.
+  // Drain each submitted batch for stills, leaving timed measurements asynchronous.
+  if (!timed) await context.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype, flush = gl.flush;
+    gl.flush = function () {
+      flush.call(this);
+      this.readPixels(0, 0, 1, 1, this.RGBA, this.UNSIGNED_BYTE, new Uint8Array(4));
+    };
   });
   // The true clock, kept from before ours takes its place.
   if (timed) await context.addInitScript(() => { window.__now = performance.now.bind(performance); window.__frames = []; });
@@ -68,10 +77,10 @@ export async function replay(browser, url, { seed, acts, view, scale = 1, touch 
     },
     /** One turn, by its key where it has one. The clock does not move. */
     async press(a) { if (keyOf(a)) await page.keyboard.press(keyOf(a)); else await page.evaluate((x) => window.__vesper.dispatch(x), a); },
-    async shot(path, more = {}) {
+    async shot(path, more = {}, duration = 70) {
       await page.evaluate(() => { window.__show = true; });
       // Twice, as some browsers show a picture only when the next one comes.
-      await page.clock.runFor(70);
+      await page.clock.runFor(duration);
       const shot = await page.screenshot({ path, timeout: 90_000, ...more });
       await page.evaluate(() => { window.__show = false; });
       return shot;

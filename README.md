@@ -25,9 +25,17 @@ A turn-based tactical roguelite for the browser. Whatever your lantern falls on 
 
 The board opens in 3D. Choose **Settings → Sight → Board view → Flat** for square tiles seen from above. You can switch during a descent without spending a turn.
 
+Three equipment pairings reward different tactics.
+
+| Style | Relic and tool | Try it |
+|---|---|---|
+| Ambush | Blackened Knife and Snuffing Cap | Snuff the tile under your feet for a stronger strike with the shutter open. Check which enemies the darkness frees. |
+| Hold a doorway | Held Breath and Blessed Salt | Pour salt across the approach. The line blocks footsteps for eight turns and your next strike gains one damage. |
+| Save oil | Tallow Hands and Grave Candle | Set down a candle to hold a passage and recover eight oil. Wait until the lantern has room for it. |
+
 Keys can be changed under Settings. There you also find text size, contrast, reduced motion and hints. Detail follows what your device can draw.
 
-<img src="docs/phone.jpg" width="240" alt="The same game on a phone, upright" />
+<img src="docs/phone.jpg" width="240" alt="The Undertow in a portrait touch viewport emulated in Chromium" />
 
 The game needs a browser with WebGL2. Progress is kept in that browser. It makes no network requests of its own, and once opened from a web host it can be played offline.
 
@@ -61,5 +69,7 @@ At vigil 0 it also plays 240 learner descents with prefix `b` to check how much 
 The browser tests need `playwright-core` and a Chromium; `node tests/e2e/run.mjs "part of a name"` runs some of them. `MONKEY=20000` lengthens the random play.
 
 `release/index.html` opens from disk and inside an iframe, also a sandboxed one. Without storage it plays, but forgets.
+
+The [playtest checklist](docs/PLAYTEST.md) covers hardware and first-time players.
 
 More: [design](docs/DESIGN.md), [decisions](DECISION.md), [how we work](AGENTS.md).

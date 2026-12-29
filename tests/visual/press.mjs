@@ -1,6 +1,6 @@
 /**
  * Makes the pictures for a release page from real play: a title, five screenshots that each show one idea, and the icons.
- *   node tests/visual/press.mjs [directory]
+ *   node tests/visual/press.mjs [directory] [portrait.jpg]
  * A bot plays until every idea has turned up. The game is then played up to that turn and photographed.
  */
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -92,6 +92,17 @@ try {
     if (ms) { await run.press(acts[at]); await run.wait(ms); }
     await jpeg(run, `${i + 1}-${name}`);
     await run.close();
+  }
+  if (process.argv[3]) {
+    // The same turn as the first picture, seen through a narrow touch viewport.
+    const { seed, acts, at } = best['stone-and-flesh'];
+    const portrait = await replay(browser, url, {
+      seed, acts: acts.slice(0, at), view: { width: 390, height: 844 }, settings, scale: 1.5, touch: true,
+    });
+    await portrait.settle();
+    await portrait.wait(9000);
+    await portrait.shot(resolve(process.argv[3]), { type: 'jpeg', quality: 84 });
+    await portrait.close();
   }
   const end = await replay(browser, url, { seed: won.seed, acts: won.acts, view: VIEW, settings });
   await end.until("window.__vesper.screen === 'summary' && window.__vesper.ready");
