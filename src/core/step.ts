@@ -17,12 +17,13 @@ interface Turn { state: GameState; events: GameEvent[]; ok: boolean; verb: Verb;
 
 export function newRun(o: NewRunOptions): StepResult {
   const vigil = Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
-  const maxOil = K.LANTERN_OIL[o.lantern], hp = K.START_HP[o.lantern] - (vigil >= 4 ? 1 : 0);
+  const wound = vigil >= 4 ? 1 : 0;
+  const maxOil = K.LANTERN_OIL[o.lantern], maxHp = K.START_HP[o.lantern] - wound;
   const c: Ctx = {
     ev: [], bits: new Uint8Array(0),
     s: {
       version: 1, seed: o.seed, rng: hash(`${o.seed}/play`), nextId: 1, phase: 'play', vigil: o.tutorial ? 0 : vigil,
-      player: { x: 1, y: 1, dir: 1, hp, maxHp: hp, oil: maxOil, maxOil, ash: 0, shutterOpen: true, lantern: o.lantern, relics: [], tools: [], flags: {} },
+      player: { x: 1, y: 1, dir: 1, hp: maxHp - wound, maxHp, oil: maxOil, maxOil, ash: 0, shutterOpen: true, lantern: o.lantern, relics: [], tools: [], flags: {} },
       enemies: [], floor: null as unknown as GameState['floor'], offers: [],
       stats: { turns: 0, kills: 0, shoved: 0, pitKills: 0, braziersLit: 0, damageTaken: 0, ashEarned: 0, killedBy: null },
       tutorial: o.tutorial ?? false, shades: 0, ending: null, station: null, goal: null, locked: [...(o.locked ?? [])],
@@ -264,10 +265,8 @@ export function runTurn(s0: GameState, a: Action): Turn {
   checkGoal(c);
   if (s.phase !== 'play' || !spent) { redraw(s); return done(c, verb); }
 
-  // The snapshot. Nothing creatures do changes it, or who it holds.
-  const snap = lightBits(s, echo);
-  // On the longest night the flame gutters as you walk: only a lantern that stands still holds anything.
-  if (s.vigil >= 8 && c.stride !== undefined) for (let i = 0; i < snap.length; i++) snap[i]! &= ~LANTERN;
+  // Gutter before taking the snapshot, or a dark lantern could still light a monstrance.
+  const snap = lightBits(s, echo, s.vigil >= 8 && c.stride !== undefined);
   c.bits = snap;
   const held: number[] = [], freed: number[] = [];
   for (const e of s.enemies) (isHeldIn(s, snap, e) ? held : freed).push(e.id);
@@ -397,7 +396,8 @@ function gather(c: Ctx): void {
     if (!spots.length || s.enemies.length >= K.GATHER_CROWD || s.enemies.filter((e) => e.data.called).length >= K.CALLED) break;
     const roll = hash(`${s.rng}/${count}`);
     s.rng = roll;
-    raise(c, count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk', spots[roll % spots.length]!).data.called = 1;
+    const kind = count === 4 ? 'eclipse' : count > 5 && count % 3 === 0 ? (f.stratum === 'undersun' ? 'wraith' : 'lurcher') : count > 2 && count % 2 ? 'lurcher' : 'husk';
+    raise(c, called ? 'lurcher' : kind, spots[roll % spots.length]!).data.called = 1;
   }
   if (!f.boss && count >= K.GATHER_SPARK) spark(c);
   if (count >= K.GATHER_DOOM) hurtPlayer(c, 1, 'other', true);
