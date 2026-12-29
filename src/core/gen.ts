@@ -233,7 +233,7 @@ export function makeFloor(spec: FloorSpec): { floor: Floor; enemies: Enemy[]; st
   // Whoever is awake starts well away: the first choices on a floor are the player's.
   light.sort((a, b) => Math.min(9, manhattan(b, start)) - Math.min(9, manhattan(a, start)));
   // Never more than half of all that live here: the rest obeys the one rule.
-  const eyes = Math.min(AWAKE[index]! + (vigil >= 2 ? 2 : 0), Math.floor(enemies.length / 2));
+  const eyes = Math.min(AWAKE[index]! + Math.min(2, vigil), Math.floor(enemies.length / 2));
   // At The Unwalled, one of those awake must be a wraith.
   if (vigil >= 5 && !floor.boss) {
     const wraith = light.findIndex((e) => e.kind === 'wraith');

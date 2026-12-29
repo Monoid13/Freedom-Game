@@ -319,8 +319,11 @@ describe('omens and vigils', () => {
     expect(run(1).player.maxHp).toBe(run(0).player.maxHp - 1);
     expect(run(1).player.hp).toBe(run(0).player.hp - 1);
     expect(newRun({ seed: 'v', lantern: 'hooded', vigil: 8, tutorial: true }).state.vigil).toBe(0);
-    const awake = (vigil: number): number => floor(null, vigil, 7).enemies.filter((e) => e.data.loose === 2).length;
-    expect(awake(2)).toBeGreaterThan(awake(1));
+    const awake = (index: number): number[] => [0, 1, 2].map((vigil) => floor(null, vigil, index).enemies.filter((e) => e.data.loose === 2).length);
+    expect(awake(1)).toEqual([0, 1, 2]);
+    expect(awake(5)).toEqual([2, 3, 4]);
+    // The seventh floor already reaches the half-awake limit at vigil 1.
+    expect(awake(7)).toEqual([3, 4, 4]);
     const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
     expect([struck(2), struck(3)]).toEqual([1, 2]);
     expect(run(4).player.maxHp).toBe(run(3).player.maxHp);

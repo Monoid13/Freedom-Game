@@ -106,8 +106,8 @@ export const FLOOR_RULES: Record<FloorRule, { name: string; text: string }> = {
 /** Index = vigil level. Every level keeps the rules of the levels below it. */
 export const VIGILS: VigilInfo[] = [
   { name: 'Vespers', text: 'The descent as it was first walked.' },
-  { name: 'Early Gathering', text: 'Lose 1 heart of capacity. The bell tolls 14 turns sooner on every floor.' },
-  { name: 'Open Eyes', text: 'Up to two more creatures on every floor are awake: light never holds them.' },
+  { name: 'Early Gathering', text: 'Lose 1 heart of capacity. The bell tolls 14 turns sooner. Up to one more creature on each floor is awake.' },
+  { name: 'Open Eyes', text: 'Up to a second extra creature on each floor is awake. Light never holds awake creatures.' },
   { name: 'Heavy Hands', text: 'Every blow from a creature takes 1 more heart.' },
   { name: 'Old Wounds', text: 'Start 1 heart short. Neither ash nor boon mends you.' },
   { name: 'The Unwalled', text: 'An awake wraith walks every floor without a keeper.' },
