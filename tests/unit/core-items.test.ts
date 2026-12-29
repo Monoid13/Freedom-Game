@@ -356,3 +356,38 @@ describe('omens and vigils', () => {
   });
 });
 test('helpers agree with the events', () => { expect(has(play(scene('####\n#@b#\n####'), move(E)).ev, 'brazier')).toBe(true); });
+
+describe('tools and relics together', () => {
+  test('the Blackened Knife can strike from a snuffed tile with the shutter locked open', () => {
+    const start = scene('######\n#.@r.#\n######', { tools: ['snuff'], relics: ['knife_dark', 'blind_saint'] });
+    const { s } = play(start, tool(0, 2, 1));
+    expect(s.player.shutterOpen).toBe(true);
+    expect(who(play(s, move(E)).s, 'brute')!.hp).toBe(1);
+    s.enemies[0]!.hp = 2;
+    expect(previewAction(s, move(E)).kills).toEqual([s.enemies[0]!.id]);
+    expect(play(s, move(E)).s.enemies).toHaveLength(0);
+    // Snuffing the target alone leaves the bearer in light.
+    const edge = play(start, tool(0, 4, 1)).s;
+    expect(who(play(edge, move(E)).s, 'brute')!.hp).toBe(2);
+  });
+
+  test('laying salt prepares a single stronger strike, even after a wait', () => {
+    const start = scene('#######\n#.r@..#\n#######', { tools: ['salt'], relics: ['held_breath'] });
+    for (const s of [start, play(start, wait).s]) {
+      const ready = play(s, tool(0, 4, 1)).s;
+      expect(ready.player.flags.breath).toBe(1);
+      expect(ready.floor.marks).toHaveLength(2);
+      const hit = play(ready, move(W)).s;
+      expect(who(hit, 'brute')!.hp).toBe(1);
+      expect(hit.player.flags.breath).toBe(0);
+    }
+  });
+
+  test('only spent Grave Candles yield oil, never the candle left by waiting', () => {
+    const s = scene('#####\n#@..#\n#####', { tools: ['candle'], relics: ['dripping_candle', 'tallow_hands'], open: false });
+    const lit = play(s, wait, tool(0, 2, 1));
+    expect(lit.s.player.oil).toBe(s.player.oil + 8);
+    expect(lit.s.player.tools[0]!.charges).toBe(1);
+    expect(lit.ev.filter((e) => e.type === 'relicTrigger' && e.id === 'tallow_hands')).toHaveLength(1);
+  });
+});

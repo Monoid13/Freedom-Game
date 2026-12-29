@@ -1266,6 +1266,8 @@ for (const view of VIEWPORTS) {
     await edit(t, `${items} s.phase = 'boon'; s.player.ash = 20; s.player.hp = 2; s.floor.stairsOpen = true; s.offers = [{ id: 'reapers_arc', type: 'relic', cost: 0 }, { id: 'blind_saint', type: 'relic', cost: 0 }, { id: 'flare', type: 'tool', cost: 0 }];`);
     await reload(t);
     await resume(t, 'boon');
+    const lens = page.locator('.offer-card', { hasText: 'Lidless Saint' }).locator('.pair');
+    assert(await lens.isVisible() && (await lens.innerText()).includes('Far Lens'), 'the offered relic explains the gap in your light');
     await t.shot('boon');
     // Ash mends beside the boon: once for the price that is shown, and then it is too dear.
     await edit(t, "s.player.relics = s.player.relics.filter((id) => id !== 'glass_heart'); s.offers.push({ id: 'mend', type: 'heal', cost: 15 });");

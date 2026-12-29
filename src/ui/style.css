@@ -153,6 +153,9 @@ textarea { font-size: 0.85rem; margin-top: 0.6rem; resize: none; }
 .offer-card strong { font-weight: 400; font-size: 1.22rem; line-height: 1.2; }
 .offer-card .text { font-size: 0.98rem; }
 .offer-card em { color: var(--dim); font-size: 0.88rem; margin-top: auto; padding-top: 0.4rem; }
+.offer-card .pair { font-size: 0.88rem; color: var(--cold); line-height: 1.25; }
+.offer-card .clash { color: var(--blood); }
+[data-layout='tall'] .choice .pair { grid-column: 2 / -1; }
 .offer-card.rare > .icon, .offer-card.portent > .icon { color: var(--cold); }
 .offer-card.cursed > .icon { color: var(--blood); }
 .offer-card[aria-disabled] { opacity: 0.76; cursor: default; }
