@@ -1,0 +1,37 @@
+name: Vigil samples
+on:
+  # Opt in by using a balance branch. Ordinary feature pushes and merges skip the sweep.
+  push:
+    branches: ['balance/**']
+    paths: ['src/core/**', 'tools/balance.ts', 'tools/bots.ts', '.github/workflows/balance.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vigil-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  GIT_DEFAULT_HASH: sha256
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        vigil: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Play all four lanterns
+        env:
+          VIGIL: ${{ matrix.vigil }}
+        run: |
+          npm run balance -- --vigil "$VIGIL" --seed ascent --runs 24 --learner 0 --naive 0 --procs 3 | tee expert.log
+          npm run balance -- --vigil "$VIGIL" --seed fin4 --runs 0 --learner 75 --naive 0 --procs 3 | tee learner.log
+          grep '^===' expert.log learner.log >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
