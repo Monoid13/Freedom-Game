@@ -3,6 +3,7 @@ import type { GameState, LightMap } from './types.ts';
 import { isHeldIn, isStoneIn, lightBits, toLightMap } from './light.ts';
 
 export type * from './types.ts';
+export { pairEffects } from './pairs.ts';
 export { newRun, newStation, step, legalActions, previewAction, threatenedTiles, toolTargets } from './step.ts';
 export { ENEMIES, RELICS, TOOLS, OMENS, LANTERNS, FLOOR_RULES, VIGILS, TUTORIAL } from './data.ts';
 export { STATIONS } from './stations.ts';
