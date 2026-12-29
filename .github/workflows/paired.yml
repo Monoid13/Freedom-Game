@@ -1,13 +1,21 @@
 name: Paired vigil sample
 on:
   push:
-    branches: ['balance/paired-*']
+    branches: ['balance/paired-*', 'test/paired-janus']
     paths: ['tools/compare.ts', '.github/workflows/paired.yml']
   workflow_dispatch:
+    inputs:
+      lantern:
+        description: Run 192 pairs across all lanterns or focus on one
+        type: choice
+        options: [all, hooded, bullseye, votive, janus]
+        default: all
 permissions:
   contents: read
 env:
   GIT_DEFAULT_HASH: sha256
+  LANTERN: ${{ inputs.lantern || (github.ref_name == 'test/paired-janus' && 'janus' || 'all') }}
+
 jobs:
   sample:
     runs-on: ubuntu-latest
@@ -15,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        start: [0, 8, 16, 24, 32, 40]
+        batch: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -25,16 +33,27 @@ jobs:
       - run: npm ci
       - name: Play both vigils on matching rooms
         env:
-          START: ${{ matrix.start }}
+          BATCH: ${{ matrix.batch }}
         run: |
+          # Each batch has 32 pairs. A single lantern gets a separate set of rooms.
+          if [[ "$LANTERN" == all ]]; then
+            seed=nave
+            runs=8
+            lanterns=hooded,bullseye,votive,janus
+          else
+            seed=arch
+            runs=32
+            lanterns="$LANTERN"
+          fi
+          start=$((BATCH * runs))
           for vigil in 1 2; do
-            npm run balance -- --seed nave --start "$START" --runs 8 --vigil "$vigil" \
-              --learner 0 --naive 0 --procs 3 --json "vigil-$vigil-$START.json"
+            npm run balance -- --seed "$seed" --start "$start" --runs "$runs" --lantern "$lanterns" --vigil "$vigil" \
+              --learner 0 --naive 0 --procs 3 --json "vigil-$vigil-$BATCH.json"
           done
-          node tools/compare.ts "vigil-1-$START.json" "vigil-2-$START.json" 32
+          node tools/compare.ts "vigil-1-$BATCH.json" "vigil-2-$BATCH.json" 32
       - uses: actions/upload-artifact@v7
         with:
-          name: sample-${{ matrix.start }}
+          name: sample-${{ matrix.batch }}
           path: vigil-*.json
           retention-days: 7
   compare:
@@ -56,5 +75,7 @@ jobs:
           for vigil in 1 2; do
             jq -s 'add' runs/vigil-"$vigil"-*.json > "$vigil.json"
           done
-          echo "Vigil 1 (left) and vigil 2 (right) on nave0 through nave47" >> "$GITHUB_STEP_SUMMARY"
+          rooms="nave0 through nave47"
+          if [[ "$LANTERN" != all ]]; then rooms="arch0 through arch191"; fi
+          echo "Vigil 1 (left) and vigil 2 (right) on $rooms with $LANTERN" >> "$GITHUB_STEP_SUMMARY"
           node tools/compare.ts 1.json 2.json 192 | tee -a "$GITHUB_STEP_SUMMARY"

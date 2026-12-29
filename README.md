@@ -67,7 +67,9 @@ Use `--start 25` to begin at suffix 25. The Vigil samples workflow runs on deman
 At vigil 0 it also plays 240 learner descents with prefix `b` to check how much the result depends on the seed.
 
 The Paired vigil sample workflow checks the close step from vigil 1 to 2 on a separate set of seeds.
-To repeat it locally with the same lookahead settings, run
+The default compares all four lanterns. Selecting one lantern in the manual workflow plays 192 different seeds
+with it. For that comparison, replace `--seed nave --runs 48` below with `--seed arch --runs 192 --lantern janus`
+or substitute the lantern of your choice. To repeat the default sample locally, run
 
 ```sh
 for vigil in 1 2; do

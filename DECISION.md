@@ -527,3 +527,21 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-29 | Lead | Extended `transept` with `--start 16 --learner 59 --runs 0 --naive 0` per vigil. The complete 300 pairs include the first 64. Looked at together, 1 won both, 11 only vigil 2, 3 only vigil 3 and 285 neither. The change was −2.67 percentage points (standard error 1.31 across 75 seeds). | Keep the rules. Retain both seed prefixes for future comparisons and the first 64 only as a progress measurement. | The full sample gave 12/300 wins at vigil 2 and 4/300 at 3. Together with `fin4` that is 21/600 and 15/600. Both bots now show fewer wins at 3 overall, though the learner wins so rarely that a single prefix can reverse the result. |
+
+## Round 15 — Lead, Janus on a separate set of seeds
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | On `arch0` through `arch191` with Janus, depth 5 and width 8, the lookahead bot won 166/192 at vigil 1 and 171/192 at 2. Of those pairs 153 won both, 13 only the first, 18 only the second and 8 neither. The increase was 2.60 percentage points with a paired standard error of 2.90. | Keep the existing rules and add a single-lantern option to the paired workflow. Flag Janus for player testing at 1 and 2. | This repeats the direction seen on `nave` for Janus. The estimate is imprecise. Per descent, shoves fell from about 12.5 to 11.6 and strike kills rose from 47.0 to 49.7. An awake creature can be struck inside either beam. The counts are consistent with that tradeoff but depend on how far the bot got. |
+
+## Round 16 — Worker A, one reading of a resolved action
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker A | 68 focused tests passed. A fading flare can expose an older dark pool on the turn a Cap is used. A lamp with two spare units takes only two of the Candle's eight oil. | Use the combat rule for Knife damage. Check the result with only the new dark pool removed and read the oil event following Tallow Hands. Share these results with the equipment report. | A tool being used does not mean it granted a bonus. Movement, other lights and the lamp's capacity affect what a player will receive. |
+
+## Round 15 — Worker C, aiming and striking with a pair
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker C | Five forecast tests cover a newly freed attacker, a combined strike, a repeated charge, a nearly full lamp and a fatal blow. | Give dangers priority, then show a short bonus when there is room. Announce the target and forecast as the player aims with keys. | The bearer can compare placements without spending a charge. A warning must stay readable even when two bonuses apply. |

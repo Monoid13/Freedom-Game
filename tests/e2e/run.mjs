@@ -1096,6 +1096,43 @@ test('detail follows a slow clock down and back up, and a quiet board is drawn l
   await t.done();
 });
 
+test('tools: aiming previews the actual pair bonus and announces changes without spending a turn', 15, async () => {
+  const t = await visit(VIEWPORTS[0]);
+  await descend(t, 'e2e ambush');
+  await edit(t, `
+    s.enemies = [];
+    s.player.relics = ['knife_dark', 'held_breath', 'tallow_hands'];
+    s.player.tools = ['snuff', 'salt', 'candle'].map(id => ({ id, charges: 2, maxCharges: 2 }));
+    s.player.oil = s.player.maxOil - 2;
+  `);
+  await reload(t);
+  await resume(t);
+  const before = await t.state();
+  const preview = async (text) => {
+    const box = t.page.locator('.forecast');
+    assert(await box.isVisible() && (await box.innerText()).includes(text), `visible forecast: ${text}`);
+    assert(await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'the bonus fits above the controls');
+    const last = await t.page.locator('[role=log] p').last().textContent();
+    assert(last.includes(text), `announced forecast: ${text}`);
+  };
+  await t.press('1');
+  await preview('Knife adds 1 damage here.');
+  // The first target lies one tile west. Move a tile farther so the Cap no longer covers the bearer.
+  await t.press('ArrowLeft');
+  await preview('Nothing stirs.');
+  assert(!(await t.page.locator('.fc-list').innerText()).includes('Knife'), 'no bonus outside the darkness');
+  await t.press('Escape');
+  await t.press('2');
+  await preview('Held Breath charges.');
+  await t.press('Escape');
+  await t.press('3');
+  await preview('Tallow Hands give 2 oil.');
+  equal(await t.state(), before, 'aiming and cancelling spent no charges or turns');
+  const target = { x: before.player.x - 1, y: before.player.y };
+  await t.expectAction({ type: 'tool', slot: 2, target }, () => t.press('Enter'));
+  await t.done();
+});
+
 test('tools: aim with keys, use, cancel', 20, async () => {
   const t = await visit(DESK);
   await descend(t, 'e2e tools');

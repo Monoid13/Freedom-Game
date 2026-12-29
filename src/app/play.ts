@@ -328,7 +328,13 @@ export class Play {
 
   private direction(dir: Dir, turn: boolean): void {
     const s = this.state;
-    if (this.aim) { this.aim = moveAim(s, this.aim, dir); this.refresh(); return; }
+    if (this.aim) {
+      const was = this.aim.at;
+      this.aim = moveAim(s, this.aim, dir);
+      this.refresh();
+      if (!same(was, this.aim.at)) this.announceAim(this.aim);
+      return;
+    }
     if (this.lookAt) {
       const next = ahead(this.lookAt, dir);
       if (next.x >= 0 && next.y >= 0 && next.x < s.floor.width && next.y < s.floor.height) this.lookAt = next;
@@ -362,7 +368,13 @@ export class Play {
     const front = ahead(s.player, s.player.dir);
     this.aim = { slot, targets, at: [...targets].sort((a, b) => distance(a, front) - distance(b, front))[0]! };
     this.refresh();
-    this.hud.announce(`${info.name}. Choose a target with the arrow keys, then press Enter.`);
+    this.announceAim(this.aim, true);
+  }
+
+  private announceAim(aim: Aim, first = false): void {
+    const f = forecast(this.state, toolAction(this.state, aim));
+    const how = first ? ' Choose a target with the arrow keys, then press Enter.' : '';
+    this.hud.announce(`${f.title}, ${bearing(this.state.player, aim.at)}. ${f.phrases.map((p) => p.text).join(' ')}${how}`);
   }
 
   private fire(at: Vec): void {
