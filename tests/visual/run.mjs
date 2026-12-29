@@ -255,6 +255,65 @@ const tests = {
     assert(problems.length === 0, problems.join('\n'));
     assert(rows[0].v >= 0.6, 'a struck tile loses too much of its frame');
   },
+  /** Check each side separately, including the sloping sides outside the centred aiming square. */
+  async telegraphsAtEdges() {
+    for (const [width, height] of [[960, 600], [390, 680]]) {
+      const { page, problems } = await bench('still=1&it=42&ib=62', { width, height });
+      const sides = await page.evaluate(() => {
+        const { room, settle, pixels, r } = window;
+        const canvas = document.querySelector('canvas');
+        const s = room('cloister', 'hooded', 13, 9);
+        const tiles = [1, 4, 7].flatMap((y) => [1, 6, 11].map((x) => ({ x, y }))).filter(({ x, y }) => x !== 6 || y !== 4);
+        // The bearer occupies the far left corner. Crowd every other mark with a broad figure.
+        const foe = { hp: 3, maxHp: 3, dir: 1, data: {}, windup: null };
+        const singer = { ...foe, id: 1, kind: 'cantor', x: 6, y: 4 };
+        s.enemies.push(singer, ...tiles.slice(1).map((v, i) => ({ ...foe, ...v, id: i + 2, kind: 'brute' })));
+        const picture = (targets) => {
+          singer.windup = { tiles: targets, damage: 1 };
+          settle(s);
+          return pixels();
+        };
+        const out = [];
+        for (const flat of [false, true]) {
+          r.setOptions({ flat });
+          const bare = picture([]), marked = picture(tiles);
+          const red = (px, i) => px[i] > 120 && px[i] - Math.max(px[i + 1], px[i + 2]) > 60;
+          for (const { x, y } of tiles) {
+            const struck = (u, v) => {
+              // A fractional cell's centre projects the requested point on the floor.
+              const t = r.tileToScreen({ x: x + u - 0.5, y: y + v - 0.5 });
+              const col = Math.floor((t.x + t.size / 2) * canvas.width / innerWidth);
+              const row = Math.floor((t.y + t.size / 2) * canvas.height / innerHeight);
+              const hit = r.screenToTile((col + 0.5) * innerWidth / canvas.width, (row + 0.5) * innerHeight / canvas.height);
+              if (hit?.x !== x || hit?.y !== y || col < 0 || col >= canvas.width || row < 0 || row >= canvas.height) return false;
+              const i = ((canvas.height - row - 1) * canvas.width + col) * 4;
+              return red(marked, i) && !red(bare, i);
+            };
+            const edges = {
+              north: (a, d) => struck(a, d), south: (a, d) => struck(a, 1 - d),
+              west: (a, d) => struck(d, a), east: (a, d) => struck(1 - d, a),
+            };
+            for (const [side, at] of Object.entries(edges)) {
+              let seen = 0;
+              const samples = 24;
+              for (let i = 0; i < samples; i++) {
+                const along = (i + 0.5) / samples;
+                // Sample across the narrow stroke so pixel rounding cannot hide a side.
+                if ([0.02, 0.04, 0.06, 0.08].some((d) => at(along, d))) seen++;
+              }
+              out.push({ x, y, flat, side, v: seen / samples });
+            }
+          }
+        }
+        return out;
+      });
+      await page.close();
+      sides.sort((a, b) => a.v - b.v);
+      console.log(`    ${width}x${height}: ${sides.length} sides, least ${percent(sides[0].v)}`);
+      assert(problems.length === 0, problems.join('\n'));
+      assert(sides[0].v >= 0.6, JSON.stringify(sides.filter((s) => s.v < 0.6)));
+    }
+  },
   /** A blow that reaches over a wall or a pillar is marked only where somebody can stand. */
   async walls() {
     const { page, problems } = await bench('still=1', { width: 360, height: 320 });
