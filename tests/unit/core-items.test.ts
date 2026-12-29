@@ -174,7 +174,8 @@ describe('relics', () => {
     const at = play(s, move(E)).s;
     const index = at.offers.findIndex((o) => o.type === 'maxhp');
     expect(index).toBeGreaterThanOrEqual(0);
-    expect(play(at, { type: 'choose', index }).s.player).toMatchObject({ hp: 3, maxHp: 5, ash: 34 });
+    expect(at.player.maxHp).toBe(3);
+    expect(play(at, { type: 'choose', index }).s.player).toMatchObject({ hp: 3, maxHp: 4, ash: 34 });
   });
   relic('blind_saint', 'no closing, and no oil burnt', (relics) => {
     const s = scene('#####\n#h@.#\n#####', { relics, dir: E, oil: 10 });
@@ -326,8 +327,9 @@ describe('omens and vigils', () => {
     expect(awake(7)).toEqual([3, 4, 4]);
     const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
     expect([struck(2), struck(3)]).toEqual([1, 2]);
-    expect(run(4).player.maxHp).toBe(run(3).player.maxHp);
-    expect(run(4).player.hp).toBe(run(4).player.maxHp - 1);
+    expect(run(4).player.maxHp).toBe(run(3).player.maxHp - 1);
+    expect(run(4).player.hp).toBe(run(3).player.hp - 1);
+    expect(run(4).player.hp).toBe(run(4).player.maxHp);
     const mends = (vigil: number): boolean => shrineOffers(run(vigil)).some((o) => o.type === 'heal');
     expect([mends(3), mends(4)]).toEqual([true, false]);
     const kinds = (vigil: number, kind: string, index = 3): number => floor(null, vigil, index).enemies.filter((e) => e.kind === kind).length;
