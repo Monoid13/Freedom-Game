@@ -502,3 +502,9 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-29 | Lead | One pass each over the first 16 floor 7 actions of `press3` with Hooded, Chromium 153 at 1366×768, 1× CPU and drawing disabled. Layouts per action went from 2 to 1 at the middle observation and from 3 to 2 at worst. Response went from 17.5 to 14.0 ms at the middle and 56.5 to 114.2 ms at worst. | Keep the layout change. Count layouts and keep the action and first callback from the same trial in the timing script. Track the longest responses separately. | The slowest action cost more on this pass. CPU timings vary with load, and the replay omits input and graphics costs. The reduction in layout work is easier to reproduce. |
+
+## Round 11 — Worker B, projected attack marks
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker B | Health diamonds overlapped the near edge of an attack mark. At 960×600 the least visible side went from 13/24 to 21/24 samples. At 390×680 the least visible side after the change was 20/24. | Stack health diamonds from the feet up. Inspect both rows on a keeper and test all four sides of eight occupied rim tiles in 3D and Flat at both sizes. | The centre square missed the sloped edges. Comparing marked and unmarked frames at projected points excludes red already on a creature. Checking each point against the pointer map also catches disagreement about the tile. |
