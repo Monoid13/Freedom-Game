@@ -13,10 +13,10 @@ The lead updates this section whenever responsibilities change.
 
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
-| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `docs/render-press` | Check the offline build and 3D release pictures. Track real device tests in docs/PLAYTEST.md |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `balance/core-old-wounds` | Verify the tight step at vigils 1–2 on new seeds. Review monstrances, echoes and how often players use each tool pairing |
-| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-cathedral` | Review the 3D release pictures. Measure floor 7 performance and check threat marks along the edges |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `fix/app-bring` | Save notices and equipment tips merged. Revisit returning players and winners in 3D |
+| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `balance/paired-early-vigils` | Compare paired vigil samples and measure floor 7 response. Track device tests in docs/PLAYTEST.md |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `test/core-vigil-sample` | Verify the tight step at vigils 1–2 on new seeds. Review monstrances, echoes and how often players use each tool pairing |
+| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `test/render-projected-threats` | Check the projected edges of threat marks in 3D and Flat |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `perf/ui-turn-hud` | Reduce layout work during a turn. Revisit returning players and winners in 3D |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.
