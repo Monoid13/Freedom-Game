@@ -108,13 +108,20 @@ const VIEW = `
 uniform vec4 uView, uCamera; // pixel scale and origin in clip space, then board centre, cos(tilt), sin(tilt) / distance
 vec4 project(vec3 p){
   vec2 d = p.xy - uCamera.xy;
+  // The overhead board, title and endings all use the same flat projection.
+  if (uCamera.w == 0.) return vec4(d*uView.xy + uView.zw, 0., 1.);
   float c = uCamera.z, s = sqrt(max(0., 1.-c*c));
   float depth = d.y*s+p.z*c;
   float w = 1. - depth * uCamera.w / max(s, .001);
   vec2 q = vec2(d.x, d.y*c-p.z*s);
   return vec4(q*uView.xy + uView.zw*w, -.04*depth, w);
 }
-vec4 toClip(vec2 p){ return project(vec3(p,0.)); }`;
+vec4 toClip(vec2 p){ return project(vec3(p,0.)); }
+vec4 standee(vec2 p, float ground){
+  vec4 pos = toClip(vec2(p.x, ground));
+  pos.y += (p.y-ground)*uView.y*mix(1.,uCamera.z,.6);
+  return pos;
+}`;
 
 export const SHADOW_VS = `
 layout(location=0) in vec2 aCorner; out vec2 vUv;
@@ -237,8 +244,9 @@ void main(){
   vec3 scatter; vec3 li = lightAt(gp, vHeight, n, gate, bias, isFace ? .35 : .25, scatter);
   if (isTop) { li = uAmbient*.8 + (li-uAmbient)*.13; scatter = vec3(0.); }
   if (vTone > 0.) {
-    float moon = max(0., dot(n, vec3(-.66,-.32,.68)));
-    li = (li + uRim*(.025 + moon*.24))*smoothstep(-.72,.1,vHeight);
+    float moon = max(0., dot(n, vec3(-.81,.18,.55)));
+    float rim = smoothstep(.7,1., abs(n.x)) * smoothstep(.1,1.2,vHeight);
+    li = (li + uRim*(.055 + moon*.44 + rim*.33))*smoothstep(-.72,.1,vHeight);
   }
   vec3 col = alb*alb*li;
   col += alb*alb*m.r*(isFace ? 2.6 : 5.)*(.8+.2*sin(uTime*1.3+vW.x*2.1+vW.y));
@@ -312,11 +320,7 @@ void main(){
   vGp = aMisc.y > .5 && aMisc.y < 1.5 ? p : aPos.xy + vec2(x*.3, -.3);
   vForm = aForm; vTint = aTint; vGate = aGate; vRim = aRim; vMisc = aMisc; vCell = vec3(aUvA.zw, aPos.z);
   // Standees keep a vertical silhouette even near the left and right edges.
-  if (aMisc.y == 1.) gl_Position = toClip(p);
-  else {
-    gl_Position = toClip(aPos.xy);
-    gl_Position.xy += (p - aPos.xy) * uView.xy * vec2(1., mix(1., uCamera.z, .6));
-  }
+  gl_Position = aMisc.y == 1. ? toClip(p) : standee(p, aPos.y);
 }`;
 
 export const SPRITE_FS = `
@@ -397,8 +401,18 @@ void main(){
   vec2 q = vP*aPos.zw; float c = cos(aArg.y), s = sin(aArg.y);
   q = vec2(q.x*c - q.y*s, q.x*s + q.y*c);
   vec2 w = aPos.xy + q;
-  if (uMirror > .5) w = vec2(w.x, aArg.w*2. - w.y);
-  gl_Position = toClip(w);
+  // A flame, its reflection and its bearer must stay together even at the edges of the board.
+  int m = int(aArg.x+.5);
+  bool icon = m == ${FX.eyeOpen} || m == ${FX.eyeShut} || m == ${FX.skull} || m == ${FX.warn};
+  bool mounted = uCamera.w > 0. && aArg.w > 0. && (icon || m == ${FX.pip} || m == ${FX.pipEmpty}
+    || m == ${FX.flame} || m == ${FX.want} || m == ${FX.pool});
+  if (uMirror > .5) w.y = aArg.w - (w.y - aArg.w)*(mounted ? .82 : 1.);
+  gl_Position = mounted ? standee(w, aArg.w) : toClip(w);
+  if (icon && mounted) {
+    // Keep a tall keeper's warning inside the top of the board.
+    vec4 top = toClip(vec2(w.x, 0.));
+    gl_Position.y = min(gl_Position.y, top.y/top.w*gl_Position.w + q.y*uView.y);
+  }
 }`;
 
 /** Opens the shader for marks and effects: glows, haze and flames. */
