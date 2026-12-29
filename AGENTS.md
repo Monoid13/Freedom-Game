@@ -13,10 +13,10 @@ The lead updates this section whenever responsibilities change.
 
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
-| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Nothing in progress; every finished round is on `main` |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | none | Round 5 finished. Open: vigils 4, 5, 7 and 8 against their targets, pairs of relics, relics without a gain, more dangerous monstrances and echoes |
-| Worker B | Graphics and sound | `src/render/`, `src/audio/` | none | Round 8 finished. Open: frame counts at low quality, floor 7 on a very slow machine, release pictures under the newest vigils |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | none | Round 9 finished. Open: the winner and the returning player played through, a newcomer by keys at 1366x768, faster browser tests |
+| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `main` through pull requests | Review the vigil curve and save compatibility, then the 3D board, input and visibility |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `fix/core-vigils` | Reproduce both learner samples and tune vigils 0, 4, 5, 7 and 8. Next, relic pairs, weaker tools, monstrances and echoes |
+| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-cathedral` | Project the cathedral in 3D and preserve flat view. Check threats and performance, especially floor 7. Refresh release pictures after tuning |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `fix/app-rules`, `feat/ui-depth` | Save compatibility and a persistent camera choice. Check keyboard play at 1366x768, returning players and winners |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.
