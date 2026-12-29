@@ -252,7 +252,7 @@ export function settingsView(o: { settings: Settings; durable: boolean; change: 
     el.addEventListener('click', () => { on = !on; el.setAttribute('aria-checked', String(on)); o.change({ [key]: on }); });
     return h('div', { class: 'setting' }, h('label', { for: `set-${key}` }, label, h('small', { id: `note-${key}` }, note)), el);
   };
-  const choice = <K extends 'motion' | 'pad' | 'quality'>(label: string, key: K, options: [Settings[K], string][]): HTMLElement => {
+  const choice = <K extends 'motion' | 'pad' | 'quality' | 'flat'>(label: string, key: K, options: [Settings[K], string][]): HTMLElement => {
     const buttons = options.map(([value, text]) => {
       const b = h('button', { type: 'button', role: 'radio', 'aria-checked': String(s[key] === value) }, text);
       b.addEventListener('click', () => { buttons.forEach((x) => x.setAttribute('aria-checked', String(x === b))); o.change({ [key]: value } as Partial<Settings>); });
@@ -263,6 +263,7 @@ export function settingsView(o: { settings: Settings; durable: boolean; change: 
   return sheet('Settings', 'settings', [
     h('h2', {}, 'Sound'), slider('Everything', 'master', 0, 1, 0.05), slider('Music', 'music', 0, 1, 0.05), slider('Effects', 'sfx', 0, 1, 0.05),
     h('h2', {}, 'Sight'), slider('Text size', 'textScale', 0.9, 1.5, 0.1), toggle('High contrast', 'contrast', 'Stronger edges on the board and in menus.'),
+    choice('Board view', 'flat', [[false, '3D'], [true, 'Flat']]),
     choice('Motion', 'motion', [['system', 'As system'], ['reduced', 'Reduced'], ['full', 'Full']]),
     choice('Detail', 'quality', [['auto', 'Automatic'], ['high', 'High'], ['low', 'Low']]),
     h('h2', {}, 'Play'), toggle('Ask before a fatal move', 'confirmLast', 'When an action is certain to cost your last heart, it needs a second press.'),

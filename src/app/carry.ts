@@ -44,6 +44,8 @@ export function unpack(text: string, probe: (state: GameState) => void): Parcel 
   if (!isDict(raw) || !isDict(raw.profile) || !isInt(raw.profile.version)) return bad;
   const given = raw.profile;
   if (Number(given.version) > PROFILE_VERSION) return 'This text was made by a newer version of the game. Reload the page and try again.';
+  // Earlier version 3 exports end with the key bindings. Supply just the missing board view before comparing.
+  if (given.version === 3 && isDict(given.settings) && !('flat' in given.settings)) given.settings.flat = false;
   const profile = readProfile(given);
   // The game writes only what it can read back unchanged. Anything else was not written by it.
   if (given.version === PROFILE_VERSION) for (const [key, value] of Object.entries(given)) if (!(key in profile) || JSON.stringify(profile[key as keyof Profile]) !== JSON.stringify(value)) return bad;

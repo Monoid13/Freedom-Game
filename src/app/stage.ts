@@ -1,5 +1,5 @@
 /** The canvas behind everything: which scene is drawn on it, at what size and detail, and how often. */
-import { createRenderer, createTitleScene, looksSlow, type Overlay, type Renderer, type TitleScene } from '../render/index';
+import { createRenderer, createTitleScene, looksSlow, type Overlay, type Renderer, type RendererOptions, type TitleScene } from '../render/index';
 import { newRun, type GameEvent, type GameState, type Vec } from '../core/index';
 import { due, FULL, Governor, interval, ladder, type Detail } from './pace';
 import type { Settings } from './profile';
@@ -52,7 +52,7 @@ export class Stage {
       if (spare) {
         this.board = spare.board;
         this.place(spare.canvas);
-      } else this.board = this.make((c) => createRenderer(c, { reducedMotion: this.reduced, quality: this.detail.quality }));
+      } else this.board = this.make((c) => createRenderer(c, this.boardOptions));
       this.applySettings();
       if (state) this.board?.reset(state);
     }
@@ -91,9 +91,8 @@ export class Stage {
     canvas.setAttribute('aria-hidden', 'true');
     if (looksSlow()) this.governor.level = Math.max(this.governor.level, this.levels.findIndex((l) => l.quality === 'low'));
     try {
-      const board = createRenderer(canvas, { reducedMotion: this.reduced, quality: this.detail.quality });
+      const board = createRenderer(canvas, this.boardOptions);
       canvas.addEventListener('webglcontextlost', () => { if (this.spare?.canvas === canvas) this.dropSpare(); });
-      board.setOptions({ highContrast: this.settings().contrast });
       board.resize(window.innerWidth, window.innerHeight, this.detail.dpr);
       board.reset(newRun({ seed: 'ahead', lantern: 'hooded' }).state);
       this.spare = { canvas, board };
@@ -159,13 +158,18 @@ export class Stage {
     return true;
   }
 
+  private get boardOptions(): RendererOptions {
+    const { contrast, flat } = this.settings();
+    return { reducedMotion: this.reduced, highContrast: contrast, flat, quality: this.detail.quality };
+  }
+
   applySettings(): void {
     const s = this.settings();
     const el = document.documentElement;
     el.classList.toggle('contrast', s.contrast);
     el.classList.toggle('still', this.reduced);
     el.style.setProperty('--scale', String(s.textScale));
-    const how = { reducedMotion: this.reduced, highContrast: s.contrast, quality: this.detail.quality };
+    const how = this.boardOptions;
     this.board?.setOptions(how);
     this.spare?.board.setOptions(how);
     this.layout();

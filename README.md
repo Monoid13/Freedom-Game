@@ -23,6 +23,8 @@ A turn-based tactical roguelite for the browser. Whatever your lantern falls on 
 | Shutter, wait | F, Space | Buttons | Buttons | X, A |
 | Tools, look around | 1 2 3, X | Buttons, hover | Buttons, hold | RB, Y |
 
+The board opens in 3D. Choose **Settings → Sight → Board view → Flat** for square tiles seen from above. You can switch during a descent without spending a turn.
+
 Keys can be changed under Settings. There you also find text size, contrast, reduced motion and hints. Detail follows what your device can draw.
 
 <img src="docs/phone.jpg" width="240" alt="The same game on a phone, upright" />

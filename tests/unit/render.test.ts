@@ -56,6 +56,44 @@ describe('layout', () => {
   });
 });
 
+describe('perspective camera', () => {
+  it.each([[1366, 768, 1.25], [390, 844, 3], [844, 390, 2], [320, 568, 1]])(
+    'keeps aiming inside the projected cell at %ix%i', (w, h, dpr) => {
+      const insets = { top: 45, right: 12, bottom: 65, left: 4 };
+      const l = computeLayout(w, h, dpr, insets, 13, 9, v(6.5, 4.5), true);
+      const back = tileRect(l, v(6, 1)), front = tileRect(l, v(6, 7));
+      expect(front.size).toBeGreaterThan(back.size);
+      for (let y = 0; y < l.rows; y++) for (let x = 0; x < l.cols; x++) {
+        const r = tileRect(l, v(x, y));
+        for (const dx of [0.01, 0.5, 0.99]) for (const dy of [0.01, 0.5, 0.99]) {
+          const px = r.x + r.size * dx, py = r.y + r.size * dy;
+          expect(pickTile(l, px, py)).toEqual({ x, y });
+          if (!l.scrolls && x && y && x < l.cols - 1 && y < l.rows - 1) {
+            expect(px).toBeGreaterThanOrEqual(insets.left - 0.5);
+            expect(px).toBeLessThanOrEqual(w - insets.right + 0.5);
+            expect(py).toBeGreaterThanOrEqual(insets.top - 0.5);
+            expect(py).toBeLessThanOrEqual(h - insets.bottom + 0.5);
+          }
+        }
+      }
+      expect(pickTile(l, w / 2, -1e5)).toBeNull();
+      expect(pickTile(l, w / 2, 1e5)).toBeNull();
+    },
+  );
+
+  it('tracks the four corners when a small screen forces a pan', () => {
+    for (const x of [1, 11]) for (const y of [1, 7]) {
+      const l = computeLayout(215, 160, 2, none, 13, 9, v(x + 0.5, y + 0.5), true);
+      const r = tileRect(l, v(x, y));
+      expect(l.scrolls).toBe(true);
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.y).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.size).toBeLessThanOrEqual(215);
+      expect(r.y + r.size).toBeLessThanOrEqual(160);
+    }
+  });
+});
+
 describe('timeline', () => {
   it('lets a long slide finish before its crash, inside the turn', () => {
     for (let n = 1; n <= 11; n++) {

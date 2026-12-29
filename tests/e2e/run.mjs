@@ -186,7 +186,8 @@ async function visit(view, options = {}) {
     },
     async point(v) {
       const p = await page.evaluate((q) => window.__vesper.tile(q.x, q.y), v);
-      return { x: p.x, y: p.y, size: p.size };
+      // Browser input rounds to whole pixels. A projected tile's corner can round into its neighbour.
+      return { x: p.x + p.size / 2, y: p.y + p.size / 2, size: p.size };
     },
     /** `behind`: only what lies above the scene has changed, so the picture of it that was drawn last still stands. */
     async shot(name, behind = false) {
@@ -491,13 +492,13 @@ async function walkTo(act, t) {
  * Someone who has never played: reads what is on the screen, does what it says and nothing clever. If the words change,
  * so does what this reader does, and if following them is not enough, this fails.
  */
-for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }, VIEWPORTS[4]]) {
+for (const view of [{ name: '1280x720', width: 1280, height: 720, touch: false }, DESK, VIEWPORTS[4]]) {
   test(`lessons at ${view.name}: a newcomer who only follows the words on the screen gets through, unhurt`, 35, async () => {
     const t = await visit(view, { fresh: true });
     const { page } = t;
-    await t.click(/^Descend/);
+    if (view === DESK) await t.press('Enter'); else await t.click(/^Descend/);
     await t.on('offer');
-    await t.click('Take the lessons');
+    if (view === DESK) await t.press('Enter'); else await t.click('Take the lessons');
     await t.on('play');
     const DIRS = ['north', 'east', 'south', 'west'];
     const read = async () => page.evaluate(() => {
@@ -1668,9 +1669,13 @@ for (const view of MONKEYS) {
   });
 }
 
-test('settings persist and take effect', 34, async () => {
+test('settings persist and take effect', 21, async () => {
   const t = await visit(DESK);
   await t.click('Settings');
+  const board = t.page.getByRole('radiogroup', { name: 'Board view' });
+  const flat = board.getByRole('radio', { name: 'Flat' });
+  equal(await board.getByRole('radio', { name: '3D' }).isChecked(), true, 'new profiles see the cathedral in 3D');
+  await flat.click();
   await t.page.locator('#set-music').fill('0.25');
   await t.page.locator('#set-textScale').fill('1.5');
   await t.page.locator('#set-contrast').click();
@@ -1682,13 +1687,37 @@ test('settings persist and take effect', 34, async () => {
   assert(/contrast/.test(now.cls) && /still/.test(now.cls) && /with-pad/.test(now.cls) && now.scale === '1.5', `settings were lost: ${JSON.stringify(now)}`);
   await t.click('Settings');
   equal(await t.page.locator('#set-music').inputValue(), '0.25', 'music volume');
+  equal(await flat.isChecked(), true, 'flat view survives a reload');
   await t.shot('large-settings');
   await t.press('Escape');
   await descend(t, 'e2e large');
   await t.shot('large-play');
+  const before = await t.state();
+  const tileSizes = async () => [await t.point({ x: 1, y: 1 }), await t.point({ x: 1, y: before.floor.height - 2 })].map((p) => p.size);
+  const [back, front] = await tileSizes();
+  equal(back, front, 'the saved flat board keeps square tiles of equal size');
+  await t.press('Escape');
+  await t.click('Settings');
+  await board.getByRole('radio', { name: '3D' }).click();
+  await t.press('Escape');
+  await t.press('Escape');
+  await t.on('play');
+  const [far, near] = await tileSizes();
+  assert(near > far, 'the current board switches to perspective');
+  equal(await t.state(), before, 'changing the view takes no turn');
   await t.done();
+});
+
+test('settings on a small touch screen at large text size', 18, async () => {
   const small = await visit(VIEWPORTS[0], { init: () => { localStorage['vesperstone.profile'] = JSON.stringify({ version: 2, tutorialAsked: true, settings: { textScale: 1.5, contrast: true } }); } });
   await small.shot('large-title');
+  await small.click('Settings');
+  const view = small.page.getByRole('radio', { name: 'Flat' });
+  await view.tap();
+  equal(await view.isChecked(), true, 'flat view can be selected on a small touch screen');
+  await small.shot('large-settings', true);
+  await small.page.getByRole('radio', { name: '3D' }).tap();
+  await small.click('Done');
   await descend(small, 'e2e large');
   await small.press('Shift+ArrowLeft');
   await small.shot('large-play');
