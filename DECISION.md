@@ -545,3 +545,16 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-29 | Worker C | Five forecast tests cover a newly freed attacker, a combined strike, a repeated charge, a nearly full lamp and a fatal blow. | Give dangers priority, then show a short bonus when there is room. Announce the target and forecast as the player aims with keys. | The bearer can compare placements without spending a charge. A warning must stay readable even when two bonuses apply. |
+
+## Round 12 — Worker B, Cistern reflections
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker B | Over 16 floor 7 actions on `press3`, high detail sent 24,576 bytes of standing figures in 16 uploads, down from 49,152 bytes in 32. Both versions made 112 instanced draws. | Upload the standing figures once per frame and reuse their buffer for the water and the figures above it. Keep reflected flames separate. Check reuse in the visual counter. | The shader already flips the figures. Running the animation and layout code twice produced the same geometry. Shadows and floor objects stay out of the reflected pass. |
+| 2026-12-29 | Lead | Across 16 animated frames and two Flat frames with shades, all 154 instanced draws, 268,976 bytes of instance data and 2,112 uniform calls matched. At 390×415 the two comparisons differed in 712 and 610 channel values by one level at the north wall edge. Repeating the same builds gave 699 and 779 differences there. | Accept the change. Check the water on a real GPU before making any frame time claim. | The differences are within repeat variation in software rendering. Fewer uploads alone cannot establish performance on hardware. |
+
+## Round 16 — Lead, equipment forecast verification
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | With the shared Knife rule the vigil 0 learner again won 36/300 on `fin4` (75 seeds per lantern, no stalls). At 360×640 the aiming test checked all three pairs, the live region and cancellation. It passed in Chromium, Firefox and WebKit. | Keep the forecast and the shared calculation. Test actual speech and tool targeting with players. | The same sample reproduced the 12% result. A browser can verify the announcement text but cannot tell us whether a screen reader speaks it in time. |

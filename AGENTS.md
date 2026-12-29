@@ -13,7 +13,7 @@ The lead updates this section whenever responsibilities change.
 
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
-| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `test/paired-janus` | Verify Janus, equipment forecasts and the offline build. Track hardware and player checks in docs/PLAYTEST.md |
+| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `perf/game-cistern` | Verify the Cistern rendering change and the offline build. Track device and player checks in docs/PLAYTEST.md |
 | Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-pair-effects` | Share strike and tool bonuses between combat forecasts and the equipment reports. Track the Janus curve |
 | Worker B | Graphics and sound | `src/render/`, `src/audio/` | `perf/render-turn-cost` | Reduce repeated work in Cistern reflections. Check health diamonds and attack marks on hardware |
 | Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-pair-forecast` | Show how a tool affects the next strike or lamp. Revisit returning players and winners in 3D |
