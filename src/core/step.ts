@@ -17,8 +17,8 @@ interface Turn { state: GameState; events: GameEvent[]; ok: boolean; verb: Verb;
 
 export function newRun(o: NewRunOptions): StepResult {
   const vigil = o.tutorial ? 0 : Math.max(0, Math.min(8, Math.floor(o.vigil ?? 0)));
-  const wound = vigil >= 1 ? 1 : 0;
-  const maxOil = K.LANTERN_OIL[o.lantern], maxHp = K.START_HP[o.lantern] - (vigil >= 4 ? 1 : 0);
+  const wound = vigil >= 4 ? 1 : 0;
+  const maxOil = K.LANTERN_OIL[o.lantern], maxHp = K.START_HP[o.lantern] - (vigil >= 1 ? 1 : 0);
   const c: Ctx = {
     ev: [], bits: new Uint8Array(0),
     s: {

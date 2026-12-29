@@ -316,14 +316,14 @@ describe('omens and vigils', () => {
     expect(VIGILS).toHaveLength(9);
     const run = (vigil: number): GameState => newRun({ seed: 'v', lantern: 'hooded', vigil }).state;
     expect(run(1).floor.gatherIn).toBe(run(0).floor.gatherIn - 14);
-    expect(run(1).player.maxHp).toBe(run(0).player.maxHp);
+    expect(run(1).player.maxHp).toBe(run(0).player.maxHp - 1);
     expect(run(1).player.hp).toBe(run(0).player.hp - 1);
     expect(newRun({ seed: 'v', lantern: 'hooded', vigil: 8, tutorial: true }).state.vigil).toBe(0);
     const awake = (vigil: number): number => floor(null, vigil, 7).enemies.filter((e) => e.data.loose === 2).length;
     expect(awake(2)).toBeGreaterThan(awake(1));
     const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
     expect([struck(2), struck(3)]).toEqual([1, 2]);
-    expect(run(4).player.maxHp).toBe(run(3).player.maxHp - 1);
+    expect(run(4).player.maxHp).toBe(run(3).player.maxHp);
     expect(run(4).player.hp).toBe(run(4).player.maxHp - 1);
     const mends = (vigil: number): boolean => shrineOffers(run(vigil)).some((o) => o.type === 'heal');
     expect([mends(3), mends(4)]).toEqual([true, false]);
@@ -363,6 +363,18 @@ describe('omens and vigils', () => {
       const { enemies } = makeFloor({ seed: `half${k}`, index, omen: null, vigil, lantern: 'hooded', relics: [], locked: [], nextId: 1 });
       if (vigil >= 5) expect(enemies.some((e) => e.kind === 'wraith' && e.data.loose === 2)).toBe(true);
       expect(2 * enemies.filter((e) => e.data.loose).length).toBeLessThanOrEqual(enemies.length);
+    }
+  });
+  test('a new free boon heals one heart while posted old offers still heal two', () => {
+    const s = newRun({ seed: 'mercy', lantern: 'hooded' }).state;
+    s.player.hp = 1;
+    const gift = Array.from({ length: 64 }, (_, i) => boonOffers({ ...s, seed: String(i) }))
+      .flat().find((o) => o.type === 'heal' && o.cost === 0)!;
+    expect(gift.id).toBe('soothe');
+    for (const [offer, hp] of [[gift, 2], [{ ...gift, id: 'heal' }, 3]] as const) {
+      const fresh = structuredClone(s);
+      takeOffer({ s: fresh, ev: [], bits: lightBits(fresh) }, offer);
+      expect(fresh.player.hp).toBe(hp);
     }
   });
   test('ash mends a heart beside the boon, and costs more each time', () => {
