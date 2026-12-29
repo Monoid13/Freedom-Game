@@ -97,7 +97,7 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
     if (isDict(raw) && raw.version === RUN_VERSION && validState(raw.state)) {
       probe(raw.state);
       const rules = isInt(raw.rules) ? raw.rules : 1;
-      // Lift a vigil whose rules would change halfway down. The new starting wound never applies to a resumed game.
+      // Lift a vigil whose rules would change halfway down. Changes to starting capacity never apply to a resumed game.
       const vigil = raw.state.vigil;
       const lifted = (rules < 2 && vigil > 0) || (rules < 3 && vigil > 2) || (rules < 5 && (vigil === 1 || vigil >= 5));
       const changed = rules < 3 || lifted;
