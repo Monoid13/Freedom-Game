@@ -423,3 +423,16 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 |---|---|---|---|---|
 | 2026-12-29 | Worker C | A saved second mend can still say 35 ash. Applying the new starting wound again would cost a heart on resume. The fourth rules used different enemies or light on vigils 5–8. | Keep the current card and hearts. Tell players about changed prices and a carried Paper Shroud. Lift changed upper vigils while keeping credit. Validate each replay against its saved outcome. | Anything already offered stays at its displayed price. A replay that now ends differently would misrepresent the last turn. |
 | 2026-12-29 | Worker C | Glass Heart blocks even the healing from Second Wick. Lidless Saint prevents Backdraft. | Give conflicts priority over combinations in an offer. In the codex, show a tip only when both entries are known. | Explain a lost ability before the player gives it up, without spoiling discoveries. |
+
+## Round 9 — Worker A and Lead, a second sample
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | At `76200c3`, lookahead wins out of 96 on `ascent` were 87, 87, 80, 71, 63, 46, 41, 25 and 14. Learner wins at vigil 0 were 47/300 on `fin4` and 49/240 on `b` (17.8% combined). | Move the loss of capacity to vigil 1 and the wound to 4. Charge 16 ash at shrines for two hearts and give one heart in a free healing boon. | An opening wound could be healed on floor 2. A lower ceiling separates early vigils without changing the total loss at vigil 4. A free heal must compete with the tool it replaces. |
+| 2026-12-29 | Worker A | Fortify spent 26 ash on an empty heart when Glass Heart blocked the heal. Both new tests failed before the fix. | Filter Fortify from stock and boons for Glass Heart, including when bought in the same shrine. Reject old unusable cards. Retain old two-heart healing offers. | A player can still buy the other items and rely on the value of a posted offer. |
+
+## Round 12 — Worker C, bringing in an older descent
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker C | The transfer screen discarded the warnings for changed rules. A disabled Backdraft still appeared in a Cracked Font tip. All 152 application tests passed after the changes. | Use the same notices when importing and resuming, including when a local descent is already open. Show tactics only for active equipment. | Players should know which vigil counts before accepting a transferred run and which tools their equipment still supports. |

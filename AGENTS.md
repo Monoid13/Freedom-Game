@@ -14,9 +14,9 @@ The lead updates this section whenever responsibilities change.
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
 | Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `balance/game-vigil-curve` | Review the paired vigil results, equipment and save compatibility. Verify the offline release |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `fix/core-mending`, `feat/core-tool-pairs` | Check both learner samples and the full vigil curve. Measure tool pairs, then review monstrances and echoes |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `fix/core-fortify` | Check both learner samples and the full vigil curve. Measure tool pairs, then review monstrances and echoes |
 | Worker B | Graphics and sound | `src/render/`, `src/audio/` | `feat/render-cathedral` | 3D board and flat view merged. Check performance on floor 7 and refresh release pictures after tuning |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `fix/app-rules`, `feat/ui-combinations` | Check save notices and equipment hints. Revisit returning players and winners in 3D |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `fix/app-bring` | Check save notices and equipment hints. Revisit returning players and winners in 3D |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.

@@ -45,7 +45,7 @@ stone or not. Into a wall, pillar, glass, brazier or shrine: it rests there unha
   lights the one tile you face. A kill gives 3, a flask 15, a stair 8.
 - **Ash**: 1 to 6 for a kill. Spent at shrines, and after a floor on mending: 1 heart for 30 ash, and 25 more for each heart after the first,
   for the rest of the descent. Taking no boon gives 2 ash. A wounded player who can heal has a 20% chance of a free
-  two-heart boon in the last slot after a floor without a keeper. Paper Shroud spends all your ash to stop a blow if you have at least 12.
+  one-heart boon in the last slot after a floor without a keeper. A shrine offers two hearts for 16 ash. Paper Shroud spends all your ash to stop a blow if you have at least 12.
 - **The Gathering**: the first creature crawls from the dark after 30 turns, then the gaps shrink from 10 turns to 3.
   **While your shutter is closed the count runs twice as fast**, except for the Votive. At most 5 of those it called stand at once.
   From the 7th toll on, each wakes every creature for one turn. From the 14th on, each lights the cold brazier nearest to you, so every floor
@@ -85,8 +85,8 @@ State: `shades`, `ending`, marks of kind `shade`.
 - Offers explain interactions with equipment you carry. The codex shows a pairing once both items are known. Conflicts take priority.
 
 ## Vigils
-Eight rules against you, each added to those before: a starting wound and the bell 14 turns sooner; up to 2 more creatures awake on every floor; every blow 1 more heart;
-1 less heart of capacity, with no mending for ash or as a boon; an awake wraith on every floor without a keeper; a boon only from floors left before the 5th toll
+Eight rules against you, each added to those before: 1 less heart of capacity and the bell 14 turns sooner; up to 2 more creatures awake on every floor; every blow 1 more heart;
+a starting wound, with no mending for ash or as a boon; an awake wraith on every floor without a keeper; a boon only from floors left before the 5th toll
 (keepers always leave theirs); the bell calls two creatures at a time, the second an awake lurcher; and at last the flame gutters as you walk, so the lantern holds nothing on a turn in which you step.
 At every depth and vigil at least half of the creatures on a floor can be held by light.
 
