@@ -508,3 +508,16 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-29 | Worker B | Health diamonds overlapped the near edge of an attack mark. At 960×600 the least visible side went from 13/24 to 21/24 samples. At 390×680 the least visible side after the change was 20/24. | Stack health diamonds from the feet up. Inspect both rows on a keeper and test all four sides of eight occupied rim tiles in 3D and Flat at both sizes. | The centre square missed the sloped edges. Comparing marked and unmarked frames at projected points excludes red already on a creature. Checking each point against the pointer map also catches disagreement about the tile. |
+
+## Round 14 — Lead, the learner at vigils 2 and 3
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | At vigils 2 and 3 the learner won 9 and 11 of 300 on `fin4`. The extra local sample stopped after 16 complete seeds per lantern at vigil 2. On exactly `transept0` through `transept15` it won 4 and 3 of 64, with just one shared win and a change of −1.56 points (standard error 3.59). | Keep the damage step at 3 and collect more paired results before changing it. | The samples disagree on the direction. The earlier lookahead sample fell from 163 to 153 wins out of 192. A strict decline for learners remains unconfirmed. |
+
+## Round 15 — Worker A, when a tool earns its paired bonus
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker A | A tool event alone cannot tell whether a strike needed the Cap, a wait already charged Held Breath, or a full lamp wasted the oil. Three focused tests passed. | Count open-shutter Knife strikes that would lose the darkness bonus without the Cap, new Salt charges and their use before a wait, and actual oil restored by Candles. | Ordinary tool use, braziers and other sources of darkness would overstate how often the pair helped. |
+| 2026-12-29 | Lead | `node tools/relics.ts 6 pairing knife_dark+snuff,held_breath+salt,tallow_hands+candle` gave 24 learner runs per setup. The Cap aided 10 Knife strikes in 6 runs. Salt charged 46 times in 18 runs and 26 charges led to strikes before waiting. Candles restored 802 oil over 124 uses in all 24 runs. | Test whether players can set up an ambush and whether they feel a need to ration oil with the Candle. Keep the mechanics unchanged for this sample. | The learner received the items at the start. It rarely made use of the ambush, but that does not establish how people choose or use a pair. |

@@ -15,6 +15,11 @@ Record the build, device, browser version, input, board view, seed, lantern, vig
 For the first two vigils, try the same seed with Janus. Record which awake creatures crossed a beam and whether you could see them before moving.
 When a brazier lights a Monstrance, predict what turning away will do. When an Echo marks your tile, predict the cost of waiting.
 
+When a player finds a second item for a pair, ask what changed before explaining the combination.
+For Blackened Knife and Snuffing Cap, see whether they find a stronger strike with the shutter open and notice which creatures become free.
+For Held Breath and Blessed Salt, record the next strike and whether a wait intervened.
+For Tallow Hands and Grave Candle, ask what would make them save the Candle for later.
+
 For a repeatable CPU check, use a Hooded Lantern action log at vigil 0. The following records one complete descent,
 then samples the first 16 actions on floor 7 at normal speed. Use the same log for both builds.
 

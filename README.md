@@ -80,6 +80,10 @@ The last argument is the expected total per file across all lanterns. Pairs matc
 Positive differences mean more wins on the right. The standard error groups lanterns that share a seed.
 Keep a record of the settings for each file. The logs themselves omit the vigil and search settings.
 
+To count bonuses earned by each pair in 24 learner runs, use
+`node tools/relics.ts 6 pairing knife_dark+snuff,held_breath+salt,tallow_hands+candle`.
+The learner starts with the listed equipment. Ordinary item events are reported separately.
+
 The browser tests need `playwright-core` and a Chromium; `node tests/e2e/run.mjs "part of a name"` runs some of them. `MONKEY=20000` lengthens the random play.
 
 `release/index.html` opens from disk and inside an iframe, also a sandboxed one. Without storage it plays, but forgets.
