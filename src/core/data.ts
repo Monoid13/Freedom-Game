@@ -109,7 +109,7 @@ export const VIGILS: VigilInfo[] = [
   { name: 'Early Gathering', text: 'Lose 1 heart of capacity. The bell tolls 14 turns sooner. Up to one more creature on each floor is awake.' },
   { name: 'Open Eyes', text: 'Up to a second extra creature on each floor is awake. Light never holds awake creatures.' },
   { name: 'Heavy Hands', text: 'Every blow from a creature takes 1 more heart.' },
-  { name: 'Old Wounds', text: 'Lose another heart of capacity. Neither ash nor boon mends you.' },
+  { name: 'Old Wounds', text: 'Lose another heart of capacity and start wounded by 1. Neither ash nor boon mends you.' },
   { name: 'The Unwalled', text: 'An awake wraith walks every floor without a keeper.' },
   { name: 'The Cold Altar', text: 'A floor leaves a boon only if you take its stair before the fifth toll.' },
   { name: 'Two by Two', text: 'The bell calls two at a time. The second is an awake Lurcher.' },

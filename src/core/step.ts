@@ -22,7 +22,7 @@ export function newRun(o: NewRunOptions): StepResult {
     ev: [], bits: new Uint8Array(0),
     s: {
       version: 1, seed: o.seed, rng: hash(`${o.seed}/play`), nextId: 1, phase: 'play', vigil,
-      player: { x: 1, y: 1, dir: 1, hp: maxHp, maxHp, oil: maxOil, maxOil, ash: 0, shutterOpen: true, lantern: o.lantern, relics: [], tools: [], flags: {} },
+      player: { x: 1, y: 1, dir: 1, hp: maxHp - (vigil >= 4 ? 1 : 0), maxHp, oil: maxOil, maxOil, ash: 0, shutterOpen: true, lantern: o.lantern, relics: [], tools: [], flags: {} },
       enemies: [], floor: null as unknown as GameState['floor'], offers: [],
       stats: { turns: 0, kills: 0, shoved: 0, pitKills: 0, braziersLit: 0, damageTaken: 0, ashEarned: 0, killedBy: null },
       tutorial: o.tutorial ?? false, shades: 0, ending: null, station: null, goal: null, locked: [...(o.locked ?? [])],
