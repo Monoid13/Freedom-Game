@@ -1175,3 +1175,25 @@ describe('a finger on the board', () => {
     expect(did.at(-1)).toBe('tap');
   });
 });
+
+describe('choosing equipment', () => {
+  test('an offer explains both halves of a tactic, but only when the other half is carried', () => {
+    const s = start();
+    const salt = { type: 'tool', id: 'salt', cost: 0 } as const;
+    const breath = { type: 'relic', id: 'held_breath', cost: 0 } as const;
+    expect(offerText(salt, s).pair).toBeUndefined();
+    s.player.relics = ['held_breath'];
+    const tip = offerText(salt, s).pair?.tip;
+    expect(tip).toContain('Held Breath');
+    s.player.relics = [];
+    s.player.tools = [{ id: 'salt', charges: 0, maxCharges: 2 }];
+    expect(offerText(breath, s).pair?.tip).toBe(tip);
+  });
+  test('losing a shutter action takes precedence over a possible combination', () => {
+    const s = start();
+    s.player.relics = ['far_lens', 'backdraft'];
+    const saint = offerText({ type: 'relic', id: 'blind_saint', cost: 0 }, s);
+    expect(saint.pair?.clash).toBe(true);
+    expect(saint.pair?.tip).toContain('Backdraft');
+  });
+});

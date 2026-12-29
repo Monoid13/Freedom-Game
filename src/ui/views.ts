@@ -9,6 +9,7 @@ import { offlineReady } from '../app/offline';
 import { cap, listed, nameOf, plural } from '../app/telling';
 import { bind, canBind, capOf, COMMAND_IDS, COMMANDS, keyFor, type CommandId, type KeyChoice } from '../app/input';
 import { fill, h, setText } from './dom';
+import { pairing } from './pairs';
 import { hasIcon, icon, rule } from './icons';
 import { counsel, ENDINGS, INSCRIPTIONS, PREMISE, RULES, STRATA, type Inscription } from './story';
 
@@ -151,15 +152,16 @@ function meter(d: Deed, p: Profile): HTMLElement {
 
 // ---------------------------------------------------------------- boon, path, shrine
 
-interface OfferText { name: string; text: string; kicker: string; icon: string; flavour: string; tone: string }
+interface OfferText { name: string; text: string; kicker: string; icon: string; flavour: string; tone: string; pair?: ReturnType<typeof pairing> }
 export function offerText(o: Offer, s: GameState): OfferText {
+  const pair = pairing(o.id, [...s.player.relics, ...s.player.tools.map((t) => t.id)]);
   if (o.type === 'relic') {
     const r = RELICS[o.id];
-    return { name: r?.name ?? o.id, text: r?.text ?? '', flavour: r?.flavour ?? '', kicker: `${cap(r?.rarity ?? 'common')} relic`, icon: hasIcon(o.id) ? o.id : 'relic', tone: r?.rarity ?? '' };
+    return { pair, name: r?.name ?? o.id, text: r?.text ?? '', flavour: r?.flavour ?? '', kicker: `${cap(r?.rarity ?? 'common')} relic`, icon: hasIcon(o.id) ? o.id : 'relic', tone: r?.rarity ?? '' };
   }
   if (o.type === 'tool') {
     const t = TOOLS[o.id];
-    return { name: t?.name ?? o.id, text: t?.text ?? '', flavour: '', kicker: s.player.tools.some((x) => x.id === o.id) ? 'You carry this: one more charge' : `Tool, ${plural(t?.charges ?? 0, 'charge')}`, icon: hasIcon(o.id) ? o.id : 'tool', tone: 'tool' };
+    return { pair, name: t?.name ?? o.id, text: t?.text ?? '', flavour: '', kicker: s.player.tools.some((x) => x.id === o.id) ? 'You carry this: one more charge' : `Tool, ${plural(t?.charges ?? 0, 'charge')}`, icon: hasIcon(o.id) ? o.id : 'tool', tone: 'tool' };
   }
   if (o.type === 'omen') {
     const m = OMENS[o.id];
@@ -195,7 +197,7 @@ export function choiceView(o: {
       return h('button', { type: 'button', class: `offer-card ${t.tone}`, 'aria-disabled': no ? 'true' : null, onclick: () => { if (!no) o.choose(i); } },
         icon(t.icon, 'big'),
         h('span', { class: 'kicker' }, t.kicker), h('strong', {}, t.name), h('span', { class: 'text' }, t.text),
-        t.flavour ? h('em', {}, t.flavour) : null,
+        t.pair ? h('span', { class: t.pair.clash ? 'pair clash' : 'pair' }, t.pair.tip) : t.flavour ? h('em', {}, t.flavour) : null,
         offer.cost ? h('span', { class: 'cost' }, icon('ash'), `${offer.cost} ash${no === 'too dear' ? ', too dear' : ''}`) : null,
         no && no !== 'too dear' ? h('span', { class: 'no' }, no) : null);
     })),
@@ -352,6 +354,7 @@ export function codexView(profile: Profile, back: () => void): HTMLElement {
     const d = DEEDS.find((x) => x.opens?.includes(id));
     return d && locked.includes(id) ? `Joins the pool when you do this: ${d.how}` : 'It may be offered to you on the way down.';
   };
+  const seen = [...profile.seenRelics, ...profile.seenTools];
   const kinds = Object.keys(ENEMIES) as EnemyKind[];
   const pages: [string, () => HTMLElement][] = [
     ['Rules', () => h('dl', { class: 'rules' }, RULES.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))],
@@ -362,8 +365,8 @@ export function codexView(profile: Profile, back: () => void): HTMLElement {
       const traits = [`${e.hp} health`, e.shovable ? '' : 'cannot be shoved', e.opaque ? '' : 'casts no shadow', kills ? `${kills} killed` : ''].filter(Boolean).join(', ');
       return entry(e.name, k, e.blurb, cap(traits));
     }))],
-    ['Relics', () => h('ul', { class: 'entries' }, Object.values(RELICS).map((r) => profile.seenRelics.includes(r.id) ? entry(r.name, hasIcon(r.id) ? r.id : 'relic', r.text, `${cap(r.rarity)} relic`, r.flavour) : hidden(reason(r.id))))],
-    ['Tools', () => h('ul', { class: 'entries' }, Object.values(TOOLS).map((t) => profile.seenTools.includes(t.id) ? entry(t.name, hasIcon(t.id) ? t.id : 'tool', t.text, plural(t.charges, 'charge')) : hidden(reason(t.id))))],
+    ['Relics', () => h('ul', { class: 'entries' }, Object.values(RELICS).map((r) => profile.seenRelics.includes(r.id) ? entry(r.name, hasIcon(r.id) ? r.id : 'relic', r.text, `${cap(r.rarity)} relic`, pairing(r.id, seen)?.tip ?? r.flavour) : hidden(reason(r.id))))],
+    ['Tools', () => h('ul', { class: 'entries' }, Object.values(TOOLS).map((t) => profile.seenTools.includes(t.id) ? entry(t.name, hasIcon(t.id) ? t.id : 'tool', t.text, plural(t.charges, 'charge'), pairing(t.id, seen)?.tip) : hidden(reason(t.id))))],
     ['Carvings', () => h('div', { class: 'carvings' }, (Object.keys(STRATA) as (keyof typeof STRATA)[]).map((s) => {
       const all = INSCRIPTIONS.filter((i) => i.stratum === s);
       const read = all.filter((i) => profile.readInscriptions.includes(i.id));
