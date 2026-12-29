@@ -806,11 +806,11 @@ describe('a descent begun under the rules of before', () => {
     expect(Object.values(thirdSaves).every((x) => x.rules === 3)).toBe(true);
     expect(RUN_RULES).toBe(5);
   });
-  for (const [name, old] of Object.entries(thirdSaves).filter(([, x]) => x.state.vigil < 4)) test(`third rules, ${name}: only later mends change, and the last turns can still be looked at`, () => {
+  for (const [name, old] of Object.entries(thirdSaves).filter(([, x]) => x.state.vigil < 4)) test(`third rules, ${name}: only future mends change, and the last turns can still be looked at`, () => {
     const store = memoryStore();
     store.set(RUN_KEY, JSON.stringify(old));
     const session = new Session(store);
-    expect(session.notice).toMatch(/Mending after the first heart/);
+    expect(session.notice).toMatch(/Mending now costs more ash/);
     expect(session.run!.state).toEqual(old.state);
     expect(session.run!.trail).toEqual(old.trail);
     expect(new Session(store).notice).not.toMatch(/Mending/);

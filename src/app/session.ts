@@ -36,7 +36,7 @@ export class Session {
     this.run = saved.run;
     if (loaded.damaged) this.notice = 'Your saved progress could not be read. It has been set aside and a new record begun.';
     else if (saved.damaged) this.notice = 'The descent you left could not be read and has been set aside. Everything else is intact.';
-    else if (saved.change === 'mending') this.notice = 'Mending after the first heart now costs more ash. Any price already on offer still stands.';
+    else if (saved.change === 'mending') this.notice = 'Mending now costs more ash. Any price already on offer still stands.';
     else if (saved.run && saved.change) {
       const { vow } = saved.run;
       this.notice = `The rules have changed since you left your descent. It goes on under the new ones${vow ? `, but free of its vigil. An ending still counts for vigil ${vow}` : ''}.`;
