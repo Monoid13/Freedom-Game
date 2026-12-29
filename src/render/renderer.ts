@@ -777,7 +777,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         } else if (!mirror) {
           // An unlit bowl shows its want: a slow outline where the fire should be.
           const q = 0.5 + 0.5 * Math.sin(time * 1.8 + it.seed);
-          fx(FX.want, it.x, it.y - 0.7, 0.19, 0.24, GOLD, (0.4 + 0.3 * q) * (1 - 0.7 * scene.crowd(it.x - 0.5, Math.floor(it.y) - 1)));
+          fx(FX.want, it.x, it.y - 0.7, 0.19, 0.24, GOLD, (0.4 + 0.3 * q) * (1 - 0.7 * scene.crowd(it.x - 0.5, Math.floor(it.y) - 1)), 0, it.y);
         }
         break;
       }
@@ -967,7 +967,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         for (let i = 0; i < n; i++) {
           const row = Math.floor(i / cols);
           const wide = Math.min(cols, n - row * cols);
-          fx(i < a.hp ? FX.pip : FX.pipEmpty, x + ((i % cols) - (wide - 1) / 2) * size * 2.05, y + (n > 6 ? 0.07 : 0.14) + row * size * 2.2, size, size * 1.15, a.stone > 0.5 ? PIP_STONE : PIP, 1);
+          fx(i < a.hp ? FX.pip : FX.pipEmpty, x + ((i % cols) - (wide - 1) / 2) * size * 2.05, y + (n > 6 ? 0.07 : 0.14) + row * size * 2.2, size, size * 1.15, a.stone > 0.5 ? PIP_STONE : PIP, 1, 0, y);
         }
       }
       const top = Math.max(-0.02, y - Math.min(head, fr.foot) - 0.14);
@@ -977,26 +977,26 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         const free = pv.freed.includes(a.id);
         const hold = pv.frozen.includes(a.id);
         const bob = 0.03 * Math.sin(time * 5);
-        if (kill) fx(FX.skull, x, top + bob, g1 * 1.25, g1 * 1.25, GOLDUI, 1);
-        else if (free && a.held) fx(FX.eyeOpen, x, top + bob, g1 * 1.2, g1 * 1.2, REDUI, 1);
-        else if (hold && !a.held) fx(FX.eyeShut, x, top + bob, g1 * 1.2, g1 * 1.2, ICE, 1);
-        else if (free) fx(FX.eyeOpen, x, top, g1 * 0.8, g1 * 0.8, REDUI, 0.6);
-        else if (hold) fx(FX.eyeShut, x, top, g1 * 0.8, g1 * 0.8, ICE, 0.5);
+        if (kill) fx(FX.skull, x, top + bob, g1 * 1.25, g1 * 1.25, GOLDUI, 1, 0, y);
+        else if (free && a.held) fx(FX.eyeOpen, x, top + bob, g1 * 1.2, g1 * 1.2, REDUI, 1, 0, y);
+        else if (hold && !a.held) fx(FX.eyeShut, x, top + bob, g1 * 1.2, g1 * 1.2, ICE, 1, 0, y);
+        else if (free) fx(FX.eyeOpen, x, top, g1 * 0.8, g1 * 0.8, REDUI, 0.6, 0, y);
+        else if (hold) fx(FX.eyeShut, x, top, g1 * 0.8, g1 * 0.8, ICE, 0.5, 0, y);
       } else if (live) {
         const strikes = a.wind && !a.held;
         // Awake and about to strike: both signs, as light will not stop this blow.
         const by = a.data.loose && strikes ? g1 * 1.15 : 0;
-        if (a.data.loose) fx(FX.eyeOpen, x + by, top, g1, g1, LOOSE, 0.95);
+        if (a.data.loose) fx(FX.eyeOpen, x + by, top, g1, g1, LOOSE, 0.95, 0, y);
         if (strikes) {
           const k = g1 * 1.2 * (1 + 0.08 * Math.sin(time * 8));
-          fx(FX.warn, x - by, top, k, k, REDUI, 1);
+          fx(FX.warn, x - by, top, k, k, REDUI, 1, 0, y);
         }
       }
     }
     if (pv && pv.damage > 0) {
       const b = o?.hover && pv.verb === 'move' ? o.hover : s.player;
       const k = 0.24 * unit * (1 + 0.1 * Math.sin(time * 9));
-      fx(FX.skull, b.x + 0.5, b.y - 0.4, k, k, REDUI, 1);
+      fx(FX.skull, b.x + 0.5, b.y - 0.4, k, k, REDUI, 1, 0, b.y + FOOT);
     }
   }
   const TARGET: RGB = [0.55, 0.9, 1];
@@ -1297,6 +1297,7 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
       if (o.reducedMotion !== undefined) scene.reducedMotion = o.reducedMotion;
       if (o.flat !== undefined && o.flat !== flat) {
         flat = o.flat;
+        staged = false;
         relayout();
         sizeDirty = true;
         if (gpu && scene.state && !gl.isContextLost()) gpu.masonry.upload(scene.state.floor, flat);

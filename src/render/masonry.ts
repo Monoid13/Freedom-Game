@@ -30,8 +30,8 @@ export function masonry(f: Floor, flat: boolean): Float32Array {
   function column(x: number, y: number, height: number, radius: number): void {
     const ring: Point[] = [
       [0,1,0.28], [0.09,1,0.55], [0.16,0.78,0.31], [0.21,0.78,0.75],
-      [0.25,0.65,0.5], [0.72,0.57,0.26], [0.76,0.7,0.79], [0.8,0.7,0.34],
-      [0.9,0.97,0.56], [0.97,0.97,0.42], [1,0.84,0.76], [1,0.67,0.24], [1,0,0.4],
+      [0.25,0.65,0.5], [0.72,0.57,0.5], [0.76,0.7,0.79], [0.8,0.7,0.34],
+      [0.9,0.97,0.56], [0.97,0.97,0.42], [1,0.84,0.76], [1,0.67,0.24], [1,0,0.49],
     ];
     const count = 12, arc = Math.PI * 2 / count;
     const pos = ([z,r]: Point, a: number): Point => [x + radius*r*Math.cos(a), y + radius*r*Math.sin(a), z*height];
@@ -46,20 +46,39 @@ export function masonry(f: Floor, flat: boolean): Float32Array {
       }
     }
   }
+  /** A pointed arch springs from each pair of shafts on the north wall. */
+  function arcade(x: number): void {
+    const spring = 0.91;
+    for (const side of [-1, 1]) {
+      const point = (t: number, y: number, rise: number): Point =>
+        [x + side * (1 - t * t), y, spring + 0.91 * t + rise];
+      for (let j = 0; j < 6; j++) {
+        const a = j / 6, b = (j + 1) / 6;
+        const n = Math.atan2(0.91, a + b);
+        quad(point(a,1.08,0.13), point(b,1.08,0.13), point(b,1.08,0), point(a,1.08,0), [0,1,0], j % 2 ? 0.59 : 0.49);
+        quad(point(a,1,0.13), point(b,1,0.13), point(b,1.08,0.13), point(a,1.08,0.13), [side*Math.sin(n),0,Math.cos(n)], 0.72);
+        quad(point(a,1,0), point(b,1,0), point(b,1.08,0), point(a,1.08,0), [0,1,0], 0.23);
+      }
+    }
+  }
   for (let y = 0; !flat && y < h; y++) for (let x = 0; x < w; x++) {
     const i = y*w + x, t = tiles[i], r = x+1, b = y+1;
     if (t === 'wall') {
       // A high north arcade, buttressed aisles and cutaway interior walls. The front parapet stays below the last row.
       const aisle = x === 0 || r === w;
-      const z = y === 0 ? 1.58 : b === h ? 0.24 : aisle ? 0.92 : 0.58;
+      const z = y === 0 ? 1.85 : b === h ? 0.075 : aisle ? 0.92 : 0.5;
       const face = b < h && tiles[i+w] !== 'wall';
       const end = face ? b - FACE : b;
       slab(x,y,r,b,z,0,end);
       quad([x,b,z],[r,b,z],[r,b,0],[x,b,0],[0,1,0],face ? 0 : 0.29,x,end,r,b);
       quad([x,y,z],[x,b,z],[x,b,0],[x,y,0],[-1,0,0],0.42);
       quad([r,y,z],[r,b,z],[r,b,0],[r,y,0],[1,0,0],0.42);
-      if (y === 0 && x % 2 === 0) column(x + 0.5, 0.82, 1.96, 0.23);
-      else if (aisle && y % 2 === 0 && b < h) column(x + (x ? 0.36 : 0.64), y+0.5, 1.8, 0.34);
+      if (y === 0) {
+        if (x % 2 === 0) column(x + 0.5, 1.01, 1.19, 0.21);
+        else if (r < w) arcade(x + 0.5);
+      } else if (aisle && y % 2 === 0 && b < h) {
+        column(x + (x ? 0.24 : 0.76), y + 0.5, 1.96, 0.32);
+      }
     } else if (t === 'pit') {
       // The far lip and shaft share the original broken-brick texture. Adjoining pits open into one another.
       const depth = -0.83;
