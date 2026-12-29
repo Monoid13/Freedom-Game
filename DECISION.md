@@ -389,3 +389,16 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 |---|---|---|---|---|
 | 2026-12-28 | Lead | Round 4 lists 300 learner descents with prefix `fin4`. Round 5 lists 240 and no prefix. Between `45b2b80` and `5e19038` the changes to descent rules and bot decisions start at vigil 6. | Replay the original sample and a second sample on the same build. Print the seed prefix, lanterns and per-lantern counts in every report. | Even with the same rules, changing the seed changes the rooms, rewards and learner mistakes. A total alone cannot identify the sample. |
 | 2026-12-28 | Worker A | At vigil 6 after five tolls, the stair from floor 2 leads to a path and the stair from 3 goes directly to a keeper. Both bypass the boon that used to trigger floor accounting. | Record both exits once, before any oil from the next floor, and count closed turns only when a turn elapsed. Five bot tests passed and a four-lantern vigil 7 report printed its inputs. | Skipping these exits distorted floor deaths and resource use at higher vigils. It could not change the win count at vigil 0. Bot choices stay the same. |
+
+## Round 9 — Worker B, a cathedral with depth
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker B | The twelve floors already have a procedural stone atlas, light masks and illustrated figures. The first pass left the back columns buried in the wall. | Give the floor real height, with recessed pits, faceted pillars, low parapets and a raised arcade. Draw figures and warnings over the stone. | For a one-month game, a fixed 3D view adds depth to every room while reusing the existing art. The player can still read a shove or a strike without turning the camera. |
+| 2026-12-29 | Lead | The projection test measured front to back target sizes of 1.45 at 960×600 and 1.17 at 390×680. The marked pixels mapped to the intended tiles before and after a switch to flat view. | Use a steeper camera on narrow screens and invert the same projection for aiming. Test all four corners of the inset square in each cell. | The far edge must stay playable. The flat view keeps equal tile sizes and uses the same simulation. |
+
+## Round 10 — Worker C, changing the view during a descent
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker C | Chromium followed all five lessons by keyboard at 1366×768 without injury. The settings test reloaded the flat view and switched to 3D without changing the run. Earlier version 3 exports have no camera preference. | Keep Board view under Sight, default to 3D and read existing profiles and exports with the missing preference filled in. | Someone who prefers square cells can keep them. A change of view costs no action and needs no new save. |
