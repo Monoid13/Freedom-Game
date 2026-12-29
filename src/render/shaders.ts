@@ -63,7 +63,7 @@ float shadowTerm(int row, vec2 d, float dist, float bias){
   return s/n;
 }
 /** gp: ground point. n: surface normal, y down, z towards the eye. gate: x any light, y the lantern. */
-vec3 lightAt(vec2 gp, vec3 n, vec2 gate, float bias, float wrap, out vec3 scatter){
+vec3 lightAt(vec2 gp, float height, vec3 n, vec2 gate, float bias, float wrap, out vec3 scatter){
   vec3 sum = vec3(0.), hue = vec3(0.); float hw = 1e-4; scatter = vec3(0.);
   if (gate.x > .003) for (int i=0; i<uLightN; i++) {
     vec2 d = gp - uL0[i].xy; float dist = length(d); float r = uL0[i].w;
@@ -83,7 +83,7 @@ vec3 lightAt(vec2 gp, vec3 n, vec2 gate, float bias, float wrap, out vec3 scatte
     }
     if (shape < .004) continue;
     float s = shadowTerm(i, d, dist, bias);
-    vec3 l = normalize(vec3(-d, uL0[i].z));
+    vec3 l = normalize(vec3(-d, uL0[i].z-height));
     float ndl = clamp((dot(n, l)+wrap)/(1.+wrap), 0., 1.);
     vec3 c = uL1[i].rgb*att*shape*s*g;
     sum += c*ndl; scatter += c*(lantern ? 1. : .55);
@@ -103,7 +103,25 @@ vec4 maskAt(sampler2D m, vec2 p, vec2 dims, float s){
   return texture(m, (floor(q)+f+.5)/dims);
 }`;
 
-const VIEW = `uniform vec4 uView; vec4 toClip(vec2 w){ return vec4(w*uView.xy + uView.zw, 0., 1.); }`;
+// Tilt about the horizontal axis, then project. pickTile inverts this at z = 0.
+const VIEW = `
+uniform vec4 uView, uCamera; // pixel scale and origin in clip space, then board centre, cos(tilt), sin(tilt) / distance
+vec4 project(vec3 p){
+  vec2 d = p.xy - uCamera.xy;
+  // The overhead board, title and endings all use the same flat projection.
+  if (uCamera.w == 0.) return vec4(d*uView.xy + uView.zw, 0., 1.);
+  float c = uCamera.z, s = sqrt(max(0., 1.-c*c));
+  float depth = d.y*s+p.z*c;
+  float w = 1. - depth * uCamera.w / max(s, .001);
+  vec2 q = vec2(d.x, d.y*c-p.z*s);
+  return vec4(q*uView.xy + uView.zw*w, -.04*depth, w);
+}
+vec4 toClip(vec2 p){ return project(vec3(p,0.)); }
+vec4 standee(vec2 p, float ground){
+  vec4 pos = toClip(vec2(p.x, ground));
+  pos.y += (p.y-ground)*uView.y*mix(1.,uCamera.z,.6);
+  return pos;
+}`;
 
 export const SHADOW_VS = `
 layout(location=0) in vec2 aCorner; out vec2 vUv;
@@ -148,11 +166,19 @@ void main(){
 }`;
 
 export const BOARD_VS = `
-layout(location=0) in vec2 aCorner; ${VIEW} uniform vec2 uBoard; out vec2 vW;
-void main(){ vW = aCorner*(uBoard+40.)-20.; gl_Position = toClip(vW); }`;
+layout(location=0) in vec3 aWorld;
+layout(location=1) in vec2 aPaint;
+layout(location=2) in vec3 aNormal;
+layout(location=3) in float aTone;
+${VIEW}
+out vec2 vW, vPaint; out float vHeight; flat out vec3 vNormal; flat out float vTone;
+void main(){
+  vW = aWorld.xy; vHeight = aWorld.z; vNormal = aNormal; vPaint = aPaint; vTone = aTone;
+  gl_Position = project(aWorld);
+}`;
 
 export const BOARD_FS = `
-in vec2 vW; out vec4 o;
+in vec2 vW, vPaint; in float vHeight; flat in vec3 vNormal; flat in float vTone; out vec4 o;
 uniform sampler2D uAlbedo, uMaterial, uMask, uReflect, uSurround; uniform float uGlow;
 uniform vec3 uWaveC; uniform vec4 uWave; // the last brazier or the turning tide: centre, age 0..1, strength
 float wave(vec2 p){ if (uWave.w <= 0.) return 0.; float d = distance(p, uWave.xy) - uWave.z*17.; return (exp(-d*d*.55)*1.5 + smoothstep(0., -5., d)*.4*(1.-uWave.z))*(1.-uWave.z)*uWave.w; }
@@ -162,7 +188,7 @@ uniform float uTime, uHdr, uPredict, uContrast, uWater, uReveal, uDust, uTide; u
 ${NOISE}${LIGHT}${MASK}
 float contour(float v, float width){ float w = max(fwidth(v), 1e-4)*width; return (1. - smoothstep(w*.4, w, abs(v-.5)))*step(1e-3, fwidth(v)); }
 void main(){
-  vec2 uv = vW/uBoard;
+  vec2 uv = vPaint/uBoard;
   float outside = max(max(-vW.x, vW.x-uBoard.x), max(-vW.y, vW.y-uBoard.y));
 #ifdef LOW
 #define BGN vnoise
@@ -183,7 +209,7 @@ void main(){
     o = vec4(bg*uHdr, 1.); return;
   }
   vec4 m = texture(uMaterial, uv); float cls = m.b;
-  vec2 tile = floor(vW);
+  vec2 tile = floor(vPaint);
   bool isTop = cls > .75, isFace = !isTop && cls > .38, isPit = !isFace && !isTop && cls > .12, isFloor = cls < .12;
   float wet = m.g*uWater;
   vec2 uv2 = uv;
@@ -199,17 +225,35 @@ void main(){
   vec2 gp = vW; float bias = .06;
   if (isFace) { gp = vec2(vW.x, tile.y+1.12); n = normalize(vec3(-lx*2., .75, .7)); }
   if (isTop) bias = 1.6;
+  // The north arcade reuses the painted windows. The sides of blocks and faceted columns are cut stone.
+  if (vTone > 0.) {
+    n = vNormal;
+    gp = vW + n.xy*.12;
+    bias = .48;
+    isFace = true; isTop = isFloor = isPit = false;
+    m.r = 0.;
+    float grain = hash(floor(vec2(vW.x+vW.y, vHeight)*37.));
+    alb = vec3(vTone)*mix(vec3(1.,.97,.91), vec3(1.,.78,.43), step(.73,vTone))*(.92+.14*grain);
+  } else if (vNormal.z < .5) {
+    n = normalize(vNormal + vec3(-lx*.7,0.,.08));
+    gp = vW + n.xy*.12;
+  }
   vec4 mask = maskAt(uMask, gp, uBoard, .26);
   vec4 edge = maskAt(uMask, vW, uBoard, .13);
   vec2 gate = mask.rg;
-  vec3 scatter; vec3 li = lightAt(gp, n, gate, bias, isFace ? .35 : .25, scatter);
+  vec3 scatter; vec3 li = lightAt(gp, vHeight, n, gate, bias, isFace ? .35 : .25, scatter);
   if (isTop) { li = uAmbient*.8 + (li-uAmbient)*.13; scatter = vec3(0.); }
+  if (vTone > 0.) {
+    float moon = max(0., dot(n, vec3(-.81,.18,.55)));
+    float rim = smoothstep(.7,1., abs(n.x)) * smoothstep(.1,1.2,vHeight);
+    li = (li + uRim*(.055 + moon*.44 + rim*.33))*smoothstep(-.72,.1,vHeight);
+  }
   vec3 col = alb*alb*li;
   col += alb*alb*m.r*(isFace ? 2.6 : 5.)*(.8+.2*sin(uTime*1.3+vW.x*2.1+vW.y));
   col += alb*alb*uWaveC*wave(vW)*(isTop ? .3 : 1.);
   if (isPit) {
     float mist = BGN(vW*1.5+vec2(uTime*.07, -uTime*.05))*BGN(vW*3.1-uTime*.04);
-    col = col*.5 + uPit*uPit*mist*2.6;
+    col = col*.5*smoothstep(-.8,0.,vHeight) + uPit*uPit*mist*2.6;
   }
   if (isFloor && wet > .02) {
     vec2 rip = vec2(vnoise(vW*5.+vec2(0.,uTime*.7)), vnoise(vW*5.+vec2(9.,-uTime*.6)))-.5;
@@ -275,7 +319,8 @@ void main(){
   vLocal = vec2(x, y); vWorld = p; vFoot = aPos.xy;
   vGp = aMisc.y > .5 && aMisc.y < 1.5 ? p : aPos.xy + vec2(x*.3, -.3);
   vForm = aForm; vTint = aTint; vGate = aGate; vRim = aRim; vMisc = aMisc; vCell = vec3(aUvA.zw, aPos.z);
-  gl_Position = toClip(p);
+  // Standees keep a vertical silhouette even near the left and right edges.
+  gl_Position = aMisc.y == 1. ? toClip(p) : standee(p, aPos.y);
 }`;
 
 export const SPRITE_FS = `
@@ -321,7 +366,7 @@ void main(){
   vec2 gp = vGp;
   vec4 mask = texture(uMask, gp/uBoard);
   vec2 gate = vGate.x < 0. ? smoothstep(vec2(.36), vec2(.64), mask.rg) : vec2(vGate.x, vGate.x*step(.3, mask.g)*mask.g);
-  vec3 scatter; vec3 li = lightAt(gp, n, gate, flatOne ? .06 : .6, .55, scatter);
+  vec3 scatter; vec3 li = lightAt(gp, 0., n, gate, flatOne ? .06 : .6, .55, scatter);
   vec3 alb = c.rgb/alpha;
   vec3 col = alb*alb*(li + uAmbient*(flatOne ? .35 : 1.25));
   // Unlit figures keep a cold rim: a silhouette, never a hole.
@@ -356,8 +401,18 @@ void main(){
   vec2 q = vP*aPos.zw; float c = cos(aArg.y), s = sin(aArg.y);
   q = vec2(q.x*c - q.y*s, q.x*s + q.y*c);
   vec2 w = aPos.xy + q;
-  if (uMirror > .5) w = vec2(w.x, aArg.w*2. - w.y);
-  gl_Position = toClip(w);
+  // A flame, its reflection and its bearer must stay together even at the edges of the board.
+  int m = int(aArg.x+.5);
+  bool icon = m == ${FX.eyeOpen} || m == ${FX.eyeShut} || m == ${FX.skull} || m == ${FX.warn};
+  bool mounted = uCamera.w > 0. && aArg.w > 0. && (icon || m == ${FX.pip} || m == ${FX.pipEmpty}
+    || m == ${FX.flame} || m == ${FX.want} || m == ${FX.pool});
+  if (uMirror > .5) w.y = aArg.w - (w.y - aArg.w)*(mounted ? .82 : 1.);
+  gl_Position = mounted ? standee(w, aArg.w) : toClip(w);
+  if (icon && mounted) {
+    // Keep a tall keeper's warning inside the top of the board.
+    vec4 top = toClip(vec2(w.x, 0.));
+    gl_Position.y = min(gl_Position.y, top.y/top.w*gl_Position.w + q.y*uView.y);
+  }
 }`;
 
 /** Opens the shader for marks and effects: glows, haze and flames. */

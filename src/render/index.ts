@@ -3,7 +3,7 @@ import { type EndingKind, buildEnding } from './ending';
 import { buildRenderer } from './renderer';
 import { buildTitle } from './title';
 import { looksSlow } from './pace';
-import type { Renderer, TitleScene } from './types';
+import type { Renderer, RendererOptions, TitleScene } from './types';
 
 export type { Insets, Overlay, Quality, Renderer, RendererOptions, TitleScene } from './types';
 export { WebGLUnavailableError } from './types';
@@ -13,7 +13,7 @@ export { looksSlow };
 /** Throws WebGLUnavailableError when the browser has no WebGL2. */
 export const createRenderer = (
   canvas: HTMLCanvasElement,
-  opts?: { reducedMotion?: boolean; quality?: 'high' | 'low' },
+  opts?: RendererOptions,
 ): Renderer => buildRenderer(canvas, opts);
 
 /**

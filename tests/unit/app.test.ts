@@ -108,6 +108,15 @@ describe('profile', () => {
     saveProfile(store, p);
     expect(loadProfile(store)).toEqual({ profile: p, damaged: false });
   });
+  test('board view defaults to 3D on old profiles and keeps an explicit choice of flat', () => {
+    expect(readProfile({ version: PROFILE_VERSION, settings: { quality: 'low' } }).settings).toMatchObject({ quality: 'low', flat: false });
+    expect(readProfile({ version: PROFILE_VERSION, settings: { flat: 'false' } }).settings.flat).toBe(false);
+    const store = memoryStore();
+    const p = defaultProfile();
+    p.settings.flat = true;
+    saveProfile(store, p);
+    expect(loadProfile(store).profile.settings.flat).toBe(true);
+  });
   test('nonsense is repaired field by field', () => {
     const p = readProfile({ version: 2, settings: { master: 99, textScale: 'big', pad: 'x' }, totals: { kills: -4, runs: 3 }, history: [null, { at: 'never' }], daily: { bad: {} }, feats: [1, 'pair', 'pair'] });
     expect(p.settings).toMatchObject({ master: 1, textScale: 1, pad: 'auto' });
@@ -738,12 +747,18 @@ describe('progress carried as a text', () => {
       expect(unpack(text.replace(/(.{70})/g, '$1\n '), probe)).toEqual({ profile: busy(n), run: run(start()) });
     }
   });
+  const reseal = (value: unknown): string => {
+    const body = btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return `VESPERSTONE-1.${body}.${hash(body).toString(16).padStart(8, '0')}`;
+  };
+  test('a text from before the choice of board view still carries the whole ledger', () => {
+    const profile = readProfile(busy(2));
+    const { flat: _flat, ...settings } = profile.settings;
+    expect(unpack(reseal({ profile: { ...profile, settings }, run: null }), probe)).toEqual({ profile, run: null });
+    expect(unpack(reseal({ profile: { ...profile, settings: { ...settings, flat: 'false' } }, run: null }), probe)).toMatch(/damaged/);
+  });
   test('whatever is not whole and unchanged is refused, and the reason is said', () => {
     const text = pack(busy(2), null);
-    const reseal = (value: unknown): string => {
-      const body = btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-      return `VESPERSTONE-1.${body}.${hash(body).toString(16).padStart(8, '0')}`;
-    };
     for (let i = 15; i < text.length; i += 97) expect(typeof unpack(text.slice(0, i) + (text[i] === 'A' ? 'B' : 'A') + text.slice(i + 1), probe), `letter ${i}`).toBe('string');
     for (const [bad, why] of [
       ['', /no text/], ['hello', /not a Vesperstone text/], [text.slice(0, 200), /not whole/], [text.replace('VESPERSTONE-1', 'VESPERSTONE-2'), /newer version/], ['x'.repeat(500_000), /too long/],

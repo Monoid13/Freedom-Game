@@ -123,6 +123,17 @@ leave nothing standing, to light every brazier, or to reach the stair. Par is th
 4. **Responsive**: input is never blocked by animation; animations fast-forward.
 5. **Accessible**: keyboard, mouse, touch, gamepad; reduced motion, colour-independent cues, text scale, rebindable volume.
 
+## The cathedral in 3D
+A fixed camera suits the one-month development goal. Raised stone catches the lantern at different heights,
+the shafts drop below the floor and the far arcade frames the room. The same procedural artwork and combat
+rules work on every floor. Keeping north at the top lets a player judge a shove or a line of fire without
+having to steer the camera.
+
+The board is a depth-tested mesh. The bearer and creatures are illustrated standees, with attack marks,
+previews and aiming cues drawn over the masonry. A steeper view keeps the back rows within reach on narrow
+screens. Pointer input reverses the camera projection on the floor plane. Flat view uses the same run and
+artwork from directly above.
+
 ## Architecture
 - `src/core` — pure deterministic simulation, no DOM, JSON-serialisable state. Public surface: `src/core/index.ts`, types: `src/core/types.ts`.
 - `src/render` — WebGL2 renderer. Consumes `GameState` + `GameEvent[]`. Never mutates state.
