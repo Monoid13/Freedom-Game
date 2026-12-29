@@ -17,7 +17,10 @@ export const KILL_OIL = 3;
 export const FLASK_OIL = 15;
 export const DECLINE_ASH = 2;
 /** Beside the boon after a floor, ash buys this many hearts; the price, and by how much each purchase raises it for the rest of the descent. */
-export const MEND_HEARTS = 1, MEND_PRICE = 40, MEND_RISE = 20;
+export const MEND_HEARTS = 1, MEND_PRICE = 30, MEND_RISE = 25;
+/** Chance of a free healing boon in the last slot on a wounded, non-keeper floor. */
+export const MEND_CHANCE = 0.2;
+export const SHROUD_ASH = 12;
 /** Each keeper's shade you carry brings the Gathering this many turns sooner on every later floor. */
 export const SHADE_TOLL = 6;
 export const MAX_TOOLS = 3;

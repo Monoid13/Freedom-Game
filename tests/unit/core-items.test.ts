@@ -105,6 +105,7 @@ describe('relics', () => {
   });
   relic('paper_shroud', 'spends all ash instead of a heart', (relics) => {
     const o = { relics, open: false, ash: 12 };
+    expect(play(scene('#####\n#h@.#\n#####', { ...o, ash: 11 }), wait, wait).s.player).toMatchObject({ hp: 4, ash: 11 });
     expect(play(scene('#####\n#h@.#\n#####', o), wait, wait).s.player).toMatchObject({ hp: 5, ash: 0 });
     expect(play(scene('#####\n#h@.#\n#####', { ...o, ash: 9 }), wait, wait).s.player).toMatchObject({ hp: 4, ash: 9 });
   });
@@ -128,6 +129,10 @@ describe('relics', () => {
     const hurt = scene('###\n#@#\n###', { relics, hp: 1 });
     heal({ s: hurt, ev: [], bits: lightBits(hurt) }, 2);
     expect(hurt.player.hp).toBe(1);
+    expect(shrineOffers(hurt).some((o) => o.type === 'heal')).toBe(false);
+    for (let i = 0; i < 24; i++) {
+      expect(boonOffers({ ...hurt, seed: String(i) }).some((o) => o.type === 'heal')).toBe(false);
+    }
     Object.assign(hurt, { phase: 'shrine', offers: [{ id: 'heal', type: 'heal', cost: 0 }] });
     expect(step(hurt, { type: 'choose', index: 0 }).ok).toBe(false);
     expect(legalActions(hurt)).toEqual([{ type: 'choose', index: -1 }]);

@@ -1,5 +1,5 @@
 import type { FloorRule, EnemyInfo, EnemyKind, LanternId, LanternInfo, OmenInfo, RelicInfo, ToolInfo, TutorialInfo, VigilInfo } from './types.ts';
-import { HP } from './config.ts';
+import { HP, SHROUD_ASH } from './config.ts';
 
 const enemy = (kind: EnemyKind, name: string, blurb: string, shovable = true, opaque = true): EnemyInfo =>
   ({ kind, name, blurb, hp: HP[kind], shovable, opaque });
@@ -48,7 +48,7 @@ export const RELICS: Record<string, RelicInfo> = Object.fromEntries([
   relic('reapers_arc', 'rare', 'Reaper\'s Arc', 'Your blade also strikes flesh on the two tiles to either side of your target.', 'The harvest was poor. The scythe was not.'),
   relic('pike', 'rare', 'Processional Pike', 'Your blade also strikes flesh directly behind your target.', 'It once carried a banner.'),
   relic('slow_burn', 'rare', 'Slow Burn', 'Your lantern burns oil only on turns when its light falls on a creature.', 'It feeds on being needed.'),
-  relic('paper_shroud', 'rare', 'Paper Shroud', 'When a blow would hurt you and you hold 10 ash or more, lose all your ash instead.', 'Every page a name.'),
+  relic('paper_shroud', 'rare', 'Paper Shroud', `When a blow would hurt you and you hold ${SHROUD_ASH} ash or more, lose all your ash instead.`, 'Every page a name.'),
   relic('sacristans_key', 'rare', 'Sacristan\'s Key', 'While you stand in the light of a brazier, your blade cuts stone.', 'It opens what should stay shut.'),
   relic('second_wick', 'rare', 'Second Wick', 'When you would die, keep 1 heart and fill your oil. Then this is gone.', 'He always carried a spare.'),
   relic('long_shove', 'rare', 'Grinding Stone', 'A creature you shove deals 1 damage to every creature it slides past.', 'It takes the edge off everything.'),
