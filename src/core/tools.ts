@@ -1,6 +1,6 @@
 import type { Dir, Enemy, Vec } from './types.ts';
 import { TOOLS } from './data.ts';
-import { addLight, canShove, hurtEnemy, isBoss, killEnemy, type Ctx } from './engine.ts';
+import { addLight, canShove, has, hurtEnemy, isBoss, killEnemy, recoverTallow, trigger, type Ctx } from './engine.ts';
 import { ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt } from './grid.ts';
 import { LANTERN, reachSq, sees } from './light.ts';
 
@@ -59,14 +59,16 @@ export function usable(c: Ctx, id: string): boolean {
 export function applyTool(c: Ctx, id: string, target: Vec | undefined, arrive: (to: Vec) => void): void {
   const { s } = c, p = s.player, v = target ?? p;
   if (id === 'flare') addLight(c, 'flare', v, 2, 4);
-  else if (id === 'candle') addLight(c, 'candle', v, 1, 12);
+  else if (id === 'candle') { addLight(c, 'candle', v, 1, 12); recoverTallow(c); }
   else if (id === 'snuff') s.floor.darks.push({ id: s.nextId++, x: v.x, y: v.y, radius: 1, ttl: 3 });
   else if (id === 'blink') arrive(v);
   else if (id === 'mirror') p.flags.mirror = 4;
   else if (id === 'bell') for (const e of s.enemies) e.windup = null;
   else if (id === 'lens') for (const e of [...s.enemies]) { if (lanternLights(c, e)) hurtEnemy(c, e, 1, 'tool'); }
-  else if (id === 'salt') for (const m of saltLine(c, dirTo(p, v))) s.floor.marks.push({ id: s.nextId++, kind: 'salt', x: m.x, y: m.y, ttl: 8 });
-  else if (id === 'swap') {
+  else if (id === 'salt') {
+    for (const m of saltLine(c, dirTo(p, v))) s.floor.marks.push({ id: s.nextId++, kind: 'salt', x: m.x, y: m.y, ttl: 8 });
+    if (has(s, 'held_breath') && !p.flags.breath) { trigger(c, 'held_breath'); p.flags.breath = 1; }
+  } else if (id === 'swap') {
     const e = enemyAt(s, v.x, v.y)!, from = at(p), to = at(e);
     e.x = from.x; e.y = from.y;
     e.windup = null;

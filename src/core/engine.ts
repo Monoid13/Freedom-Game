@@ -38,6 +38,10 @@ export function clone(s: GameState): GameState {
   };
 }
 
+export function recoverTallow(c: Ctx): void {
+  if (has(c.s, 'tallow_hands')) { trigger(c, 'tallow_hands'); gainOil(c, 8); }
+}
+
 export function gainOil(c: Ctx, amount: number): void {
   const p = c.s.player, delta = Math.max(-p.oil, Math.min(p.maxOil - p.oil, amount));
   if (!delta) return;
@@ -275,7 +279,7 @@ export function lightBrazier(c: Ctx, v: Vec): void {
   s.stats.braziersLit++;
   c.ev.push({ type: 'brazier', id: b.id, lit: true, at: at(b) });
   s.player.flags.kindled = 1;
-  if (has(s, 'tallow_hands')) { trigger(c, 'tallow_hands'); gainOil(c, 8); }
+  recoverTallow(c);
   if (!f.braziers.every((o) => o.lit)) return;
   if (has(s, 'vesper_bell') && !flag(s, 'belled')) {
     s.player.flags.belled = 1;
