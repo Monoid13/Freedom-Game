@@ -328,8 +328,14 @@ describe('omens and vigils', () => {
     const struck = (vigil: number): number => { const s = scene('######\n#.@h.#\n######', { open: false, vigil }); return s.player.hp - play(s, wait, wait).s.player.hp; };
     expect([struck(2), struck(3)]).toEqual([1, 2]);
     expect(run(4).player.maxHp).toBe(run(3).player.maxHp - 1);
-    expect(run(4).player.hp).toBe(run(3).player.hp - 1);
-    expect(run(4).player.hp).toBe(run(4).player.maxHp);
+    expect(run(4).player.hp).toBe(run(3).player.hp - 2);
+    for (const lantern of ['hooded', 'bullseye', 'votive', 'janus'] as const) {
+      for (const vigil of [4, 5, 6, 7, 8]) {
+        const p = newRun({ seed: 'wound', lantern, vigil }).state.player;
+        expect(p.hp).toBe(p.maxHp - 1);
+        expect(p.hp).toBeGreaterThan(0);
+      }
+    }
     const mends = (vigil: number): boolean => shrineOffers(run(vigil)).some((o) => o.type === 'heal');
     expect([mends(3), mends(4)]).toEqual([true, false]);
     const kinds = (vigil: number, kind: string, index = 3): number => floor(null, vigil, index).enemies.filter((e) => e.kind === kind).length;

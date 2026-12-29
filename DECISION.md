@@ -455,3 +455,10 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-29 | Worker A | At `b308628` on the two matched sets of 96 lookahead runs, vigils 1–8 gave 164, 163, 153, 134, 106, 94, 61 and 33 wins out of 192. Vigil 4 was still at 69.8%. Just one win separated 1 and 2. | At 4 turn the initial wound into a second lost heart of capacity. Leave the starting health unchanged. Test that Fortify still takes a Hooded Lantern from three to four hearts of capacity. | The wound could disappear on a fog floor. A lower ceiling keeps the rule relevant in later fights and gives Fortify a reason to compete with a relic. A close result between two vigils needs checking on more rooms before drawing strong conclusions. |
+
+## Round 12 — Worker A and Lead, separating capacity from starting health
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | At `9321608` lookahead wins on `ascent` suffixes 0–47 per lantern were 174, 164, 163, 153, 128, 100, 76, 52 and 26 out of 192. Learner wins on `fin4` were 36, 18, 9, 11, 1, 0, 0, 0 and 0 out of 300. The second learner set `b` had 41/240 at vigil 0. | Keep vigils 0–3 and measure one opening wound from vigil 4 on. | The learner won 14.3% overall at vigil 0. Vigil 4 remained above the 60% aim at 66.7%. Reducing the ceiling alone took only six wins away. |
+| 2026-12-29 | Worker A | The Votive Lantern has the smallest capacity, two hearts at vigil 4. | Check all four lanterns at every upper vigil for a single missing heart and at least one left. Existing saves retain their actual hearts. | Unlike another permanent loss, a wound rewards finding a heart in the fog or a healing relic. |
