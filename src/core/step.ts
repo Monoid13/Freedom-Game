@@ -7,6 +7,7 @@ import { manhattan, ahead, at, DIRS, dirTo, distSq, enemyAt, same, tileAt, turn 
 import { gatherSpots, isBossFloor, makeFloor, stratumOf } from './gen.ts';
 import { GLOW, HEARTH, isHeldIn, isStoneIn, LANTERN, lightBits, reachSq, toLightMap } from './light.ts';
 import { boonOffers, mendOffer, declineBoon, giveTool, pathOffers, shrineOffers, takeOffer } from './offers.ts';
+import { knifeBonus } from './pairs.ts';
 import { applyTool, targetsFor, usable } from './tools.ts';
 import { hash } from './rng.ts';
 import { makeStation, STATION_DATA, type Station } from './stations.ts';
@@ -163,8 +164,7 @@ function arrive(c: Ctx, to: Vec): void {
 
 function strike(c: Ctx, main: Vec): void {
   const { s } = c, p = s.player, target = enemyAt(s, main.x, main.y)!;
-  const dark = !p.shutterOpen || !c.bits[p.y * s.floor.width + p.x];
-  const damage = 1 + (has(s, 'glass_heart') ? 1 : 0) + (has(s, 'knife_dark') && dark ? 1 : 0) + flag(s, 'breath') + brittle(s);
+  const damage = 1 + (has(s, 'glass_heart') ? 1 : 0) + (knifeBonus(s, c.bits) ? 1 : 0) + flag(s, 'breath') + brittle(s);
   const cuts = cutsStone(c), tiles = [main];
   if (has(s, 'mirror_shard')) tiles.push(ahead(p, turn(p.dir, 2)));
   if (has(s, 'pike')) tiles.push(ahead(main, p.dir));
