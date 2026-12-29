@@ -95,11 +95,16 @@ export function createHud(command: (c: HudCommand) => void): Hud {
   /** A text that is too long for its panel is set smaller, down to a size that can still be read. Beyond that it scrolls. */
   const holds = (el: HTMLElement): boolean => el.scrollHeight <= el.clientHeight + 1;
   const fit = (): void => {
+    // Only the short layout gives the lesson a scrollable panel.
+    if (document.documentElement.dataset.layout !== 'short') {
+      tutor.removeAttribute('tabindex');
+      return;
+    }
     for (const size of [1, 0.94, 0.88]) {
       tutor.style.setProperty('--fit', String(size));
-      if (holds(tutor)) break;
+      if (holds(tutor)) { tutor.removeAttribute('tabindex'); return; }
     }
-    if (tutor.scrollHeight > tutor.clientHeight + 1) tutor.tabIndex = 0; else tutor.removeAttribute('tabindex');
+    tutor.tabIndex = 0;
   };
   new ResizeObserver(fit).observe(tutor);
   /**
@@ -107,6 +112,8 @@ export function createHud(command: (c: HudCommand) => void): Hud {
    * long is set closer: first as one running text, then with less between the lines. Its letters are as small as they may be.
    */
   const pack = (el: HTMLElement): void => {
+    // On a wide screen the forecast grows with its contents. Measuring it here would lay out the whole turn.
+    if (document.documentElement.dataset.layout === 'wide') return;
     for (const step of ['', 'close', 'closer']) {
       el.dataset.set = step;
       if (holds(el)) break;
@@ -122,6 +129,7 @@ export function createHud(command: (c: HudCommand) => void): Hud {
   refit.observe(fc);
   const cardEl = h('section', { class: 'card', hidden: true, 'aria-label': 'Details' });
   const logEl = h('ol', { class: 'log', 'aria-label': 'Turn log' });
+  let shown: string[] = [];
   const live = h('div', { class: 'sr', 'aria-live': 'polite', role: 'log' });
 
   const shutter = btn('shutter', 'Shutter', 'shutter', 'shutterOpen', () => ({ type: 'shutter' }));
@@ -336,8 +344,13 @@ export function createHud(command: (c: HudCommand) => void): Hud {
         card.lines.filter(Boolean).map((l) => h('p', {}, l)), card.notes?.length ? h('p', { class: 'notes' }, `${card.notes.join('. ')}.`) : null);
     },
     log(lines) {
-      fill(logEl, lines.slice(-12).map((l) => h('li', {}, l)));
-      logEl.scrollTop = logEl.scrollHeight;
+      // Keep the rows that carry over. The flex column pins the newest line to the bottom even when it overflows.
+      const next = lines.slice(-12);
+      let keep = Math.min(shown.length, next.length);
+      while (keep && !shown.slice(-keep).every((line, i) => line === next[i])) keep--;
+      while (logEl.childElementCount > keep) logEl.firstElementChild!.remove();
+      for (const line of next.slice(keep)) logEl.append(h('li', {}, line));
+      shown = next;
     },
     announce(text) {
       if (!text) return;
