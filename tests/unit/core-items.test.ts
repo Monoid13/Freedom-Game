@@ -137,6 +137,45 @@ describe('relics', () => {
     expect(step(hurt, { type: 'choose', index: 0 }).ok).toBe(false);
     expect(legalActions(hurt)).toEqual([{ type: 'choose', index: -1 }]);
   });
+  test('Glass Heart excludes Fortify even when the relic deck runs out', () => {
+    const s = scene('###\n#@#\n###', { relics: ['glass_heart'], hp: 1, ash: 60 });
+    s.locked = Object.keys(RELICS);
+    expect(shrineOffers(s).some((o) => o.type === 'maxhp')).toBe(false);
+    const boons = boonOffers(s);
+    expect(boons.some((o) => o.type === 'maxhp')).toBe(false);
+    expect(boons.some((o) => o.type === 'oil')).toBe(true);
+    for (const phase of ['shrine', 'boon'] as const) {
+      s.phase = phase;
+      s.offers = [{ id: 'maxhp', type: 'maxhp', cost: phase === 'shrine' ? 26 : 0 }];
+      const rejected = step(s, { type: 'choose', index: 0 });
+      expect(rejected).toMatchObject({ ok: false, events: [{ type: 'invalid', reason: 'Glass does not mend.' }] });
+      expect(rejected.state.player).toMatchObject({ hp: 1, maxHp: 5, ash: 60 });
+      expect(legalActions(s)).toEqual([{ type: 'choose', index: -1 }]);
+    }
+  });
+  test('buying Glass Heart removes both heart offers without moving the other stock out of sync', () => {
+    const s = scene('####\n#@H#\n####', { hp: 2, oil: 1, ash: 60 });
+    s.locked = Object.keys(RELICS).filter((id) => id !== 'glass_heart');
+    s.floor.shrineStock = shrineOffers(s);
+    const at = play(s, move(E)).s;
+    const buy = (state: GameState, id: string): GameState => play(state, { type: 'choose', index: state.offers.findIndex((o) => o.id === id) }).s;
+    const glass = buy(at, 'glass_heart');
+    expect(glass.player.relics).toContain('glass_heart');
+    expect(glass.offers.map((o) => o.type)).toEqual(['oil', 'tool']);
+    expect(glass.floor.shrineStock).toEqual(glass.offers);
+    const filled = buy(glass, 'oil');
+    expect(filled.player.oil).toBe(30);
+    expect(filled.floor.shrineStock).toEqual(filled.offers);
+    expect(filled.offers.map((o) => o.type)).toEqual(['tool']);
+  });
+  test('Old Wounds still allows Fortify without Glass Heart', () => {
+    const s = scene('####\n#@H#\n####', { vigil: 4, hp: 2, ash: 60 });
+    s.floor.shrineStock = shrineOffers(s);
+    const at = play(s, move(E)).s;
+    const index = at.offers.findIndex((o) => o.type === 'maxhp');
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(play(at, { type: 'choose', index }).s.player).toMatchObject({ hp: 3, maxHp: 5, ash: 34 });
+  });
   relic('blind_saint', 'no closing, and no oil burnt', (relics) => {
     const s = scene('#####\n#h@.#\n#####', { relics, dir: E, oil: 10 });
     expect(step(s, shutter).ok).toBe(false);

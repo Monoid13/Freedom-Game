@@ -98,7 +98,7 @@ const refuse = (s: GameState, reason: string): Turn =>
 
 const done = (c: Ctx, verb: Verb): Turn => ({ state: c.s, events: c.ev, ok: true, verb, snap: lightBits(c.s), held: [], freed: [] });
 
-const useless = (s: GameState, o: Offer): boolean => o.type === 'heal' && has(s, 'glass_heart');
+const useless = (s: GameState, o: Offer): boolean => (o.type === 'heal' || o.type === 'maxhp') && has(s, 'glass_heart');
 
 function choose(s0: GameState, index: number): Turn {
   const s = clone(s0), c: Ctx = { s, ev: [], bits: lightBits(s) }, offer = s.offers[index];
@@ -109,8 +109,9 @@ function choose(s0: GameState, index: number): Turn {
     if (useless(s, offer)) return refuse(s0, 'Glass does not mend.');
     gainAsh(c, -offer.cost);
     takeOffer(c, offer);
-    s.floor.shrineStock.splice(index, 1);
-    s.offers.splice(index, 1);
+    // Glass Heart bought here also rules out the remaining heart offers.
+    s.floor.shrineStock = s.floor.shrineStock.filter((o, i) => i !== index && !useless(s, o));
+    s.offers = s.floor.shrineStock.map((o) => ({ ...o }));
     return done(c, 'none');
   }
   if (s.phase === 'boon') {
