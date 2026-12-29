@@ -82,6 +82,9 @@ State: `shades`, `ending`, marks of kind `shade`.
 - With Blackened Knife, snuff your own tile for a stronger strike even if Lidless Saint keeps your shutter open.
 - Lay Blessed Salt across a doorway to charge Held Breath while enemies approach. One strike spends the charge.
 - With Tallow Hands, a Grave Candle marks a safe patch and returns 8 oil. The light left by waiting with Dripping Candle gives no oil.
+- When aiming a tool, the forecast can show where the Cap will enable the Knife, whether Salt will charge Held Breath,
+  or how much oil the Candle will restore before the lamp burns fuel. Strike forecasts combine the two damage bonuses.
+  Danger takes priority when the panel is crowded. Keyboard aiming announces the target and its forecast.
 - Offers explain interactions with equipment you carry. The codex shows a pairing once both items are known. Conflicts take priority.
 
 ## Vigils

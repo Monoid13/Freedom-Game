@@ -13,10 +13,10 @@ The lead updates this section whenever responsibilities change.
 
 | Agent | Responsibility | Owns | Current branch | Current assignment |
 |---|---|---|---|---|
-| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `balance/paired-early-vigils` | Compare paired vigil samples and measure floor 7 response. Track device tests in docs/PLAYTEST.md |
-| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `test/core-vigil-sample` | Check Janus at vigils 1–2 and the learner at 2–3 on more seeds. Compare player use of ambushes and oil recovery |
-| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `test/render-projected-threats` | Check health diamonds and attack marks on hardware. Investigate worst-case floor 7 stalls |
-| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `perf/ui-turn-hud` | Revisit returning players and winners in 3D. Check how they discover an ambush |
+| Lead | Planning, shared contract, review, testing, merging, releases | `docs/`, `src/core/types.ts`, build and CI configuration | `test/paired-janus` | Verify Janus, equipment forecasts and the offline build. Track hardware and player checks in docs/PLAYTEST.md |
+| Worker A | Simulation and balance | `src/core/`, `tools/`, `tests/unit/core*` | `feat/core-pair-effects` | Share strike and tool bonuses between combat forecasts and the equipment reports. Track the Janus curve |
+| Worker B | Graphics and sound | `src/render/`, `src/audio/` | `perf/render-turn-cost` | Reduce repeated work in Cistern reflections. Check health diamonds and attack marks on hardware |
+| Worker C | Interface and application | `src/ui/`, `src/app/`, `src/main.ts`, `index.html`, `tests/e2e/`, `tests/unit/app*` | `feat/ui-pair-forecast` | Show how a tool affects the next strike or lamp. Revisit returning players and winners in 3D |
 
 - A worker edits only the paths it owns. A problem elsewhere is reported to its owner with a reproduction.
 - Changes to `src/core/types.ts` are additive and are named in the worker's report.
