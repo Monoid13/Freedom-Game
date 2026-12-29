@@ -26,7 +26,7 @@ export const HINTS: readonly Hint[] = [
   { id: 'cantor', icon: 'cantor', when: meets('cantor'), text: 'A Cantor sings down a whole row or column. Leave the line, or put a creature or a pillar between you.' },
   { id: 'brute', icon: 'brute', when: meets('brute'), text: 'A Bellringer cannot be shoved, and it hits hard. Step aside when it swings, then strike it in the dark.' },
   { id: 'eclipse', icon: 'eclipse', when: meets('eclipse'), text: 'Your light goes out near an Eclipse. It is always flesh, and moves only every other turn: strike on the turn it rests.' },
-  { id: 'monstrance', icon: 'monstrance', when: meets('monstrance'), text: 'A Monstrance shines while light falls on it, and holds whatever stands near. Look away, and its light goes out too.' },
+  { id: 'monstrance', icon: 'monstrance', when: meets('monstrance'), text: 'Light a Monstrance and it shines two tiles around. A brazier can keep it shining even when you turn away.' },
   { id: 'echo', icon: 'echo', when: meets('echo'), text: 'An Echo moves only when you step, and always the other way. Beside you it raises its attack, whether you step or not.' },
   { id: 'snuffer', icon: 'snuffer', when: meets('snuffer'), text: 'A Snuffer puts out braziers and does not care for you. Your lantern holds it. A brazier does not.' },
   { id: 'wraith', icon: 'wraith', when: meets('wraith'), text: 'A Wraith walks through walls. Only light stops it, so do not trust your back to stone.' },

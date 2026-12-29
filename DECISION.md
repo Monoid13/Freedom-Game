@@ -482,3 +482,48 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | 2026-12-29 | Worker B | A replay stopped at turn 154 of `press3` on floor 5 with the board painted and all seven programs still waiting for the driver. Waiting for a single pixel at submission fixed this in Chromium with software graphics. | Synchronize the driver only during untimed capture. Reuse the same replay clock for the film and draw the frames that will be seen. | The clock used for pictures can outrun the graphics driver. Ordinary play and time measurements must stay asynchronous. |
 | 2026-12-29 | Lead | Press pictures and icons total 914 kB. The Undertow appears at 1600×900 and in a 390×844 emulated touch viewport on the same turn. | Show both views and list checks that need physical devices and people. | The two pictures allow comparison across layouts. They establish neither touch accuracy on a phone nor graphics card performance. |
 | 2026-12-29 | Worker B | On `film5`, 18 turns after the first 144 actions include a shove, a collision, a brazier and a strike. Chromium decoded all 90 frames at 640×384 for a total of 8.55 seconds. | Replace the old overhead film with a 1,824,376-byte 3D recording. | It shows the new default view while staying below the two-million-byte limit. |
+
+## Round 14 — Worker A, measuring the first two vigils in pairs
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker A | The previous comparison on `ascent` gave 164 and 163 wins out of 192. Workers write reports in completion order. | Match the bot, lantern and seed in the two files. Reject stalled runs, duplicates, different key sets, gaps in a lantern series and incorrect totals. | A pair can change in either direction. A shift in total wins alone hides how many runs changed their outcome. |
+| 2026-12-29 | Lead | On `nave0` through `nave47` with lookahead depth 5, width 8 and four lanterns, 144 won both, 27 won only vigil 1, 15 won only vigil 2, and 6 lost both. The change from 171/192 to 159/192 was −6.25 percentage points (standard error 3.20 across seeds). | Keep the two steps and check Janus separately in playtests. | Wins went from 45 to 40 with Hooded, 42 to 36 with Bullseye, 42 to 39 with Votive and 42 to 44 with Janus. Both samples descend overall. Neither establishes that every lantern gets harder. |
+
+## Round 14 — Worker C, the turn log and combat advice
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker C | The 1366×768 Chromium test resumed with 12 long entries, closed the shutter, kept the preceding row and read neither panel's scroll height. The newest line stayed visible. | Preserve the rows shared with the previous turn and let the flex column align them. Measure forecasts where packing can change their size and lessons where they scroll. | Measuring in the middle of the update forced layout of the whole page. The wide layout never uses smaller forecast text. |
+| 2026-12-29 | Worker C | A brazier can sustain a Monstrance. An adjacent Echo can prepare or land a blow on a wait. All 152 application tests passed. | Explain the other light source, the shove and the danger of a marked tile. | The old advice to turn away or wait could leave the player exposed. |
+
+## Round 13 — Lead, floor 7 response
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | One pass each over the first 16 floor 7 actions of `press3` with Hooded, Chromium 153 at 1366×768, 1× CPU and drawing disabled. Layouts per action went from 2 to 1 at the middle observation and from 3 to 2 at worst. Response went from 17.5 to 14.0 ms at the middle and 56.5 to 114.2 ms at worst. | Keep the layout change. Count layouts and keep the action and first callback from the same trial in the timing script. Track the longest responses separately. | The slowest action cost more on this pass. CPU timings vary with load, and the replay omits input and graphics costs. The reduction in layout work is easier to reproduce. |
+
+## Round 11 — Worker B, projected attack marks
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker B | Health diamonds overlapped the near edge of an attack mark. At 960×600 the least visible side went from 13/24 to 21/24 samples. At 390×680 the least visible side after the change was 20/24. | Stack health diamonds from the feet up. Inspect both rows on a keeper and test all four sides of eight occupied rim tiles in 3D and Flat at both sizes. | The centre square missed the sloped edges. Comparing marked and unmarked frames at projected points excludes red already on a creature. Checking each point against the pointer map also catches disagreement about the tile. |
+
+## Round 14 — Lead, the learner at vigils 2 and 3
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | At vigils 2 and 3 the learner won 9 and 11 of 300 on `fin4`. The extra local sample stopped after 16 complete seeds per lantern at vigil 2. On exactly `transept0` through `transept15` it won 4 and 3 of 64, with just one shared win and a change of −1.56 points (standard error 3.59). | Keep the damage step at 3 and collect more paired results before changing it. | The samples disagree on the direction. The earlier lookahead sample fell from 163 to 153 wins out of 192. A strict decline for learners remains unconfirmed. |
+
+## Round 15 — Worker A, when a tool earns its paired bonus
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker A | A tool event alone cannot tell whether a strike needed the Cap, a wait already charged Held Breath, or a full lamp wasted the oil. Three focused tests passed. | Count open-shutter Knife strikes that would lose the darkness bonus without the Cap, new Salt charges and their use before a wait, and actual oil restored by Candles. | Ordinary tool use, braziers and other sources of darkness would overstate how often the pair helped. |
+| 2026-12-29 | Lead | `node tools/relics.ts 6 pairing knife_dark+snuff,held_breath+salt,tallow_hands+candle` gave 24 learner runs per setup. The Cap aided 10 Knife strikes in 6 runs. Salt charged 46 times in 18 runs and 26 charges led to strikes before waiting. Candles restored 802 oil over 124 uses in all 24 runs. | Test whether players can set up an ambush and whether they feel a need to ration oil with the Candle. Keep the mechanics unchanged for this sample. | The learner received the items at the start. It rarely made use of the ambush, but that does not establish how people choose or use a pair. |
+
+## Round 14 — Lead, completed learner comparison
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | Extended `transept` with `--start 16 --learner 59 --runs 0 --naive 0` per vigil. The complete 300 pairs include the first 64. Looked at together, 1 won both, 11 only vigil 2, 3 only vigil 3 and 285 neither. The change was −2.67 percentage points (standard error 1.31 across 75 seeds). | Keep the rules. Retain both seed prefixes for future comparisons and the first 64 only as a progress measurement. | The full sample gave 12/300 wins at vigil 2 and 4/300 at 3. Together with `fin4` that is 21/600 and 15/600. Both bots now show fewer wins at 3 overall, though the learner wins so rarely that a single prefix can reverse the result. |

@@ -1,0 +1,60 @@
+name: Paired vigil sample
+on:
+  push:
+    branches: ['balance/paired-*']
+    paths: ['tools/compare.ts', '.github/workflows/paired.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GIT_DEFAULT_HASH: sha256
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        start: [0, 8, 16, 24, 32, 40]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Play both vigils on matching rooms
+        env:
+          START: ${{ matrix.start }}
+        run: |
+          for vigil in 1 2; do
+            npm run balance -- --seed nave --start "$START" --runs 8 --vigil "$vigil" \
+              --learner 0 --naive 0 --procs 3 --json "vigil-$vigil-$START.json"
+          done
+          node tools/compare.ts "vigil-1-$START.json" "vigil-2-$START.json" 32
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sample-${{ matrix.start }}
+          path: vigil-*.json
+          retention-days: 7
+  compare:
+    needs: sample
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sample-*
+          merge-multiple: true
+          path: runs
+      - name: Compare all 192 pairs
+        shell: bash
+        run: |
+          for vigil in 1 2; do
+            jq -s 'add' runs/vigil-"$vigil"-*.json > "$vigil.json"
+          done
+          echo "Vigil 1 (left) and vigil 2 (right) on nave0 through nave47" >> "$GITHUB_STEP_SUMMARY"
+          node tools/compare.ts 1.json 2.json 192 | tee -a "$GITHUB_STEP_SUMMARY"

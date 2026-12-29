@@ -66,6 +66,24 @@ Use `--start 25` to begin at suffix 25. The Vigil samples workflow runs on deman
 `balance/` branch. It measures every vigil with 192 lookahead descents (prefix `ascent`, suffixes 0–23 and 24–47) and 300 learner descents (prefix `fin4`).
 At vigil 0 it also plays 240 learner descents with prefix `b` to check how much the result depends on the seed.
 
+The Paired vigil sample workflow checks the close step from vigil 1 to 2 on a separate set of seeds.
+To repeat it locally with the same lookahead settings, run
+
+```sh
+for vigil in 1 2; do
+  npm run balance -- --seed nave --runs 48 --learner 0 --naive 0 --vigil "$vigil" --json "$vigil.json"
+done
+node tools/compare.ts 1.json 2.json 192
+```
+
+The last argument is the expected total per file across all lanterns. Pairs match on bot, lantern and seed.
+Positive differences mean more wins on the right. The standard error groups lanterns that share a seed.
+Keep a record of the settings for each file. The logs themselves omit the vigil and search settings.
+
+To count bonuses earned by each pair in 24 learner runs, use
+`node tools/relics.ts 6 pairing knife_dark+snuff,held_breath+salt,tallow_hands+candle`.
+The learner starts with the listed equipment. Ordinary item events are reported separately.
+
 The browser tests need `playwright-core` and a Chromium; `node tests/e2e/run.mjs "part of a name"` runs some of them. `MONKEY=20000` lengthens the random play.
 
 `release/index.html` opens from disk and inside an iframe, also a sandboxed one. Without storage it plays, but forgets.

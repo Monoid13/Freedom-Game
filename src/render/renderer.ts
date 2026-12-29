@@ -964,10 +964,12 @@ export function buildRenderer(canvas: HTMLCanvasElement, opts: RendererOptions =
         // Never wider than the owner's tile: long lives wrap into two rows.
         const cols = n > 6 ? Math.ceil(n / 2) : n;
         const size = Math.min(0.085 * unit, 0.96 / cols / 2.05);
+        // Stack up from the feet. The near edge of the tile belongs to the strike frame.
+        const topRow = y - (n > 6 ? size * 2.2 : 0);
         for (let i = 0; i < n; i++) {
           const row = Math.floor(i / cols);
           const wide = Math.min(cols, n - row * cols);
-          fx(i < a.hp ? FX.pip : FX.pipEmpty, x + ((i % cols) - (wide - 1) / 2) * size * 2.05, y + (n > 6 ? 0.07 : 0.14) + row * size * 2.2, size, size * 1.15, a.stone > 0.5 ? PIP_STONE : PIP, 1, 0, y);
+          fx(i < a.hp ? FX.pip : FX.pipEmpty, x + ((i % cols) - (wide - 1) / 2) * size * 2.05, topRow + row * size * 2.2, size, size * 1.15, a.stone > 0.5 ? PIP_STONE : PIP, 1, 0, y);
         }
       }
       const top = Math.max(-0.02, y - Math.min(head, fr.foot) - 0.14);
