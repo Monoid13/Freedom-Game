@@ -489,3 +489,16 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 |---|---|---|---|---|
 | 2026-12-29 | Worker A | The previous comparison on `ascent` gave 164 and 163 wins out of 192. Workers write reports in completion order. | Match the bot, lantern and seed in the two files. Reject stalled runs, duplicates, different key sets, gaps in a lantern series and incorrect totals. | A pair can change in either direction. A shift in total wins alone hides how many runs changed their outcome. |
 | 2026-12-29 | Lead | On `nave0` through `nave47` with lookahead depth 5, width 8 and four lanterns, 144 won both, 27 won only vigil 1, 15 won only vigil 2, and 6 lost both. The change from 171/192 to 159/192 was −6.25 percentage points (standard error 3.20 across seeds). | Keep the two steps and check Janus separately in playtests. | Wins went from 45 to 40 with Hooded, 42 to 36 with Bullseye, 42 to 39 with Votive and 42 to 44 with Janus. Both samples descend overall. Neither establishes that every lantern gets harder. |
+
+## Round 14 — Worker C, the turn log and combat advice
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker C | The 1366×768 Chromium test resumed with 12 long entries, closed the shutter, kept the preceding row and read neither panel's scroll height. The newest line stayed visible. | Preserve the rows shared with the previous turn and let the flex column align them. Measure forecasts where packing can change their size and lessons where they scroll. | Measuring in the middle of the update forced layout of the whole page. The wide layout never uses smaller forecast text. |
+| 2026-12-29 | Worker C | A brazier can sustain a Monstrance. An adjacent Echo can prepare or land a blow on a wait. All 152 application tests passed. | Explain the other light source, the shove and the danger of a marked tile. | The old advice to turn away or wait could leave the player exposed. |
+
+## Round 13 — Lead, floor 7 response
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | One pass each over the first 16 floor 7 actions of `press3` with Hooded, Chromium 153 at 1366×768, 1× CPU and drawing disabled. Layouts per action went from 2 to 1 at the middle observation and from 3 to 2 at worst. Response went from 17.5 to 14.0 ms at the middle and 56.5 to 114.2 ms at worst. | Keep the layout change. Count layouts and keep the action and first callback from the same trial in the timing script. Track the longest responses separately. | The slowest action cost more on this pass. CPU timings vary with load, and the replay omits input and graphics costs. The reduction in layout work is easier to reproduce. |
