@@ -98,7 +98,8 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
       probe(raw.state);
       const rules = isInt(raw.rules) ? raw.rules : 1;
       // Lift a vigil whose rules would change halfway down. The new starting wound never applies to a resumed game.
-      const lifted = raw.state.vigil > (rules < 2 ? 0 : rules < 3 ? 2 : rules < 5 ? 4 : Infinity);
+      const vigil = raw.state.vigil;
+      const lifted = (rules < 2 && vigil > 0) || (rules < 3 && vigil > 2) || (rules < 5 && (vigil === 1 || vigil >= 5));
       const changed = rules < 3 || lifted;
       // Existing offers keep the price already shown. Check each replay against the saved state under the new prices.
       const dearer = rules < 5 && raw.state.vigil < 4;

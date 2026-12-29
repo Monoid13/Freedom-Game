@@ -857,10 +857,10 @@ describe('a descent begun under the rules of before', () => {
       const old = { ...state, player: { ...state.player, hp: state.player.maxHp } };
       saveRun(store, { ...here.run!, rules: 4, state: old, trail: { state: old, actions: [] } });
       const session = new Session(store);
-      const kept = vigil <= 4;
+      const kept = vigil !== 1 && vigil <= 4;
       expect(session.run!.state).toEqual({ ...old, vigil: kept ? vigil : 0 });
       expect(session.run!.trail).toEqual(kept ? { state: old, actions: [] } : null);
-      if (vigil < 4) expect(session.notice).toMatch(/Mending/);
+      if (kept && vigil < 4) expect(session.notice).toMatch(/Mending/);
       else if (kept) expect(session.notice).not.toMatch(/Mending|rules/);
       else expect(session.notice).toContain(`An ending still counts for vigil ${vigil}`);
       const again = new Session(store);
