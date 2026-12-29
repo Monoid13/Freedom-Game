@@ -20,6 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         vigil: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        start: [0, 24]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -30,13 +31,21 @@ jobs:
       - name: Play all four lanterns
         env:
           VIGIL: ${{ matrix.vigil }}
+          START: ${{ matrix.start }}
         run: |
-          npm run balance -- --vigil "$VIGIL" --seed ascent --runs 24 --learner 0 --naive 0 --procs 3 | tee expert.log
+          npm run balance -- --vigil "$VIGIL" --seed ascent --start "$START" --runs 24 --learner 0 --naive 0 --procs 3 | tee expert.log
+          grep '^===' expert.log >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: Learner sample
+        if: matrix.start == 0
+        env:
+          VIGIL: ${{ matrix.vigil }}
+        run: |
           npm run balance -- --vigil "$VIGIL" --seed fin4 --runs 0 --learner 75 --naive 0 --procs 3 | tee learner.log
-          grep '^===' expert.log learner.log >> "$GITHUB_STEP_SUMMARY"
+          grep '^===' learner.log >> "$GITHUB_STEP_SUMMARY"
         shell: bash
       - name: Second learner sample
-        if: matrix.vigil == 0
+        if: matrix.vigil == 0 && matrix.start == 0
         run: |
           npm run balance -- --vigil 0 --seed b --runs 0 --learner 60 --naive 0 --procs 3 | tee second.log
           grep '^===' second.log >> "$GITHUB_STEP_SUMMARY"

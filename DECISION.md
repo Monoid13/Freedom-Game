@@ -436,3 +436,16 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-29 | Worker C | The transfer screen discarded the warnings for changed rules. A disabled Backdraft still appeared in a Cracked Font tip. All 152 application tests passed after the changes. | Use the same notices when importing and resuming, including when a local descent is already open. Show tactics only for active equipment. | Players should know which vigil counts before accepting a transferred run and which tools their equipment still supports. |
+
+## Round 10 — Worker A and Lead, the first awake creature
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Lead | At `1d69fd6`, learner wins at vigil 0 were 36/300 on `fin4` and 41/240 on `b`, or 77/540 (14.3%). Lookahead won 86, 90, 78, 75, 63, 46, 41, 25 and 14 out of 96 per vigil. On the original rules even shortening `fin4` to 60 per lantern only gave 36/240. | Keep the healing changes. Check both the original `ascent` suffixes 0–23 and a fresh sample 24–47 per lantern. | The early bell and a smaller heart limit still left the first two vigils in reverse order. More seeds help distinguish a rule change from the luck of a small set of rooms. |
+| 2026-12-29 | Worker A | With seed `omen`, floor 1 has five creatures and floor 7 has eight, three already awake. | Phase in the two extra awake creatures at vigils 1 and 2. Test counts of 0/1/2 on floor 1, 2/3/4 on floor 5 and 3/4/4 on floor 7. | The first vigil teaches the player to identify a mobile foe inside a beam. At least half the room must still obey the lantern. |
+
+## Round 13 — Worker C, the first vigil on older saves
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-29 | Worker C | Before the fifth rules, vigil 1 never added a creature that could walk through the beam. The two focused transfer and resume tests passed. | Lift the first vigil for earlier saves and retain credit for it. Keep vigils 2–4 in place with the original hearts. | A rule that changes future rooms would surprise a returning player. Changes to starting hearts alone do not affect an existing descent. |

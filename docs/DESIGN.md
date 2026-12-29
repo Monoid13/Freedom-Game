@@ -85,7 +85,7 @@ State: `shades`, `ending`, marks of kind `shade`.
 - Offers explain interactions with equipment you carry. The codex shows a pairing once both items are known. Conflicts take priority.
 
 ## Vigils
-Eight rules against you, each added to those before: 1 less heart of capacity and the bell 14 turns sooner; up to 2 more creatures awake on every floor; every blow 1 more heart;
+Eight rules against you, each added to those before: 1 less heart of capacity, the bell 14 turns sooner and up to one more creature awake on each floor; a second extra creature awake where the floor permits it; every blow 1 more heart;
 a starting wound, with no mending for ash or as a boon; an awake wraith on every floor without a keeper; a boon only from floors left before the 5th toll
 (keepers always leave theirs); the bell calls two creatures at a time, the second an awake lurcher; and at last the flame gutters as you walk, so the lantern holds nothing on a turn in which you step.
 At every depth and vigil at least half of the creatures on a floor can be held by light.
