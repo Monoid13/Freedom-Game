@@ -850,6 +850,15 @@ describe('a descent begun under the rules of before', () => {
       expect(again.finish(true).record.vigil).toBe(vigil);
     }
   });
+  test('an existing Paper Shroud warns of its new threshold once, even without mending', () => {
+    const store = memoryStore(), session = new Session(store);
+    session.begin('normal', 'hooded', 4, 'shroud', null);
+    const run = session.run!;
+    run.state.player.relics.push('paper_shroud');
+    saveRun(store, { ...run, rules: 4 });
+    expect(new Session(store).notice).toContain('12 ash');
+    expect(new Session(store).notice).toEqual(new Session(memoryStore()).notice);
+  });
   test('the second mend still costs the 35 ash on the card, and an obsolete replay is discarded', () => {
     const store = memoryStore();
     const old = thirdSaves['mended once, the boon still open'];
@@ -873,7 +882,8 @@ describe('a descent begun under the rules of before', () => {
     store.set(RUN_KEY, JSON.stringify(old));
     const session = new Session(store);
     const { vigil } = old.state;
-    expect(session.notice).toBe(`The rules have changed since you left your descent. It goes on under the new ones${vigil !== kept ? `, but free of its vigil. An ending still counts for vigil ${vigil}` : ''}.`);
+    const shroud = old.state.player.relics.includes('paper_shroud') ? ' Paper Shroud now needs at least 12 ash to stop a blow.' : '';
+    expect(session.notice).toBe(`The rules have changed since you left your descent. It goes on under the new ones${vigil !== kept ? `, but free of its vigil. An ending still counts for vigil ${vigil}` : ''}.${shroud}`);
     const { state, trail } = session.run!;
     const offers = old.state.phase === 'boon' && !old.rules ? old.state.offers.map((o) => ({ ...o, cost: 0 })) : old.state.offers;
     expect({ ...state, vigil }, 'nothing else is touched').toEqual({ ...old.state, offers });
@@ -1203,6 +1213,11 @@ describe('choosing equipment', () => {
     s.player.relics = [];
     s.player.tools = [{ id: 'salt', charges: 0, maxCharges: 2 }];
     expect(offerText(breath, s).pair?.tip).toBe(tip);
+  });
+  test('a glass heart stops even the last heart of Second Wick', () => {
+    const s = start();
+    s.player.relics = ['glass_heart'];
+    expect(offerText({ type: 'relic', id: 'second_wick', cost: 0 }, s).pair?.clash).toBe(true);
   });
   test('losing a shutter action takes precedence over a possible combination', () => {
     const s = start();

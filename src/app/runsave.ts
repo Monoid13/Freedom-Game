@@ -89,7 +89,7 @@ export const saveRun = (store: Store, run: Run): void => store.set(RUN_KEY, JSON
 export const clearRun = (store: Store): void => store.remove(RUN_KEY);
 
 /** `probe` lets the caller reject states the simulation itself cannot work with. */
-export function loadRun(store: Store, probe: (state: GameState) => void): { run: Run | null; damaged: boolean; change?: 'rules' | 'mending' } {
+export function loadRun(store: Store, probe: (state: GameState) => void): { run: Run | null; damaged: boolean; change?: 'rules' | 'mending'; shroud?: boolean } {
   const text = store.get(RUN_KEY);
   if (text === null) return { run: null, damaged: false };
   const raw = parse(text);
@@ -97,7 +97,7 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
     if (isDict(raw) && raw.version === RUN_VERSION && validState(raw.state)) {
       probe(raw.state);
       const rules = isInt(raw.rules) ? raw.rules : 1;
-      // Lift a vigil whose rules would change halfway down. The new wound at vigil 4 only applies at the start.
+      // Lift a vigil whose rules would change halfway down. The new starting wound never applies to a resumed game.
       const lifted = raw.state.vigil > (rules < 2 ? 0 : rules < 3 ? 2 : rules < 5 ? 4 : Infinity);
       const changed = rules < 3 || lifted;
       // Existing offers keep the price already shown. Check each replay against the saved state under the new prices.
@@ -108,6 +108,7 @@ export function loadRun(store: Store, probe: (state: GameState) => void): { run:
       if (rules < 2) state = { ...state, offers: state.phase === 'boon' ? state.offers.map((o) => ({ ...o, cost: 0 })) : state.offers };
       return {
         damaged: false,
+        shroud: rules < 5 && state.player.relics.includes('paper_shroud'),
         change: changed ? 'rules' : dearer ? 'mending' : undefined,
         run: {
           version: RUN_VERSION,
