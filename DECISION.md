@@ -576,3 +576,9 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | 2026-12-30 | Worker B | The Ivy Cloister image shows four held creatures, four free ones, two dashed flames and a sealed grate. | Use it as a first exercise in reading the board. | Players can find the objective and compare the two groups against the forecast. |
 | 2026-12-30 | Worker C | The single HTML file runs from disk. The ZIP has separate scripts and styles. Browser storage holds the save. | Separate play and hosting instructions and point to Carry progress. | Players can choose the smaller standalone download and keep a copy of their run. |
 | 2026-12-30 | Lead | Six 440 × 230 captures from the offline build cover three lessons. The 29 actions reached the shown stair, strike and pit kill without harm. The package version is 0.1.0 and there was no earlier release. | Pair each setup with its result or forecast. Prepare both release files for v0.1.0. | Use the actual board so players can recognise the same marks during play. |
+
+## Round 19 — Attach builds to release drafts
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-30 | Lead | The local build and the reviewed files matched byte for byte. Chromium resumed turn one offline from the single file and the extracted web build. GitHub accepted a release draft but returned HTTP 401 for direct asset uploads. | Provide a manual workflow on main. Build with read access and attach the two files in a separate job only to a draft targeting that commit. | This keeps release credentials out of the build. The maintainer can compare checksums before publishing. The job never publishes or replaces an existing file. |
