@@ -582,3 +582,9 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-30 | Lead | The local build and the reviewed files matched byte for byte. Chromium resumed turn one offline from the single file and the extracted web build. GitHub accepted a release draft but returned HTTP 401 for direct asset uploads. | Provide a manual workflow on main. Build with read access and attach the two files in a separate job only to a draft targeting that commit. | This keeps release credentials out of the build. The maintainer can compare checksums before publishing. The job never publishes or replaces an existing file. |
+
+## Round 20 — Illustrated field notes
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-30 | Lead | The game has ten ordinary creatures and four keepers. Both opening Stations take three moves. | Pair each portrait with health and a counter. Add two puzzle boards, a Twin Saints forecast and two ending scenes. | Players can recognise a threat from its silhouette or try a puzzle from a hint. Keep the bosses and endings folded to protect first runs. |
