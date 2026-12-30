@@ -2,65 +2,56 @@
 
 *Light holds them. Only darkness lets you end them.*
 
-![The title screen: a lamplighter before the window of a drowned cathedral](docs/title.jpg)
+**[Download the game](https://github.com/Monoid13/Freedom-Game/releases/latest/download/index.html)** · [Illustrated guide](GUIDE.md) · [All releases](https://github.com/Monoid13/Freedom-Game/releases)
 
-A turn-based tactical roguelite for the browser. Whatever your lantern falls on turns to stone: it cannot act, and your blade cannot hurt it. Whatever you turn your back on comes for you, and can be killed. Twelve floors lie between you and a sun that never sets.
+A turn-based roguelite for the browser. Carry the last lantern through twelve floors of a drowned cathedral. Turn toward a creature to freeze it, shove it into a pit, or let it close in for a strike. Every move changes who can reach you.
 
-## Playing
+![A lamplighter holds four creatures in a westward beam while four more wait in shadow](docs/press/3-shadow.jpg)
 
-[Read the player’s guide](GUIDE.md) for a first descent, combat tactics and optional ending spoilers.
+**Can you find both cold braziers and the stair?** Follow the dashed flames to the lower left and upper right. Lighting both opens the grate at the upper left. The four pale creatures are held. Check the forecast at the right before turning away.
 
-![Eighteen turns of play](docs/play.webp)
+## Play in a browser
 
-- Light every brazier to open the stair. Every fourth floor has a keeper instead.
-- You face the way you walk, and your light shines the way you face. Turning in place and working the shutter each take a turn.
-- Stone can be shoved. It slides until something stops it, and a pit is as good as a blade.
-- Every attack is marked a turn before it falls. The words beside the board say exactly what your next action will do.
-- Four lanterns, eight vigils, a daily descent, two endings, and 24 puzzles called the Stations, each with one shortest answer.
+1. Download **[index.html](https://github.com/Monoid13/Freedom-Game/releases/latest/download/index.html)** and open it in a WebGL2 browser. The file works offline.
+2. Choose **Lessons** or **Descend**. Walk with **WASD** or the arrows. **Shift + direction** turns in place, **F** shutters the lantern and **Space** waits.
+3. Light each brazier and take the stair. Every fourth floor has a keeper. Try the **Daily descent**, solve **24 Stations** or unlock the first of **eight vigils** with a victory.
 
-| | Keyboard | Mouse | Touch | Gamepad |
-|---|---|---|---|---|
-| Step, strike, shove, light | Arrows or W A S D | Click | Swipe, tap or the direction pad | Direction pad |
-| Turn in place | Shift and a direction | Right click | Turn, then a direction | LB and a direction |
-| Shutter, wait | F, Space | Buttons | Buttons | X, A |
-| Tools, look around | 1 2 3, X | Buttons, hover | Buttons, hold | RB, Y |
+Saves stay in your browser. Use **Settings → Carry progress** before switching devices or clearing storage. For an overhead board, choose **Settings → Sight → Board view → Flat**.
 
-The board opens in 3D. Choose **Settings → Sight → Board view → Flat** for square tiles seen from above. You can switch during a descent without spending a turn.
+<details>
+<summary>Watch 18 turns of play</summary>
 
-Three equipment pairings reward different tactics.
+![Eighteen turns of lantern movement and combat](docs/play.webp)
 
-| Style | Relic and tool | Try it |
-|---|---|---|
-| Ambush | Blackened Knife and Snuffing Cap | Snuff the tile under your feet for a stronger strike with the shutter open. Check which enemies the darkness frees. |
-| Hold a doorway | Held Breath and Blessed Salt | Pour salt across the approach. The line blocks footsteps for eight turns and your next strike gains one damage. |
-| Save oil | Tallow Hands and Grave Candle | Set down a candle to hold a passage and recover eight oil. Wait until the lantern has room for it. |
+</details>
 
-Keys can be changed under Settings. There you also find text size, contrast, reduced motion and hints. Detail follows what your device can draw.
+## Host the game
 
-<img src="docs/phone.jpg" width="240" alt="The Undertow in a portrait touch viewport emulated in Chromium" />
-
-The game needs a browser with WebGL2. Progress is kept in that browser. It makes no network requests of its own, and once opened from a web host it can be played offline.
+Download the **web ZIP** from the [latest release](https://github.com/Monoid13/Freedom-Game/releases/latest). Extract the contents together and serve the folder over HTTPS. After the first online visit, check **Settings → Saved progress** for offline availability.
 
 ## Developing
 
-Node 22 or newer. There are no runtime dependencies; art and sound are made by code.
+Node 22 or newer. Code creates the art and sound. There are no runtime dependencies.
 
 ```bash
 npm ci
 npm run dev       # play while you edit
 npm run check     # types, lint, unit tests and the production build
-npm run e2e       # play the build in a real browser; add -- --smoke for the short selection
-npm run release   # release/: the whole game in one index.html, and a zip for a web host
+npm run e2e       # play the build in a browser (add -- --smoke for a short run)
+npm run release   # build an offline HTML file and a web ZIP in release/
 npm run balance   # let bots play and print how they fare
 ```
 
 | Folder | What it holds |
 |---|---|
-| `src/core` | The rules: a pure, deterministic simulation. The same seed gives the same descent |
+| `src/core` | A pure, deterministic simulation. The same seed gives the same descent |
 | `src/render`, `src/audio` | WebGL2 pictures and synthesised sound. They only watch the state and its events |
 | `src/ui`, `src/app` | Screens, input, saving, and everything the game says in words |
 | `tools` | Bots, balance reports and the station solver |
 | `tests` | Unit tests, browser tests, and pictures and sound for review |
+
+<details>
+<summary>Balance samples and browser test commands</summary>
 
 For paired difficulty measurements, use the same seed prefix and suffix range on each revision. Counts are **per lantern**.
 For example, `npm run balance -- --learner 75 --runs 0 --naive 0 --seed fin4` plays 300 learner descents at vigil 0.
@@ -88,10 +79,8 @@ To count bonuses earned by each pair in 24 learner runs, use
 `node tools/relics.ts 6 pairing knife_dark+snuff,held_breath+salt,tallow_hands+candle`.
 The learner starts with the listed equipment. Ordinary item events are reported separately.
 
-The browser tests need `playwright-core` and a Chromium; `node tests/e2e/run.mjs "part of a name"` runs some of them. `MONKEY=20000` lengthens the random play.
+Install Chromium with `npx playwright-core install --with-deps chromium`. Use `node tests/e2e/run.mjs "part of a name"` to select browser tests. `MONKEY=20000` lengthens the random play.
 
-`release/index.html` opens from disk and inside an iframe, also a sandboxed one. Without storage it plays, but forgets.
+</details>
 
-The [playtest checklist](docs/PLAYTEST.md) covers hardware and first-time players.
-
-More: [design](docs/DESIGN.md), [decisions](DECISION.md), [how we work](AGENTS.md).
+[Design](docs/DESIGN.md) · [Playtest checklist](docs/PLAYTEST.md) · [Decisions](DECISION.md) · [Contributing workflow](AGENTS.md)
