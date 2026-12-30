@@ -1,0 +1,60 @@
+name: Attach release files
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  GIT_DEFAULT_HASH: sha256
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run release
+      - name: Check the offline page and web archive
+        id: package
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          test -s release/index.html
+          unzip -t "release/vesperstone-$version.zip"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: game
+          path: release/
+          retention-days: 1
+
+  attach:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: game
+          path: release
+      - name: Attach both files to the draft for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          gh release view "$tag" --json isDraft,targetCommitish |
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha'
+          files=(release/index.html "release/vesperstone-$VERSION.zip")
+          sha256sum "${files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release upload "$tag" "${files[@]}"
