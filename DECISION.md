@@ -567,3 +567,12 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | 2026-12-30 | Worker B | The open eye marks an awake creature outside previews and a free creature during previews. A broken attack outline can become live again. | Explain the marks in context in the board key. | Turning away from a held blow can release it immediately. |
 | 2026-12-30 | Worker C | Daily and ordinary runs share a save. Lessons and Stations leave it intact. | Include the save and transfer menus alongside the default controls. | Players can practise without losing a descent. |
 | 2026-12-30 | Lead | Replayed both opening routes in 27 actions without harm. Waiting once more instead of striking in lesson two costs the last heart. All 568 unit tests and the Chromium keyboard test through all five lessons passed. | Link GUIDE.md from the README and put keeper tactics and endings in separate folded sections. | Players can follow the first turns and look up controls without seeing the final choice. |
+
+## Round 18 — Illustrated quick guide and first release
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-30 | Worker A | At vigil 4, shrine healing, paid mending and healing boons disappear. At 6, keepers still give boons after the fifth toll. | List the eight cumulative changes in a folded table. | Players can check a newly opened vigil without reading ahead. |
+| 2026-12-30 | Worker B | The Ivy Cloister image shows four held creatures, four free ones, two dashed flames and a sealed grate. | Use it as a first exercise in reading the board. | Players can find the objective and compare the two groups against the forecast. |
+| 2026-12-30 | Worker C | The single HTML file runs from disk. The ZIP has separate scripts and styles. Browser storage holds the save. | Separate play and hosting instructions and point to Carry progress. | Players can choose the smaller standalone download and keep a copy of their run. |
+| 2026-12-30 | Lead | Six 440 × 230 captures from the offline build cover three lessons. The 29 actions reached the shown stair, strike and pit kill without harm. The package version is 0.1.0 and there was no earlier release. | Pair each setup with its result or forecast. Prepare both release files for v0.1.0. | Use the actual board so players can recognise the same marks during play. |
