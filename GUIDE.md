@@ -1,6 +1,6 @@
 # Vesperstone · Quick guide
 
-**[Download the game](https://github.com/Monoid13/Freedom-Game/releases/latest/download/index.html)** · [Controls](#controls) · [Supplies](#supplies) · [Builds](#lanterns-and-builds) · [Reference](#field-notes) · [Saves](#save-and-return)
+**[Download the game](https://github.com/Monoid13/Freedom-Game/releases/latest/download/index.html)** · [Controls](#controls) · [Supplies](#supplies) · [Builds](#lanterns-and-builds) · [Field notes](#field-notes) · [Saves](#save-and-return)
 
 ## TL;DR
 
@@ -98,17 +98,18 @@ Relics change rules. Carry three tools. Each regains one charge per floor. Dupli
 <details>
 <summary>Enemies and unusual floors</summary>
 
-| Threat | Counter |
-|---|---|
-| Lurcher | Sidestep. It moves up to two tiles and hits behind you too. |
-| Lamp Moth | Darken its tile to stop and strike it. It flies over pits. |
-| Cantor | Leave the line or hide behind a pillar or creature. |
-| Bellringer | Dodge its wide swing. Strike during recovery. |
-| Monstrance | Light it to illuminate two tiles around it. |
-| Echo | It mirrors steps in reverse. Standing still won’t prevent a nearby attack. |
-| Eclipse | Use a Flare. Ordinary light fails nearby. |
-| Snuffer | Guard braziers with your beam. Firelight won’t hold it. |
-| Wraith | Expect it through walls and over pits. |
+| Creature | HP | Counter |
+|:---:|:---:|---|
+| <img src="docs/guide/field/husk.png" width="68" alt="Stooped figure in a torn hood"><br>Husk | 1 | Shove a stone husk into another husk to kill both. |
+| <img src="docs/guide/field/lurcher.png" width="68" alt="Spiny hound with red eyes"><br>Lurcher | 1 | Sidestep. It moves up to two tiles and hits behind you too. |
+| <img src="docs/guide/field/moth.png" width="68" alt="Four wings with gold eyespots"><br>Lamp Moth | 1 | Darken its tile to stop and strike it. It flies over pits. |
+| <img src="docs/guide/field/cantor.png" width="68" alt="Red robes and an open book"><br>Cantor | 1 | Leave the line or hide behind a pillar or creature. |
+| <img src="docs/guide/field/brute.png" width="68" alt="Broad shoulders and a bell helmet"><br>Bellringer | 3 | Dodge its three-tile swing. Strike during recovery. |
+| <img src="docs/guide/field/monstrance.png" width="68" alt="Sunburst on a walking shrine"><br>Monstrance | 1 | Light it to illuminate two tiles around it. |
+| <img src="docs/guide/field/echo.png" width="68" alt="Blue mirror in a dark hood"><br>Echo | 1 | It mirrors steps in reverse. Waiting won’t prevent a nearby attack. |
+| <img src="docs/guide/field/eclipse.png" width="68" alt="Black disk with a violet halo"><br>Eclipse | 2 | Use a Flare. Ordinary light fails nearby. |
+| <img src="docs/guide/field/snuffer.png" width="68" alt="Pointed hood with a hanging bell"><br>Snuffer | 1 | Guard braziers with your beam. Firelight won’t hold it. |
+| <img src="docs/guide/field/wraith.png" width="68" alt="Floating shroud with bone claws"><br>Wraith | 2 | Expect it through walls and over pits. Its strike costs two hearts. |
 
 Stone casts shadows. Ten turns of brazier or moonlight can wake a creature permanently.
 
@@ -120,6 +121,11 @@ Stone casts shadows. Ten turns of brazier or moonlight can wake a creature perma
 <summary>Stations, daily runs and all eight vigils</summary>
 
 **Stations** — 24 puzzles. Match par. **Z** undoes, **R** restarts, **H** shows a step when available.
+
+| 1 · Turn Your Back · Par 3 | 2 · The Long Slide · Par 3 |
+|:---:|:---:|
+| ![Your beam holds a husk across the passage between two pillars.](docs/guide/field/station-1.jpg) | ![A moonlit husk sits around the corner, two tiles from a pit.](docs/guide/field/station-2.jpg) |
+| Close the shutter to draw it closer. | Get to its left. One shove spans the gap. |
 
 **Daily descent** — Shared lantern and seed at vigil 0. Resets at midnight UTC. For rematches, use the same seed, lantern and vigil in a normal descent.
 
@@ -141,18 +147,28 @@ Stone casts shadows. Ten turns of brazier or moonlight can wake a creature perma
 <details>
 <summary>Keeper tactics · spoilers</summary>
 
-- **4 · Sexton** — Shove a husk into him. After each wound, check distant dark graves.
-- **8 · Twin Saints** — Lighting both holds only the nearer one. The survivor can’t be held twice running.
-- **12 · Drowned Sun** — High tide reverses light and dark. Dodge rows, columns and diagonals. Late attacks cover all eight directions.
+| Floor · Keeper | HP | Counter |
+|:---:|:---:|---|
+| <img src="docs/guide/field/sexton.png" width="68" alt="Gravedigger carrying a shovel"><br>4 · The Sexton | 4 | Shove a husk into him. After each wound, check the farthest dark grave. |
+| <img src="docs/guide/field/saintA.png" width="68" alt="Gold halo and folded hands"><br>8 · Saint of the Lance | 5 | Step out of the three-tile line. A thrust costs two hearts. |
+| <img src="docs/guide/field/saintB.png" width="68" alt="Silver crescent and blue robes"><br>8 · Saint of the Censer | 5 | Leave all eight adjacent tiles, including the diagonals. |
+| <img src="docs/guide/field/drownedSun.png" width="68" alt="Golden face with pointed rays"><br>12 · The Drowned Sun | 20 | High tide reverses light and dark. Dodge rows, columns and diagonals. Late attacks cover all eight directions. |
+
+![The Lance on the left has a red warning. The Censer on the right is held. Claws mark your tile.](docs/press/4-keeper.jpg)
+
+**Floor 8** — Only the nearer twin freezes when you light both. Here, waiting costs two hearts. Sidestep the Lance. The last Saint can’t be held twice running.
 
 </details>
 
 <details>
 <summary>Both endings · spoilers</summary>
 
-**Dawn** — Defeat the Sun without both earlier shades or let the final shade burn.
+| Dawn · A Long Afternoon | Dusk · Evening |
+|:---:|:---:|
+| ![The sun shines above the church and stone figures cast long shadows.](docs/guide/field/dawn.jpg) | ![Under the stars, the lantern bearer sits facing the gathered creatures.](docs/guide/field/dusk.jpg) |
+| Defeat the Sun without both earlier shades or let the final shade burn. | Save all three shades in order. Sexton → last Saint → Sun. |
 
-**Dusk** — After the Sexton and the last Saint fall, darken each shade by your next action. Keep it dark, stand on it and **Wait**. Each shade hastens later bells by up to six turns. Repeat with the Sun’s shade.
+**Save a shade** — Darken it by your next action. Keep it dark, stand on it and **Wait**. Each shade hastens later bells by up to six turns.
 
 </details>
 
