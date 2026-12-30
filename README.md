@@ -8,6 +8,8 @@ A turn-based tactical roguelite for the browser. Whatever your lantern falls on 
 
 ## Playing
 
+[Read the player’s guide](GUIDE.md) for a first descent, combat tactics and optional ending spoilers.
+
 ![Eighteen turns of play](docs/play.webp)
 
 - Light every brazier to open the stair. Every fourth floor has a keeper instead.

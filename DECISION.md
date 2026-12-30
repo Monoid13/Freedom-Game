@@ -558,3 +558,12 @@ Vigils on the final rules. Lookahead: 48 descents at vigils 0 to 3, 192 at 4 to 
 | Date | Agent | Data | Decision | Reasoning |
 |---|---|---|---|---|
 | 2026-12-29 | Lead | With the shared Knife rule the vigil 0 learner again won 36/300 on `fin4` (75 seeds per lantern, no stalls). At 360×640 the aiming test checked all three pairs, the live region and cancellation. It passed in Chromium, Firefox and WebKit. | Keep the forecast and the shared calculation. Test actual speech and tool targeting with players. | The same sample reproduced the 12% result. A browser can verify the announcement text but cannot tell us whether a screen reader speaks it in time. |
+
+## Round 17 — Player’s guide
+
+| Date | Agent | Data | Decision | Reasoning |
+|---|---|---|---|---|
+| 2026-12-30 | Worker A | The light before a move determines whether an adjacent husk can be struck. The light after it determines who acts. | Compare striking a husk on the flank with turning and shoving it. | The same direction can give two outcomes a turn apart. |
+| 2026-12-30 | Worker B | The open eye marks an awake creature outside previews and a free creature during previews. A broken attack outline can become live again. | Explain the marks in context in the board key. | Turning away from a held blow can release it immediately. |
+| 2026-12-30 | Worker C | Daily and ordinary runs share a save. Lessons and Stations leave it intact. | Include the save and transfer menus alongside the default controls. | Players can practise without losing a descent. |
+| 2026-12-30 | Lead | Replayed both opening routes in 27 actions without harm. Waiting once more instead of striking in lesson two costs the last heart. All 568 unit tests and the Chromium keyboard test through all five lessons passed. | Link GUIDE.md from the README and put keeper tactics and endings in separate folded sections. | Players can follow the first turns and look up controls without seeing the final choice. |
