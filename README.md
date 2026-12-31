@@ -50,23 +50,3 @@ npm run balance   # let bots play and print how they fare
 | `tools` | Bots, balance reports and the station solver |
 | `tests` | Unit tests, browser tests, and pictures and sound for review |
 
-```sh
-for vigil in 1 2; do
-  npm run balance -- --seed nave --runs 48 --learner 0 --naive 0 --vigil "$vigil" --json "$vigil.json"
-done
-node tools/compare.ts 1.json 2.json 192
-```
-
-The last argument is the expected total per file across all lanterns. Pairs match on bot, lantern and seed.
-Positive differences mean more wins on the right. The standard error groups lanterns that share a seed.
-Keep a record of the settings for each file. The logs themselves omit the vigil and search settings.
-
-To count bonuses earned by each pair in 24 learner runs, use
-`node tools/relics.ts 6 pairing knife_dark+snuff,held_breath+salt,tallow_hands+candle`.
-The learner starts with the listed equipment. Ordinary item events are reported separately.
-
-Install Chromium with `npx playwright-core install --with-deps chromium`. Use `node tests/e2e/run.mjs "part of a name"` to select browser tests. `MONKEY=20000` lengthens the random play.
-
-</details>
-
-[Design](docs/DESIGN.md) · [Playtest checklist](docs/PLAYTEST.md) · [Decisions](DECISION.md) · [Contributing workflow](AGENTS.md)
